@@ -24,6 +24,28 @@ object FolderNames {
         return countryNames.any { sanitize(it).equals(country, ignoreCase = true) }
     }
 
+    /** Vierstellige Jahreszahl am Anfang des Ordnernamens ("2026", "2026 - Ägypten", "2026 Urlaub"); "20261" -> null */
+    private val yearRegex = Regex("""^(\d{4})(?!\d)""")
+
+    fun yearOf(folderName: String): Int? = yearRegex.find(folderName)?.groupValues?.get(1)?.toInt()
+
+    /** Jahres-Codes (SYNC-20261117-454): "2026" bzw. "2026 - Ägypten" */
+    fun defaultYearName(year: Int, countryName: String?): String {
+        val y = year.toString()
+        return if (countryName.isNullOrBlank()) y else sanitize("$y - $countryName")
+    }
+
+    /** Unveränderter, von der App erzeugter Jahresname ("2026" oder "2026 - <Land in einer beliebigen Sprache>")? */
+    fun isGeneratedYearName(folderName: String, countryNames: Set<String>): Boolean {
+        if (folderName.length == 4 && yearOf(folderName) != null) return true
+        val m = Regex("""^(\d{4}) - (.+)$""").find(folderName) ?: return false
+        return isCountryName(m.groupValues[2], countryNames)
+    }
+
+    /** Standard-Landesname (beliebige Sprache, bereinigt, ohne Gross-/Kleinschreibung)? */
+    fun isCountryName(folderName: String, countryNames: Set<String>): Boolean =
+        countryNames.any { sanitize(it).equals(folderName, ignoreCase = true) }
+
     /** Für Windows ungültige Zeichen ersetzen */
     fun sanitize(name: String): String =
         name.replace(invalidChars, "_").trim().trimEnd('.', ' ').ifEmpty { "_" }
@@ -34,20 +56,22 @@ object FolderNames {
 
     /**
      * Prüft die Eingabe einer Ordnerentscheidung (SYNC-20261109-084): genau [segments] Segmente, kein "." / "..",
-     * keine leeren Segmente, im letzten Segment (Monatsordner) die Monatszahl [month]. Ergebnis = bereinigter
-     * relativer Pfad oder null.
+     * keine leeren Segmente, im letzten Segment (Monatsordner) die Monatszahl [month]. Monat 0 (Jahres-Codes,
+     * SYNC-20261117-454): Pfad unter der Basis, das erste Segment muss mit der Jahreszahl [year] beginnen.
+     * Ergebnis = bereinigter relativer Pfad oder null.
      */
-    fun validateDecisionPath(input: String, month: Int, segments: Int): String? =
-        if (decisionPathProblem(input, month, segments) == null) cleanDecisionPath(input) else null
+    fun validateDecisionPath(input: String, month: Int, segments: Int, year: Int = 0): String? =
+        if (decisionPathProblem(input, month, segments, year) == null) cleanDecisionPath(input) else null
 
     /** Grund, warum [validateDecisionPath] eine Eingabe ablehnt (SYNC-20261109-089); Reihenfolge der Prüfung = Reihenfolge hier */
-    enum class DecisionPathProblem { SEGMENTS, EMPTY_OR_DOTS, MONTH }
+    enum class DecisionPathProblem { SEGMENTS, EMPTY_OR_DOTS, MONTH, YEAR }
 
     /** null = Eingabe gültig */
-    fun decisionPathProblem(input: String, month: Int, segments: Int): DecisionPathProblem? {
+    fun decisionPathProblem(input: String, month: Int, segments: Int, year: Int = 0): DecisionPathProblem? {
         val parts = input.split('\\', '/').map { it.trim() }
         if (parts.size != segments) return DecisionPathProblem.SEGMENTS
         if (parts.any { it.isEmpty() || it == "." || it == ".." }) return DecisionPathProblem.EMPTY_OR_DOTS
+        if (month == 0) return if (yearOf(sanitize(parts.first())) != year) DecisionPathProblem.YEAR else null
         if (monthOf(sanitize(parts.last())) != month) return DecisionPathProblem.MONTH
         return null
     }
@@ -78,7 +102,10 @@ object FolderNames {
     fun countryOfGroupKey(groupKey: String): String? =
         groupKey.split('/', limit = 3).getOrNull(2)?.takeIf { it != "-" && it.isNotBlank() }
 
-    /** Gruppenschlüssel für Ordner-Zuordnungen: "2026/06/EG" oder "2026/06/-" */
+    /** Monat eines Gruppenschlüssels ("2026/06/EG" -> 6, Jahres-Codes "2026/00/-" -> 0); null = unlesbar */
+    fun monthOfGroupKey(groupKey: String): Int? = groupKey.split('/').getOrNull(1)?.toIntOrNull()
+
+    /** Gruppenschlüssel für Ordner-Zuordnungen: "2026/06/EG" oder "2026/06/-"; Jahres-Codes mit Monat 0: "2026/00/EG" */
     fun groupKey(year: Int, month: Int, countryKey: String?): String =
         "%04d/%02d/%s".format(year, month, countryKey?.ifBlank { null } ?: "-")
 }

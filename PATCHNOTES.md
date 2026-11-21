@@ -2,6 +2,210 @@
 
 Versionierung: Beta `0.1.x` (nur Fehlerbehebungen). Neue Funktionen eröffnen `0.2.x`, `0.3.x` usw. bis zur Freigabe von `1.0.0`. Bis 0.0.13: `0.0.x`. Neueste Version oben.
 
+## 0.25.8 (2026-11-21)
+
+### Geändert
+- **Akku-Anleitung überarbeitet:** «Uneingeschränkt» steht zuerst; «Hintergrundaktivität erlauben» beim Namen der App ist auf OnePlus die wichtigste Einstellung. Die Warnung «App-Aktivität bei Nichtnutzung stoppen» muss ausgeschaltet bleiben, ersetzt die Akku-Einstellung aber nicht.
+
+## 0.25.7 (2026-11-21)
+
+### Behoben
+- **Schutzbremse «Anderes Laufwerk»:** Falschalarm nach jedem Upload behoben. Manche Server (z. B. ein NAS) liefern statt der Erstellungszeit die Zeit des Verzeichnisses, die sich bei jedem Upload ändert. Ist die Seriennummer des Laufwerks gemerkt und lesbar, entscheidet jetzt allein sie; sonst gilt der Zeitvergleich wie bisher. Restrisiko: Ein getauschtes Laufwerk mit gleicher Seriennummer wird nicht erkannt.
+
+## 0.25.6 (2026-11-21)
+
+### Geändert
+- **WLAN-Unterbruch:** Ist bei einem automatischen Lauf das erlaubte WLAN inzwischen weg, meldet die App nicht mehr «PC nicht erreichbar» (kein Überspring-Grund, keine Meldungskarte). Der Lauf wartet still («Pausiert») und setzt beim Verbinden fort. Ein manueller Start meldet weiterhin.
+
+## 0.25.5 (2026-11-21)
+
+### Geändert
+- **Berechtigungszeilen:** In der Karte «Einrichtung» und auf der Seite «App-Berechtigungen» neu aufgebaut: Beschreibung über die volle Breite, Kurzerklärung darunter, rechtsbündige Aktionszeile (bei grosser Schrift umbrechend); bei «Akku» steht der Knopf «Habe ich eingestellt» in der Zeile. Nur Darstellung, keine neuen Texte.
+
+## 0.25.4 (2026-11-21)
+
+### Neu
+- **Akku-Tipp bestätigen:** Die Tipp-Karte hat den Knopf «Habe ich eingestellt» (EN: «I have set this») für Handys mit eigener Akkuverwaltung (z. B. OnePlus). Die Zeile «Akku» gilt dann als erledigt, bis wieder ein Lauf ohne Vordergrund erkannt wird. Als erledigt zählt zudem der Standby-Bucket «ausgenommen». Der Diagnose-Export enthält die Zeile «Akku-Tipp bestätigt».
+
+## 0.25.3 (2026-11-21)
+
+### Geändert
+- **Diagnose:** Der Diagnose-Export zeigt bei Ordnerprofilen die Zeilen «Laufwerk-Prüfung» (letzte drei Prüfungen des Laufwerk-Schutzes: Entscheidung, gemerkter und aktueller Stamm bzw. Kennung, maskiert). Nur für die Fehlersuche, kein geändertes Verhalten.
+
+## 0.25.2 (2026-11-21)
+
+### Geändert
+- **Play-Bundle mit nativen Debug-Symbolen:** Das Release-Bundle enthält jetzt Debug-Symbole (SYMBOL_TABLE), damit Abstürze und ANRs in der Play Console mit Funktionsnamen lesbar sind; die Play-Warnung «keine Symbole hochgeladen» entfällt. Keine neue Funktion für Benutzer.
+
+## 0.25.1 (2026-11-21)
+
+### Behoben
+- **«Anderem PC vertrauen»:** Die Rückfrage kommt nach einmaliger Bestätigung nicht mehr erneut. Das Neuvertrauen gilt für alle Profile desselben Hosts mit gespeicherter (auch anderer, alter) Kennung. Speicherfehler und «0 geänderte Zeilen» werden protokolliert.
+
+## 0.25.0 (2026-11-20)
+
+### Neu
+- **Layout für grosse Bildschirme:** Das Hochformat ist nur noch auf Telefonen (kleinste Breite unter 600 dp) festgelegt. Tablets und Desktop-Fenster drehen frei und sind in der Grösse anpassbar (Mindestgrösse 360 × 480 dp). Die Startseite ist ab 840 dp Fensterbreite zweispaltig (links Zustand und Meldungen, rechts Profile und Tools; je Spalte höchstens 560 dp, zusammen höchstens 1180 dp, Abstand 24 dp, die Spalten scrollen unabhängig); fällt eine Spalte bei der gewählten Schrift unter 360 dp (Schrift 1,0), bleibt sie einspaltig. Alle anderen Seiten bleiben einspaltig mit höchstens 720 dp Inhaltsbreite, mittig. Dialoge sind höchstens 560 dp breit.
+
+## 0.24.10 (2026-11-20)
+
+### Behoben
+- **Schutzbremse «Anderes Laufwerk»:** Die Laufwerkskennung trägt jetzt die Ebene der Abfrage (Basisordner oder Freigabe-Stamm) und es werden nur gleiche Ebenen verglichen. Wird der Basisordner erst im ersten Lauf angelegt, merkt sich die App die Kennung still neu, statt fälschlich «Anderes Laufwerk» zu melden. Alte Kennungen ohne Ebene werden einmal still neu gemerkt.
+
+## 0.24.9 (2026-11-20)
+
+### Geändert
+- **Medienzugriff:** Fehlender Zugriff auf Fotos und Videos wird nicht mehr doppelt gemeldet; die Einrichtungskarte nennt jetzt auch, dass nichts gesichert wird.
+- **Schutzbremse:** Der Hinweis nennt auch ersetzte Dateien; die Rückfrage bei vielen ersetzten Dateien verwendet ein geschütztes Leerzeichen.
+- **Nach «Jetzt nicht»:** Es erscheint nur noch ein Hinweis.
+- **Import:** Läuft eine Synchronisierung, meldet die App «Import nicht möglich» statt «Import fehlgeschlagen».
+- **Heimatland-Auswahl:** Die Liste scrollt zum gewählten Land.
+- **Hilfe:** Umzug, Schritt 4, verweist auf «Jetzt starten». Der Filter heisst in der englischen Oberfläche «any age».
+
+## 0.24.8 (2026-11-20)
+
+### Sicherheit
+- **Bibliotheken aktualisiert:** Die Bibliothek für Windows-Freigaben (smbj) ist auf 0.14.0 und die Verschlüsselungsbibliothek (BouncyCastle) auf 1.87 aktualisiert (Sicherheitskorrekturen). smbj 0.15.0 ist bewusst nicht übernommen.
+
+### Geändert
+- **Schutzbremse «Laufwerk gewechselt»:** Sie prüft zusätzlich Seriennummer und Erstellungszeit des Datenträgers. Bestehende Profile laufen ohne Rückfrage weiter; ein gewollter Umzug auf eine neue Festplatte hält einmal an und wird mit «Übernehmen» bestätigt.
+## 0.24.7 (2026-11-20)
+
+### Geändert
+- **WLAN-Begriffe in den App-Texten:** Es gibt kein «Heim-WLAN», «Ziel-WLAN» und kein «WLAN des Profils» mehr, es zählt «ein WLAN». Betroffen sind Texte auf der Startseite, in den Einstellungen (Untertitel der Schalter, Prüfintervall der Ordner-Profile), in der Benachrichtigung «lange nicht gesichert» und in den fünf Konflikt-Texten («im WLAN» entfällt).
+- **Meldung «PC liefert keine Kennung»:** Sie rät nicht mehr zu einer Einstellung «Nur WLAN-Name», die es seit 0.19.0 nicht mehr gibt; sie sagt, dass keine Anmeldedaten gesendet wurden und ein PC ohne Kennung mit LeoSync nicht verwendet werden kann.
+- Der nicht mehr sichtbare Text zu «anderes WLAN» entfällt; der Fall zeigt die Meldung «PC noch nicht erkannt».
+## 0.24.6 (2026-11-20)
+
+### Neu
+- **Schutz vor Kontosperre:** Nach einer abgelehnten Anmeldung (falsches oder fehlendes Passwort, gesperrtes Konto) sendet LeoSync im Hintergrund höchstens einmal in 24 Stunden Zugangsdaten je PC und Konto, unabhängig von der Zahl der Profile. Die übrigen Profile desselben Kontos zeigen weiter «Anmeldung fehlgeschlagen». Start von Hand, «Erneut versuchen», «Verbindung testen» und neu gespeicherte Zugangsdaten versuchen es sofort; eine gelungene Anmeldung hebt die Pause auf. Auch ein Fehlschlag von «Verbindung testen» pausiert das Konto. Benachrichtigung nur beim ersten Fehlschlag.
+
+## 0.24.5 (2026-11-20)
+
+### Sicherheit
+- **Import einer Sicherung:** PC-Kennungen übernimmt LeoSync nur noch aus einer bestätigten Datei (mit Export-Passwort exportiert und unverändert). Bei anderen Dateien muss der PC im Profil einmal mit «Verbindung testen» bestätigt werden; die Bestätigung gilt für alle Profile desselben PCs. Bis dahin sendet LeoSync nichts. Die Vorschau zeigt je Profil PC, Freigabe und Benutzer und warnt bei nicht bestätigten Dateien; das Ergebnis nennt die Profile, deren PC bestätigt werden muss. Der Dialog «Passwort neu eingeben» meldet bei unbekanntem PC, dass das Profil geöffnet werden muss. Die Obergrenze der Iterationen einer Sicherung sinkt von 5 000 000 auf 1 000 000.
+
+## 0.24.4 (2026-11-20)
+
+### Geändert
+- **Fotoprofil auf Android 10:** Beim Löschmodus «In den Papierkorb verschieben» weist der Profileditor darauf hin, dass Android 10 keinen Papierkorb hat und die Fotos nach der Sicherung endgültig vom Handy gelöscht werden. Das Verhalten ist unverändert.
+- **Aufräumen:** 10 nicht mehr verwendete Texte (Reste entfernter Karten) aus beiden Sprachdateien gelöscht; kein sichtbarer Unterschied.
+
+## 0.24.3 (2026-11-20)
+
+### Geändert
+- **Aufräumen:** Gespeicherte WLAN-Namen (seit 0.19.0 ohne Funktion) werden nicht mehr in die Sicherung geschrieben und einmalig aus den Profilen entfernt.
+- **Export mit Passwort:** Profile, deren Passwort nicht lesbar ist, werden gemeldet, statt unbemerkt wegzufallen; «Zugangsdaten übernehmen» bietet solche Profile nicht mehr an.
+- Intern: nicht mehr benutzter Code, alte Hilfsfunktionen und ungenutzte Texte entfernt (u. a. Karten «Akku-Tipp», «Verschlüsselung abgelehnt», Import-Checkliste, das PC-Import-Werkzeug).
+
+## 0.24.2 (2026-11-20)
+
+### Sicherheit
+- **Sicherung gegen Veränderung geschützt:** Eine mit Export-Passwort erstellte Sicherung (neues Format 2) enthält eine Prüfsumme. Wurde die Datei verändert oder ist sie beschädigt, lehnt LeoSync den Import mit richtigem Export-Passwort ab, bevor etwas geschrieben wird. Die gespeicherten Passwörter sind zusätzlich an das Format gebunden. Unzulässige Verschlüsselungsparameter werden mit verständlicher Meldung abgelehnt. Bisherige Sicherungen (Format 1) lassen sich weiterhin einspielen; ältere App-Versionen erkennen das neue Format nicht.
+
+## 0.24.1 (2026-11-20)
+
+### Behoben
+- **Robuster:** Profil löschen und «Sync-Stand zurücksetzen» laufen als eine Datenbank-Transaktion (alles oder nichts). Import «Ersetzen» verändert Merker erst nach erfolgreichem Abschluss; ein fehlgeschlagener Import hinterlässt keine veränderte Schutzbremse.
+- Läuft gerade eine Synchronisierung, wird das endgültige Löschen eines Profils aufgeschoben (das Profil bleibt ausgeblendet); «Ersetzen» und «Sync-Stand zurücksetzen» werden mit einem Hinweis abgelehnt. Währenddessen startet kein neuer Lauf.
+
+## 0.24.0 (2026-11-20)
+
+### Neu
+- **Schutzbremse für viele ersetzte Dateien:** Würde ein Ordner-Sync auf einmal ungewöhnlich viele bereits synchronisierte Dateien durch geänderte Versionen der anderen Seite ersetzen (ab 100 Dateien oder mehr als der eingestellte Prozentsatz, bei höchstens 5 Dateien nur, wenn alle), hält er vor der Übertragung an und fragt nach: «Jetzt nicht» (ändert nichts, das Profil ruht) oder «Trotzdem übertragen» (einmalige Freigabe; bei ausgeschaltetem Versionsschutz mit zusätzlicher Bestätigung). Die Regel gilt unabhängig vom Versionsschutz. Die Einstellung «Schutzbremse» nennt Löschen und Ersetzen; die Simulation meldet «Der Lauf würde anhalten und nachfragen».
+
+## 0.23.9 (2026-11-20)
+
+### Behoben
+- **Löschen nach der Sicherung:** Ob ein anderes Profil die Datei ebenfalls sichern muss, bevor das Original vom Handy entfernt wird, richtet sich nach dem tatsächlichen Medientyp (Foto oder Video laut Android-Medienspeicher, nicht mehr nach der Dateiendung) und nach den Ein- und Ausschlussmustern des Profils. Videos mit seltenen Endungen (z. B. .mpg, .wmv, .ts) werden einem Profil «nur Videos» richtig zugeordnet. Eine Datei, die ein zweites Profil per Muster ausschliesst, bleibt nicht mehr dauerhaft auf «Löschen gewünscht». Der Ordnervergleich ignoriert Gross-/Kleinschreibung wie der Scan.
+
+## 0.23.8 (2026-11-20)
+
+### Behoben
+- **Ordner-Sync:** Der freie Platz für Downloads wird auf dem Laufwerk des gewählten Handy-Ordners gemessen (z. B. SD-Karte ab Android 11) statt immer im internen Speicher. Lässt sich das Laufwerk nicht bestimmen, gilt kein Platzlimit und die einzelne Datei entscheidet.
+
+## 0.23.7 (2026-11-20)
+
+### Behoben
+- **Konflikte:** Eine getroffene Entscheidung (Handy behalten, PC behalten, beide behalten) geht nicht mehr verloren, wenn der Lauf vor der Übertragung der Datei endet (WLAN weg, Verbindung weg, Abbruch). Sie wird erst unmittelbar vor der Übertragung verbraucht und bei Misserfolg wieder gespeichert; der nächste Lauf führt sie ohne Rückfrage aus. «Rückgängig» wirkt bis zum Start der Übertragung.
+
+## 0.23.6 (2026-11-20)
+
+### Datenintegrität
+- **Abgebrochene Uploads:** Ein Upload wird nur noch fortgesetzt, wenn die Handy-Datei nachweislich dieselbe ist (gleiche Grösse und Änderungszeit wie beim Start); der Uhrenvergleich Handy/PC entfällt. Wurde die Datei während des Uploads geändert, beginnt der nächste Lauf neu, statt eine Mischung fertigzustellen (Ordner- und Fotoprofil). Teildateien aus früheren Versionen werden einmalig neu begonnen. Profil löschen und Import «Ersetzen» räumen den neuen Merker auf.
+
+## 0.23.5 (2026-11-20)
+
+### Behoben
+- **Fotosicherung ohne Medienberechtigung:** Fehlt die Berechtigung oder wurde sie nur teilweise erteilt (Android 14 «Nur ausgewählte Fotos»), meldet LeoSync das als Fehler statt still «nichts zu tun»: Meldung auf der Startseite mit «Zugriff erlauben», einmalige Benachrichtigung; die Erinnerung «lange nicht gesichert» greift auch ohne Zugriff. Ohne vollen Medienzugriff ändert LeoSync keinen Löschstatus und gibt in «Speicher freigeben» nichts frei.
+
+### Neu
+- **Tipp «Berechtigungen behalten»** bei automatischem Berechtigungsentzug (Android 11 und neuer). Neu deklariert: `READ_MEDIA_VISUAL_USER_SELECTED`.
+
+## 0.23.4 (2026-11-20)
+
+### Behoben
+- **Import einer Sicherung:** Ein Heimatland-Code ausserhalb der Länderliste (z. B. «XX») wird ignoriert; die Einstellung bleibt unverändert. «Kein Heimatland» bleibt gültig. Fehlen die Länderdaten, gilt nur die Formprüfung (zwei Grossbuchstaben).
+## 0.23.3 (2026-11-20)
+
+### Behoben
+- **Dialog «Heimatland ändern?»:** Die deutschen Sätze sind grammatisch korrigiert.
+- **Pflichtauswahl Heimatland im Assistenten:** Die Meldung erscheint nur noch einmal am Feld (roter Rand mit Symbol).
+- **Karte «Länderordner»:** Der Hinweis verweist nicht mehr auf die eigene Seite.
+- **Karte «Speicher freigeben»:** Sie hebt sich im Dunkelmodus wieder von anderen Karten ab.
+
+### Geändert
+- Die Karte «Farben» ist unter Android 11 und älter ausgeblendet, weil es dort nur eine Option gibt.
+
+## 0.23.2 (2026-11-20)
+
+### Behoben
+- **Speicher freigeben:** Es werden nur noch Fotos und Videos freigegeben, die beim gewählten Profil gesichert sind (gleiche Grösse und gleiches Änderungsdatum). Zuvor zählte auch die Sicherung eines anderen Profils mit derselben Quelle. Die Prüfung auf dem PC vor dem Löschen bleibt unverändert.
+
+## 0.23.1 (2026-11-20)
+
+### Behoben
+- **Fotoprofil:** Der Typ-Text nennt keine feste Sortierung mehr («Typ: Fotos & Videos sichern»), da seit 0.21.0 mehrere Strukturen möglich sind.
+
+## 0.23.0 (2026-11-20)
+
+### Neu
+- **Heimatland ohne Standardwert:** Bei einer Neuinstallation ist das Heimatland nicht mehr mit der Schweiz vorbelegt. Beim Einrichten eines Fotoprofils mit Ländersortierung legst du es im Assistenten fest.
+- **«Kein Heimatland»:** Neue Auswahl; dann bekommt jedes Land einen eigenen Ordner, auch das eigene.
+- **Änderung in «Sprache & Farben»:** Das Heimatland wählst du aus einer Liste. Gibt es Fotoprofile mit Länderordnern, fragt LeoSync vor der Änderung nach (Standard «Abbrechen»); bereits abgelegte Fotos bleiben, wo sie sind.
+
+### Geändert
+- Bestehende Installationen behalten ihr Heimatland (CH). Ist keines festgelegt und ein Profil sortiert nach Land, steht in jedem Lauf ein Hinweis im Verlauf.
+
+## 0.22.0 (2026-11-20)
+
+### Neu
+- **LeoSync-Farbschema** (hell und dunkel) mit der Option **«Systemfarben»** (ab Android 12) in der Karte «Farben». Hell oder dunkel folgt weiter den Handy-Einstellungen.
+- **Seite «Sprache & Farben»** (vorher «Sprache & Sicherung»). Die Sicherung ist nach **«Diagnose & Sicherung»** gewandert.
+
+### Geändert
+- Warnfarben und der Ring um den Hund sind vereinheitlicht; Gelb steht nur noch für «Synchronisieren».
+
+## 0.21.2 (2026-11-20)
+
+### Behoben
+- **Anhäufung von Merkern:** Beim Löschen eines Profils und beim Import «Ersetzen» werden alle profilbezogenen Merker zentral entfernt. Merker zu nicht mehr geplanten Downloads räumt LeoSync nach einem vollständigen Lauf auf.
+- **Verwaiste Teildateien:** `.s2ptmp`-Dateien, die älter als 7 Tage sind, nicht im Papierkorb liegen und im Lauf nicht geplant waren, werden nach einem vollständigen Lauf gelöscht (Zeile im Verlauf). Ein Datenverlust ist ausgeschlossen, weil nur LeoSync dieses Suffix vergibt.
+
+## 0.21.1 (2026-11-20)
+
+### Behoben
+- **Ordnerstruktur im Fotoprofil:** Im Assistenten und im Profil-Editor springen die Ordnerstruktur und der Schalter «Nach Land sortieren» bei einem Wechsel von Sprache, Hell/Dunkel oder Schriftgrösse nicht mehr auf «Jahr\MM - Land» zurück.
+
+## 0.21.0 (2026-11-20)
+
+### Neu
+- **Ordnerstruktur der Fotoprofile:** Schalter «Nach Land sortieren» auf der Karte «Ordnerstruktur». Ist er aus, gibt es keine Länderordner, und die Auswahl zeigt nur «Jahr\MM», «Nur Jahr» und «Struktur beibehalten».
+- **Neue Strukturen:** «Nur Jahr» (`2026\IMG_1.jpg`), mit Land «Jahr - Land» (`2026 - Ägypten\IMG_1.jpg`) oder «Jahr\Land» (`2026\Ägypten\IMG_1.jpg`), sowie «Struktur beibehalten»: Die Ordner des Handys werden übernommen (z. B. `DCIM\Camera\IMG_1.jpg`), ohne Jahres-, Monats- oder Länderordner.
+- **Umbenannte Jahresordner:** Bei den Jahres-Strukturen fragt LeoSync wie bei den Monaten nach, wenn es umbenannte Ordner gibt («2026, ganzes Jahr»).
+
+### Geändert
+- Strukturen mit Land fragen nach «Standort in Fotos»; Strukturen ohne Land nicht. Bestehende Profile bleiben unverändert; Struktur und Schalter sind nach der ersten Synchronisierung gesperrt.
 ## 0.20.13 (2026-11-16)
 
 ### Behoben

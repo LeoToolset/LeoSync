@@ -66,6 +66,14 @@ class SmbConfigTest {
         assertTrue(c.isUseMultiProtocolNegotiate)
     }
 
+    @Test fun signingStaysEnabledInAllLevels() {
+        // smbj 0.14.0: SmbConfig.isSigningEnabled (Standard ein); LeoSync ruft withSigningEnabled(false) nie auf
+        for (enc in SmbEncryption.values()) {
+            assertTrue("Stufe $enc", smbConfigFor(enc, 30).isSigningEnabled)
+            assertTrue("Stufe $enc, Signierung verlangt", smbConfigFor(enc, 30, 30, true, signingRequired = true).isSigningEnabled)
+        }
+    }
+
     @Test fun dialectText() {
         assertEquals("3.1.1", smbDialectText(SMB2Dialect.SMB_3_1_1))
         assertEquals("3.0.2", smbDialectText(SMB2Dialect.SMB_3_0_2))

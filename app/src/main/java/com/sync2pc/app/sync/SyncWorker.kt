@@ -186,28 +186,32 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         // Ab Android 15: ein Fortsetzen-Lauf im falschen WLAN startet den Dienst nicht neu (PausePolicy, SYNC-20261115-389)
         // SYNC-20261116-434: Zeitlimit-Stopp bei vorhandenem Netz -> der Fortsetzen-Auftrag läuft sofort; nicht «wartet auf WLAN» zeigen
         if (!SyncDecisions.pausedWaitsForWifi(stopReasonCompat(), WifiHelper.onAllowedNetwork(ctx))) {
-            Notifications.showPaused(ctx, lastProgress, targetWifi, reason = com.sync2pc.app.l10n.str(R.string.notif_resuming))
+            Notifications.showPaused(ctx, lastProgress, reason = com.sync2pc.app.l10n.str(R.string.notif_resuming))
             return
         }
         val may = PausePolicy.mayStart(android.os.Build.VERSION.SDK_INT, isResumeRun, midRun = newInterruption)
-        if (!may || !PauseService.start(ctx, lastProgress, targetWifi)) Notifications.showPaused(ctx, lastProgress, targetWifi)
+        if (!may || !PauseService.start(ctx, lastProgress)) Notifications.showPaused(ctx, lastProgress)
     }
 
     /** Letzter Fortschritt (für die Pausiert-Anzeige) */
     @Volatile private var lastProgress: SyncProgress? = null
-    /** Namen der Ziel-WLANs der betroffenen Profile */
-    @Volatile private var targetWifi: String = ""
 
     private suspend fun work(): Result {
         val ctx = applicationContext
         val startedAt = System.currentTimeMillis()
         val manual = inputData.getBoolean(SyncScheduler.KEY_MANUAL, false)
+        // SYNC-20261120-517: manuelle Läufe sind vom Benutzer ausgelöst (USER: versuchen es immer sofort), alle übrigen automatisch (AUTO)
+        val accessOfRun = if (manual) PcAccess.USER else PcAccess.AUTO
         val trigger = SyncScheduler.triggerOf(inputData, Msg.of(R.string.trigger_auto))
         val dao = AppDatabase.get(ctx).dao()
         dao.closeDanglingRuns()
 
         val settings = GlobalSettings(ctx)
         val problems = ProblemStore(ctx)
+        // SYNC-20261120-517: Pause nach einer Fehlanmeldung je PC und Konto (Schlüssel wie die Meldungsgruppe «Anmeldung fehlgeschlagen»)
+        val loginPause = SmbSession.loginPause
+        val loginFailed = HashSet<String>() // in diesem Lauf abgelehnte Konten: übrige Profile desselben PCs und Kontos nicht mehr versuchen
+        val pausedSkipped = ArrayList<Profile>()
         // Vom Benutzer pausiert: keine automatischen Läufe (ein manueller Start hebt die Pause vorher auf)
         if (!manual && settings.isPaused()) {
             settings.noteSkip(
@@ -220,10 +224,13 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val awaiting = settings.awaitingFirstStart()
         // Schutzbremse (0.4.1): Profile mit offener Entscheidung ruhen – auch bei "Synchronisieren"
         val blocked = com.sync2pc.app.mirror.GuardStore(ctx).blockedIds()
-        val allProfiles = dao.profiles().filter {
+        val everyProfile = dao.profiles()
+        // Einträge der Pause ohne zugehöriges Profil (und abgelaufene) verfallen
+        try { loginPause?.prune(everyProfile.map { LoginPauseRule.keyOf(it) }.toSet()) } catch (ignored: Exception) {}
+        val allProfiles = everyProfile.filter {
             it.enabled && it.isConfigured() && (manual || it.id !in awaiting) && it.id !in blocked &&
                 // 0.11.0: Profil wird gerade gelöscht (Rückgängig noch möglich) -> nicht synchronisieren
-                it.id != com.sync2pc.app.ui.PendingProfileDelete.pending.value?.id
+                it.id !in com.sync2pc.app.ui.PendingProfileDelete.hiddenIds()
         }
         // SYNC-20261113-306: ein Nachhol-Auftrag bearbeitet nur die Fotoprofile mit wartenden Dateien (seine IDs); ohne IDs
         // (Auftrag aus einer früheren Version, kein Nachhol-Lauf) laufen wie bisher alle passenden Profile
@@ -289,6 +296,9 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         // Vorab-Prüfung der Kennung je Host und Lauf nur einmal aushandeln (F5, nur im Speicher); entschieden wird je Profil
         val pcSeen = PcSeen()
         for (p in eligible) {
+            // SYNC-20261120-517: Pause nach einer Fehlanmeldung: im automatischen Lauf weder erreichbar prüfen noch verbinden noch
+            // anmelden (auch nicht für die Prüfverbindung des Verschlüsselungsstatus); die Meldung «Anmeldung fehlgeschlagen» bleibt
+            if (!manual && loginPause?.isPaused(LoginPauseRule.keyOf(p)) == true) { notePausedSkip(p, problems); pausedSkipped += p; continue }
             // Akku (0.3.4): Bildordner ohne übertragungsbereite Dateien brauchen den PC nicht – kein
             // Erreichbarkeitstest, keine Verbindung. SyncEngine meldet dann ohne Netzwerk "Nichts zu tun"
             // (und plant für zu junge Fotos den Nachhol-Sync). Ordner-Profile brauchen den PC immer.
@@ -319,14 +329,25 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 reach[host.lowercase()] = r
                 r
             }
-            if (!ok) { unreachable += p; problems.put(ProblemFactory.of(p, ProblemKind.PC_UNREACHABLE), System.currentTimeMillis()); continue }
+            if (!ok) {
+                unreachable += p
+                // SYNC-20261121-544: ein automatischer Lauf, dessen erlaubtes Netz inzwischen weg ist (WLAN aus), wartet auf das WLAN;
+                // das ist kein «PC nicht erreichbar» (keine Meldungskarte)
+                if (SyncDecisions.reportPcUnreachable(manual, WifiHelper.onAllowedNetwork(ctx)))
+                    problems.put(ProblemFactory.of(p, ProblemKind.PC_UNREACHABLE), System.currentTimeMillis())
+                continue
+            }
             // PC-Erkennung: Kennung VOR jeder Anmeldung prüfen (nur Aushandeln, keine Zugangsdaten).
             when (val pre = precheckPc(p, manual, pcSeen)) {
                 PcPre.Run -> {
                     runnable += p; KnownNetStore.confirmContact(ctx, p.id, netFp)
                     problems.clearKinds(p.id, PRECHECK_KINDS) // Vorprüfung bestanden: diese Meldungen sind erledigt
                 }
-                PcPre.Unreachable -> { unreachable += p; problems.put(ProblemFactory.of(p, ProblemKind.PC_UNREACHABLE), System.currentTimeMillis()) }
+                PcPre.Unreachable -> {
+                    unreachable += p
+                    if (SyncDecisions.reportPcUnreachable(manual, WifiHelper.onAllowedNetwork(ctx)))
+                        problems.put(ProblemFactory.of(p, ProblemKind.PC_UNREACHABLE), System.currentTimeMillis())
+                }
                 is PcPre.Rejected -> {
                     rejected += PcRejection(p, pre.decision, host)
                     val rej = PcRejection(p, pre.decision, host)
@@ -345,7 +366,14 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         }
         // PC erkannt/nicht mehr abgewiesen -> Benachrichtigungsmerker löschen (neue Meldung bei erneutem Wechsel)
         for (p in runnable) settings.setPcNotified(p.id, false)
-        if (unreachable.isNotEmpty()) settings.noteSkip(str(R.string.skip_pc_unreachable, unreachable.joinToString(", ") { it.name }), manual)
+        val pausedNote = pausedNoteOf(pausedSkipped)
+        val earlyPaused = pausedSkipped.size
+        // SYNC-20261121-544: Netz inzwischen weg (automatischer Lauf): kein Überspring-Grund «PC nicht erreichbar», der Lauf wartet auf das WLAN
+        if (unreachable.isNotEmpty()) {
+            if (SyncDecisions.reportPcUnreachable(manual, WifiHelper.onAllowedNetwork(ctx))) settings.noteSkip(
+                listOfNotNull(str(R.string.skip_pc_unreachable, unreachable.joinToString(", ") { it.name }), pausedNote).joinToString(" · "), manual)
+        }
+        else if (pausedNote != null && rejected.isEmpty()) settings.noteSkip(pausedNote, manual)
         if (rejected.isNotEmpty()) {
             // -157: Aushandlungsfehler (z. B. Verschlüsselung erforderlich, aber nicht verfügbar) sind keine «nicht erkannten» PCs
             val failedNeg = rejected.filter { it.decision == null }
@@ -353,6 +381,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             settings.noteSkip(listOfNotNull(
                 notRecognised.takeIf { it.isNotEmpty() }?.let { str(R.string.skip_pc_not_recognised, it.joinToString(", ") { r -> r.profile.name }) },
                 failedNeg.takeIf { it.isNotEmpty() }?.let { str(R.string.skip_pc_failed, it.joinToString(", ") { r -> r.profile.name }) },
+                pausedNote,
             ).joinToString(" · "), manual)
             if (manual) {
                 Notifications.summary(ctx, rejected.joinToString("\n") { "${it.profile.name}: ${it.message()}" }, error = true)
@@ -375,7 +404,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         }
         PauseService.stop(ctx) // "Pausiert" weg, ab jetzt normale Fortschrittsanzeige
         Notifications.cancelInterrupted(ctx)
-        if (unreachable.isEmpty() && rejected.isEmpty()) settings.noteSkip("")
+        if (unreachable.isEmpty() && rejected.isEmpty() && pausedNote == null) settings.noteSkip("")
 
         val cancel = WorkManager.getInstance(ctx).createCancelPendingIntent(id)
         try {
@@ -396,6 +425,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         // SYNC-20261115-409: alle fehlgeschlagenen Profile des Laufs (nicht nur das letzte), je Ursache eine Zeile
         val failures = ArrayList<Pair<String, String>>()
         var hardFailure: String? = null
+        var silentFailure = false
         // Mitten im Lauf verlorene Verbindung (DEC-048): nur diese setzen nach einem Lauf einen Wiederholungs-Timer
         val lostMidRun = ArrayList<Profile>()
         var young = FollowUpPlan.Young()
@@ -410,6 +440,13 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val locks = TransferLocks.acquire(ctx)
         try {
             for (p in runnable) {
+                // SYNC-20261120-517: Konto in diesem Lauf schon abgelehnt (auch von Hand) oder inzwischen pausiert (automatisch): nicht
+                // erneut anmelden. Meldung «Anmeldung fehlgeschlagen» bleibt bzw. entsteht, keine Benachrichtigung, kein Verlaufseintrag.
+                val loginKey = LoginPauseRule.keyOf(p)
+                if (loginKey in loginFailed || (!manual && loginPause?.isPaused(loginKey) == true)) {
+                    notePausedSkip(p, problems); pausedSkipped += p; continue
+                }
+                val failBefore = loginPause?.last(loginKey)
                 val shouldContinue: () -> Boolean = {
                     manual || WifiHelper.onAllowedNetwork(ctx)
                 }
@@ -435,11 +472,15 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 // Bildordner -> sortierte Sicherung, normaler Ordner -> Spiegelung
                 val engine: SyncRunner = if (p.type() == ProfileType.MIRROR)
                     MirrorEngine(ctx, p, trigger, shouldContinue = shouldContinue, onProgress = onProgress,
-                        interruptReason = ::interruptReason)
+                        interruptReason = ::interruptReason, pcAccess = accessOfRun)
                 else
                     SyncEngine(ctx, p, trigger, shouldContinue = shouldContinue, onProgress = onProgress,
-                        interruptReason = ::interruptReason)
+                        interruptReason = ::interruptReason, pcAccess = accessOfRun)
                 val r = engine.run()
+                // Hat der Server in diesem Lauf eine Anmeldung dieses Kontos abgelehnt? (der Zeitpunkt wird zentral in PcLogin gesetzt;
+                // so zählt auch eine Prüfverbindung, deren Fehler die Engine verschluckt)
+                val rejectedNow = loginPause?.last(loginKey).let { it != null && it != failBefore }
+                if (rejectedNow) loginFailed += loginKey
                 // SYNC-20261116-434: Verlaufszeile (Stufe W) in jedem Lauf, der ohne Vordergrund lief; Fehler beim Schreiben ignorieren
                 if (ranWithoutForeground && r.id > 0) try {
                     val m = Msg.of(R.string.run_no_foreground)
@@ -460,9 +501,21 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 if (engine.wifiLost && !manual) markInterrupted()
                 // SYNC-20261115-409: Zustand je Profil nachführen (Fehler von A bleibt, wenn B fehlerfrei läuft)
                 val nowMs = System.currentTimeMillis()
+                // SYNC-20261120-497: fehlender Medienzugriff: einmal benachrichtigen (nicht bei jedem Lauf), Meldung der Startseite bleibt
+                val prevKind = problems.get(p.id)?.kind
+                val failKind = if (r.status == RunStatus.FAILED && !engine.connectionFailed && !engine.encryptionUnavailable)
+                    ProblemFactory.fromFailedRun(r.messageCode, r.message).first else null
+                val mediaFail = failKind == ProblemKind.MEDIA_ACCESS
+                // SYNC-20261120-517: Anmeldung abgelehnt (LOGIN/GUEST): nur beim ersten Fehlschlag benachrichtigen, nicht beim Versuch nach 24 Stunden
+                val loginFail = failKind == ProblemKind.LOGIN || failKind == ProblemKind.GUEST
                 when {
                     engine.connectionFailed -> problems.put(ProblemFactory.of(p, ProblemKind.PC_UNREACHABLE), nowMs)
                     engine.encryptionUnavailable -> {} // bestehender Zustand «Verschlüsselung abgelehnt»
+                    // Konto abgelehnt, der Lauf endete aber nicht als FAILED (z. B. Prüfverbindung ohne Arbeit): Meldung trotzdem setzen
+                    rejectedNow && r.status != RunStatus.FAILED -> {
+                        problems.put(ProblemFactory.of(p, ProblemKind.LOGIN, Msg.of(R.string.err_friendly_login).toCode().orEmpty()), nowMs)
+                        if (LoginPauseRule.shouldNotify(manual, prevKind)) failures += p.name to str(R.string.err_friendly_login)
+                    }
                     r.status == RunStatus.FAILED -> {
                         val (kind, detail) = ProblemFactory.fromFailedRun(r.messageCode, r.message)
                         problems.put(ProblemFactory.of(p, kind, detail), nowMs)
@@ -477,7 +530,15 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     if (manual || !settings.encNotified(p.id)) failures += p.name to r.messageText()
                     settings.setEncNotified(p.id, true)
                 }
-                else if (r.status == RunStatus.FAILED) failures += p.name to r.messageText()
+                else if (r.status == RunStatus.FAILED) {
+                    val notify = when {
+                        mediaFail -> MediaAccess.shouldNotify(manual, prevKind)
+                        loginFail -> LoginPauseRule.shouldNotify(manual, prevKind)
+                        else -> true
+                    }
+                    if (notify) failures += p.name to r.messageText()
+                    else silentFailure = true // gemeldet wie zuvor, aber weiterhin ein Fehler (Erinnerung «lange nicht gesichert» nicht aufheben)
+                }
                 if (!engine.connectionFailed && !engine.encryptionUnavailable && r.status != RunStatus.FAILED)
                     settings.setEncNotified(p.id, false)
                 if (p.type() == ProfileType.PHOTOS && engine.nextYoungFileAt > 0) {
@@ -532,7 +593,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             settings.folderFollowUpIdleUntil, System.currentTimeMillis(), inputData.getBoolean(SyncScheduler.KEY_SKIP_FOLLOWUP, false), didWork)
         SyncScheduler.planSkipFollowUp(ctx, settings, interruptedMidRun, deferredFiles, folderChanged, System.currentTimeMillis())
         // Erfolgreich gesichert -> eine offene Erinnerung "lange nicht gesichert" ist erledigt
-        if (SyncDecisions.staleResolved(hardFailure != null, interruptedMidRun, unreachable.isEmpty(), rejected.isEmpty())) {
+        if (SyncDecisions.staleResolved(hardFailure != null || silentFailure, interruptedMidRun, unreachable.isEmpty(), rejected.isEmpty() && pausedSkipped.isEmpty())) {   // Review 517 M2: übersprungene Profile heben die Erinnerung nicht auf
             Notifications.cancelStale(ctx)
             GlobalSettings(ctx).lastStaleWarnAt = 0
         }
@@ -541,8 +602,28 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         // nicht blockieren und der Akku wird geschont); die übrigen werden beim nächsten ohnehin stattfindenden Lauf neu bewertet.
         // Ein Abbruch mitten im Lauf behält die kurze Wiederholung (DEC-048/DEC-126). Abgewiesene Profile setzen nie einen Timer.
         handleUnreachable(lostMidRun, manual, isRetry, midRun = interruptedMidRun)
+        // SYNC-20261120-517: in diesem Lauf übersprungene Profile (Konto im Lauf abgelehnt): Überspring-Grund anzeigen
+        if (pausedSkipped.size > earlyPaused) {
+            val note = pausedNoteOf(pausedSkipped)
+            settings.noteSkip(listOfNotNull(settings.lastSkipInfo.takeIf { it.isNotBlank() && earlyPaused == 0 }, note).joinToString(" · "), manual)
+        }
         return Result.success()
     }
+
+    /**
+     * Profil im Lauf wegen der Pause nach einer Fehlanmeldung übersprungen (SYNC-20261120-517): die Meldung «Anmeldung fehlgeschlagen»
+     * ([ProblemKind.LOGIN], bei Gastsitzung wie das Konto [ProblemKind.GUEST]) bleibt bzw. entsteht, damit die Karte der Startseite und der
+     * Dialog «Passwort neu eingeben» alle Profile des Kontos zeigen. Eine bestehende Anmeldemeldung wird nicht angefasst.
+     */
+    private fun notePausedSkip(p: Profile, problems: ProblemStore) {
+        val kind = LoginPauseRule.skippedKind(p, problems.get(p.id), problems.all()) ?: return
+        val detail = Msg.of(if (kind == ProblemKind.GUEST) R.string.err_friendly_guest_session else R.string.err_friendly_login).toCode().orEmpty()
+        problems.put(ProblemFactory.of(p, kind, detail), System.currentTimeMillis())
+    }
+
+    /** Überspring-Grund «Anmeldung pausiert nach einem Fehlversuch: Profile …», null ohne übersprungene Profile */
+    private fun pausedNoteOf(skipped: List<Profile>): String? =
+        skipped.takeIf { it.isNotEmpty() }?.let { str(R.string.skip_login_paused, it.joinToString(", ") { p -> p.name }) }
 
     /**
      * Nachhol-Auftrag ohne übertragungsbereite Fotos (SYNC-20261113-306): verbleiben junge Dateien, wird die Frist nach der neusten
@@ -628,7 +709,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 s.shareRetryAt = System.currentTimeMillis() + minutes * 60_000
                 s.shareUnreachable = names
                 SyncScheduler.enqueueShareRetry(ctx, minutes)
-                if (midRun) Notifications.showPaused(ctx, lastProgress, targetWifi, str(R.string.paused_connection_retry, minutes))
+                if (midRun) Notifications.showPaused(ctx, lastProgress, str(R.string.paused_connection_retry, minutes))
             }
             SyncDecisions.UnreachableAction.RESUME_ON_WIFI -> {
                 s.shareRetryAt = 0; s.shareUnreachable = ""

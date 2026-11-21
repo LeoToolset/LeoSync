@@ -44,13 +44,16 @@ LeoSync-Verlauf_*.txt
 # Profilexporte der App (Profile mit Servern, Pfaden und Zugangsdaten-Bezug)
 LeoSync-Sicherung_*.json
 
-# PC-Import-Werkzeug: nicht weiterentwickelt, nicht an Benutzer verteilen (DEC-068)
-tools/LeoSync-Import.bat
-tools/LeoSync-Import.ps1
-tools/LeoSyncImport.cs
-
 # Hinweis: gradle/wrapper/gradle-wrapper.jar und app/src/main/assets/geo/countries.geojson
 # duerfen committet werden (reproduzierbarer Build).
+
+# Python-Zwischenspeicher (enthaelt den lokalen Pfad des Entwicklers)
+__pycache__/
+*.pyc
+
+# Arbeitsreste im Regelwerk-Ordner (SYNC-20261117-461): Sicherungen vor Aenderungen (z. B. CLAUDE.md.vor-shellfix-...) und Sperrdatei von Claude Code
+.claude/*.vor-*
+.claude/scheduled_tasks.lock
 
 # Auftragsverwaltung (tools/Auftrag.ps1): lokale Betriebsdaten (Sperrdatei, Sicherungen der Altfassungen; .audit.log ist durch *.log schon ausgeschlossen)
 coordination/.lock

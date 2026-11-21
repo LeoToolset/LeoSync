@@ -162,9 +162,30 @@ class LocalTree(private val context: Context, val treeUri: Uri) : LocalFiles {
             return if (tail.startsWith(".trashed-", ignoreCase = true) && tail != displayName) tail else displayName
         }
 
-        fun mimeOf(name: String): String =
-            MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
-                ?: "application/octet-stream"
+        /**
+         * Freier Platz in Byte auf dem Laufwerk des Ordners [treeUri] (SYNC-20261120-508). null = nicht bestimmbar (anderer Anbieter,
+         * Nummern-Kennung, Datenträger nicht eingehängt, Android 10 ohne Pfad des Wechseldatenträgers, jeder Fehler): der Aufrufer
+         * setzt dann kein Budget an, es entscheidet der Schreibfehler der einzelnen Datei. Wirft nie. Nicht im UI-Thread nötig, aber
+         * ein Dateisystemzugriff.
+         */
+        @Suppress("DEPRECATION")
+        fun freeBytes(context: Context, treeUri: Uri): Long? = try {
+            when (val t = TreeStorage.of(DocumentsContract.getTreeDocumentId(treeUri), treeUri.authority)) {
+                TreeStorage.Target.Internal -> android.os.StatFs(android.os.Environment.getExternalStorageDirectory().path).availableBytes
+                is TreeStorage.Target.Path -> android.os.StatFs(t.path).availableBytes
+                is TreeStorage.Target.Volume ->
+                    // StorageVolume.getDirectory() gibt es erst ab Android 11 (API 30); Android 10: kein Pfad -> kein Budget
+                    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) null
+                    else {
+                        val sm = context.getSystemService(android.os.storage.StorageManager::class.java)
+                        val vol = sm?.storageVolumes?.firstOrNull {
+                            TreeStorage.sameVolume(t.uuid, it.uuid) && it.state == android.os.Environment.MEDIA_MOUNTED
+                        }
+                        vol?.directory?.let { android.os.StatFs(it.path).availableBytes }
+                    }
+                TreeStorage.Target.Unknown -> null
+            }
+        } catch (e: Exception) { null }
     }
 
     private fun docUri(docId: String): Uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
@@ -797,6 +818,63 @@ object ProviderNames {
         if (rest.isNotEmpty() && rest.all { it.isDigit() }) return null
         return if (rest.isEmpty() || parentId.endsWith("/")) parentId + name else "$parentId/$name"
     }
+}
+
+/**
+ * Laufwerk eines gewählten Handy-Ordners (SYNC-20261120-508), reine Zuordnung aus der Ordnerkennung
+ * (`DocumentsContract.getTreeDocumentId`) und der Anbieter-Adresse; JVM-getestet. Grundlage des Speicherbudgets im Ordner-Sync:
+ * der freie Platz wird auf dem Laufwerk gemessen, auf dem der Ordner liegt.
+ */
+object TreeStorage {
+    /** Anbieter für `primary:` und Wechseldatenträger (`XXXX-XXXX:`) */
+    const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
+
+    sealed class Target {
+        /** Interner Speicher (wie bisher `Environment.getExternalStorageDirectory`) */
+        object Internal : Target()
+        /** Wechseldatenträger mit dieser Datenträger-Kennung (z. B. «1234-ABCD») */
+        data class Volume(val uuid: String) : Target()
+        /** Direkter Dateipfad (`raw:/storage/…`) */
+        data class Path(val path: String) : Target()
+        /** Nicht bestimmbar (anderer Anbieter, Nummern-Kennung, unbekanntes Präfix): kein Budget */
+        object Unknown : Target()
+    }
+
+    /** Anbieter-Kennungen, die keine Datenträger-Kennung sind */
+    private val NOT_A_VOLUME = setOf("primary", "home", "raw", "msf", "msd", "image", "video", "audio", "document")
+
+    fun of(treeDocId: String?, authority: String?): Target {
+        val id = treeDocId?.trim().orEmpty()
+        if (id.isEmpty()) return Target.Unknown
+        // Direkter Pfad: «raw:/storage/…» (Download-Anbieter) oder ein blosser «/storage/…»
+        val rawPath = when {
+            id.startsWith("raw:") -> id.removePrefix("raw:")
+            id.startsWith("/") -> id
+            else -> null
+        }
+        if (rawPath != null) {
+            if (!rawPath.startsWith("/")) return Target.Unknown
+            val p = rawPath.trimEnd('/').ifEmpty { return Target.Unknown }
+            // Interner Speicher: gleiche Messung wie bisher
+            if (Regex("""^/storage/emulated/\d+(/.*)?$""").matches(p) || p == "/sdcard" || p.startsWith("/sdcard/")) return Target.Internal
+            return Target.Path(p)
+        }
+        // Alle übrigen Kennungen nur beim Anbieter für den externen Speicher auswerten
+        if (authority != EXTERNAL_STORAGE_AUTHORITY) return Target.Unknown
+        val colon = id.indexOf(':')
+        if (colon <= 0) return Target.Unknown
+        val vol = id.substring(0, colon)
+        return when {
+            vol == "primary" -> Target.Internal
+            vol.lowercase() in NOT_A_VOLUME -> Target.Unknown
+            vol.all { it.isDigit() } -> Target.Unknown
+            else -> Target.Volume(vol)
+        }
+    }
+
+    /** Gehört der Datenträger mit [volumeUuid] (null beim internen Speicher) zur Kennung [treeUuid] des Ordners? Gross-/Kleinschreibung egal */
+    fun sameVolume(treeUuid: String, volumeUuid: String?): Boolean =
+        volumeUuid != null && treeUuid.isNotEmpty() && volumeUuid.equals(treeUuid, ignoreCase = true)
 }
 
 /** Alte Version während des Ersetzens auf dem Handy (0.4.1), wird nie synchronisiert */

@@ -34,8 +34,6 @@ object SyncScheduler {
     const val WORK_MANUAL = "sync-manual"
     const val WORK_FOLLOWUP = "sync-followup"
     const val WORK_CONTENT = "trigger-content"
-    /** Bis 0.3.3: starrer 6-h-Auftrag; wird beim Start entfernt (ersetzt durch WORK_SAFETY) */
-    const val WORK_PERIODIC = "trigger-periodic"
     const val WORK_RETRY = "sync-share-retry"
     const val WORK_REMOTE_POLL = "trigger-remote-poll"
     const val WORK_RESUME = "sync-resume"
@@ -417,8 +415,6 @@ object SyncScheduler {
      */
     fun scheduleSafetyNet(context: Context, restart: Boolean) {
         val wm = WorkManager.getInstance(context)
-        // Bis 0.3.3 ein starrer 6-h-Rhythmus (periodischer Auftrag) -> entfernen
-        wm.cancelUniqueWork(WORK_PERIODIC)
         if (GlobalSettings(context).manualOnly) { wm.cancelUniqueWork(WORK_SAFETY); return }
         val req = OneTimeWorkRequestBuilder<TriggerWorker>()
             .setInputData(triggerData(Msg.of(com.sync2pc.app.R.string.trigger_safety, SAFETY_HOURS)))

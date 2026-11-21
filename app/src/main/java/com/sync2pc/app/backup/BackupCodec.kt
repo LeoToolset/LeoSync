@@ -11,9 +11,11 @@ import com.sync2pc.app.sync.PcCheckMode
 import com.sync2pc.app.sync.PcIdentity
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 import javax.crypto.Cipher
+import javax.crypto.Mac
 import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
@@ -35,10 +37,21 @@ data class BackupContent(
     val rejectedProfiles: List<String> = emptyList(),
 )
 
-/** Ergebnis des Einlesens. [passwordOk]: null = Datei ohne Passwörter, false = Export-Passwort fehlt/falsch. */
-data class ParsedBackup(val content: BackupContent, val encrypted: Boolean, val passwordOk: Boolean?)
+/**
+ * Ergebnis des Einlesens. [passwordOk]: null = Datei ohne Passwörter, false = Export-Passwort fehlt/falsch.
+ * [verified]: «bestätigt» (SYNC-20261120-515) = Format 2 UND Schlüssel aus dem richtigen Export-Passwort UND Prüfsumme geprüft.
+ * Nur dann ist der Inhalt (Ziele, PC-Kennungen) als unverändert belegt. Nicht aus [passwordOk] ableiten: Format 1 mit richtigem
+ * Passwort hat passwordOk = true, ist aber nicht bestätigt (keine Prüfsumme).
+ */
+data class ParsedBackup(val content: BackupContent, val encrypted: Boolean, val passwordOk: Boolean?, val verified: Boolean = false,
+    /** Formatversion der Datei (1 = altes Format ohne Prüfsumme) */
+    val formatVersion: Int = BackupCodec.VERSION,
+)
 
-class BackupException(message: String) : Exception(message)
+open class BackupException(message: String) : Exception(message)
+
+/** Import gerade nicht möglich (eine Synchronisierung läuft): kein Fehler der Datei, Toast «Import nicht möglich» (SYNC-20261120-528) */
+class BackupBusyException(message: String) : BackupException(message)
 
 /**
  * Dateiformat der Sicherung (JSON). Reine Kotlin/Java-Logik, damit sie per Unit-Test prüfbar ist.
@@ -50,8 +63,11 @@ class BackupException(message: String) : Exception(message)
 object BackupCodec {
     const val FORMAT = "leosync-backup"
     /** Erhöhen, wenn sich das Format inkompatibel ändert; ältere Versionen müssen lesbar bleiben */
-    const val VERSION = 1
+    const val VERSION = 2
     const val DEFAULT_ITERATIONS = 210_000
+    /** Obergrenze für «iterations» aus einer Datei (SYNC-20261120-506; von 5 Mio. auf 1 Mio. gesenkt, SYNC-20261120-515) */
+    const val MAX_ITERATIONS = 1_000_000
+    private const val MAC_KEY_LABEL = "leosync-backup-mac-v2"
     private const val CHECK_PLAIN = "LeoSync"
     private const val GCM_IV = 12
 
@@ -65,27 +81,39 @@ object BackupCodec {
         val root = JSONObject()
         root.put("format", FORMAT)
         root.put("version", VERSION)
+        val aad = aadFor(VERSION)
+
+        if (exportPassword.isNullOrEmpty()) {
+            // Ohne Export-Passwort: flache Datei ohne Passwörter und ohne Prüfsumme (keine Prüfung möglich)
+            fillBody(root, c, null, random, aad)
+            return root.toString()
+        }
+        // Mit Export-Passwort: Inhalt als eine Zeichenkette «payload», darüber «mac» (HMAC-SHA256 über genau diese Zeichen)
+        val salt = ByteArray(16).also { random.nextBytes(it) }
+        val key = deriveKey(exportPassword, salt, iterations)
+        root.put("crypto", JSONObject().apply {
+            put("kdf", "PBKDF2WithHmacSHA256")
+            put("iterations", iterations)
+            put("salt", b64(salt))
+            put("check", encrypt(key, CHECK_PLAIN, random, aad))
+        })
+        val body = JSONObject()
+        fillBody(body, c, key, random, aad)
+        val payload = body.toString()
+        root.put("payload", payload)
+        root.put("mac", b64(mac(key, VERSION, payload)))
+        return root.toString()
+    }
+
+    private fun fillBody(root: JSONObject, c: BackupContent, key: SecretKey?, random: SecureRandom, aad: ByteArray?) {
         root.put("app", c.appVersion)
         root.put("created", c.createdAt)
-
-        val key: SecretKey? = if (!exportPassword.isNullOrEmpty()) {
-            val salt = ByteArray(16).also { random.nextBytes(it) }
-            val k = deriveKey(exportPassword, salt, iterations)
-            root.put("crypto", JSONObject().apply {
-                put("kdf", "PBKDF2WithHmacSHA256")
-                put("iterations", iterations)
-                put("salt", b64(salt))
-                put("check", encrypt(k, CHECK_PLAIN, random))
-            })
-            k
-        } else null
-
         root.put("settings", JSONObject().apply { c.settings.forEach { (k, v) -> put(k, v) } })
         root.put("profiles", JSONArray().apply {
             for (p in c.profiles) {
                 val o = profileToJson(p)
                 val pw = c.passwords[p.id]
-                if (key != null && !pw.isNullOrEmpty()) o.put("password", encrypt(key, pw, random))
+                if (key != null && !pw.isNullOrEmpty()) o.put("password", encrypt(key, pw, random, aad))
                 put(o)
             }
         })
@@ -111,7 +139,6 @@ object BackupCodec {
                 put("remoteSize", s.remoteSize); put("remoteModified", s.remoteModified); put("syncedAt", s.syncedAt)
             })
         })
-        return root.toString()
     }
 
     // ---- Lesen -------------------------------------------------------------------------
@@ -119,20 +146,52 @@ object BackupCodec {
     fun isEncrypted(json: String): Boolean = root(json).has("crypto")
 
     fun parse(json: String, exportPassword: String?): ParsedBackup {
-        val root = root(json)
-        val version = root.optInt("version", 0)
+        val outer = root(json)
+        val version = outer.optInt("version", 0)
         if (version < 1 || version > VERSION)
             throw BackupException(com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.backup_err_version, version, VERSION))
+        val aad = aadFor(version)
 
         var key: SecretKey? = null
         var passwordOk: Boolean? = null
-        val crypto = root.optJSONObject("crypto")
+        val crypto = outer.optJSONObject("crypto")
         if (crypto != null) {
             passwordOk = false
-            if (!exportPassword.isNullOrEmpty()) {
-                val k = deriveKey(exportPassword, unb64(crypto.getString("salt")), crypto.getInt("iterations"))
-                if (decryptOrNull(k, crypto.getString("check")) == CHECK_PLAIN) { key = k; passwordOk = true }
+            // Fehlende oder ungültige Felder einer präparierten Datei als BackupException (verständliche Meldung, Review 506)
+            val iterations = try { crypto.getInt("iterations") } catch (e: Exception) {
+                throw BackupException(com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.backup_err_iterations))
             }
+            // Obergrenze gegen präparierte Dateien (Rechenzeit); technische Untergrenze 1, sonst keine
+            if (iterations < 1 || iterations > MAX_ITERATIONS)
+                throw BackupException(com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.backup_err_iterations))
+            if (!exportPassword.isNullOrEmpty()) {
+                val k = try { deriveKey(exportPassword, unb64(crypto.getString("salt")), iterations) } catch (e: Exception) {
+                    throw BackupException(com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.backup_err_json))
+                }
+                val check = try { crypto.getString("check") } catch (e: Exception) {
+                    throw BackupException(com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.backup_err_json))
+                }
+                if (decryptOrNull(k, check, aad) == CHECK_PLAIN) { key = k; passwordOk = true }
+            }
+        }
+
+        // Ab Format 2 steht der Inhalt einer geschützten Datei als Zeichenkette «payload» daneben «mac».
+        // Mit richtigem Export-Passwort wird die Prüfsumme VOR jeder weiteren Auswertung geprüft (zeitkonstanter Vergleich).
+        var macChecked = false
+        val root: JSONObject = if (version >= 2 && crypto != null && outer.has("payload")) {
+            val payload = outer.optString("payload", "")
+            if (key != null) {
+                val given = try { unb64(outer.optString("mac", "")) } catch (e: Exception) { ByteArray(0) }
+                if (!outer.has("mac") || !MessageDigest.isEqual(mac(key, version, payload), given)) throw tampered()
+                macChecked = true
+            }
+            try { JSONObject(payload) } catch (e: Exception) {
+                if (key != null) throw tampered() else throw BackupException(com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.backup_err_json))
+            }
+        } else {
+            // Format 2 mit Export-Passwort ohne Inhalt/Prüfsumme (z. B. entfernt): nicht als unverändert behandeln
+            if (version >= 2 && crypto != null && key != null) throw tampered()
+            outer
         }
 
         val settings = LinkedHashMap<String, Any>()
@@ -151,7 +210,7 @@ object BackupCodec {
                 }
                 val p = profileFromJson(o)
                 profiles += p
-                if (key != null && o.has("password")) decryptOrNull(key, o.getString("password"))?.let { passwords[p.id] = it }
+                if (key != null && o.has("password")) decryptOrNull(key, o.getString("password"), aad)?.let { passwords[p.id] = it }
             }
         }
         val mappings = objects(root.optJSONArray("folderMappings")).map {
@@ -182,8 +241,11 @@ object BackupCodec {
             settings = settings, profiles = profiles, passwords = passwords,
             mappings = mappings, synced = synced, mirrorStates = mirror, rejectedProfiles = rejected,
         )
-        return ParsedBackup(content, encrypted = crypto != null, passwordOk = passwordOk)
+        return ParsedBackup(content, encrypted = crypto != null, passwordOk = passwordOk, verified = verifiedFile(version, key != null, macChecked), formatVersion = version)
     }
+
+    /** Reine Regel zu [ParsedBackup.verified]: nur Format >= 2 mit Schlüssel UND geprüfter Prüfsumme */
+    internal fun verifiedFile(version: Int, hasKey: Boolean, macChecked: Boolean): Boolean = version >= 2 && hasKey && macChecked
 
     private fun root(json: String): JSONObject {
         val r = try { JSONObject(json) } catch (e: Exception) { throw BackupException(com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.backup_err_json)) }
@@ -199,7 +261,7 @@ object BackupCodec {
     private fun profileToJson(p: Profile) = JSONObject().apply {
         put("id", p.id); put("name", p.name); put("enabled", p.enabled)
         put("smbPath", p.smbPath); put("smbUser", p.smbUser); put("smbDomain", p.smbDomain)
-        put("sourceFolders", p.sourceFolders); put("wifiSsids", p.wifiSsids)
+        put("sourceFolders", p.sourceFolders)
         put("includeImages", p.includeImages); put("includeVideos", p.includeVideos)
         put("includeSubfolders", p.includeSubfolders); put("deleteMode", p.deleteMode); put("verifyUpload", p.verifyUpload)
         put("profileType", p.profileType); put("direction", p.direction); put("localTreeUri", p.localTreeUri)
@@ -278,20 +340,79 @@ object BackupCodec {
     }
 
     /** "IV:Chiffrat" (beides Base64) */
-    fun encrypt(key: SecretKey, plain: String, random: SecureRandom = SecureRandom()): String {
+    fun encrypt(key: SecretKey, plain: String, random: SecureRandom = SecureRandom(), aad: ByteArray? = null): String {
         val iv = ByteArray(GCM_IV).also { random.nextBytes(it) }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, iv))
+        if (aad != null) cipher.updateAAD(aad)
         return b64(iv) + ":" + b64(cipher.doFinal(plain.toByteArray(Charsets.UTF_8)))
     }
 
-    fun decryptOrNull(key: SecretKey, value: String): String? = try {
+    fun decryptOrNull(key: SecretKey, value: String, aad: ByteArray? = null): String? = try {
         val (iv, ct) = value.split(':', limit = 2).let { unb64(it[0]) to unb64(it[1]) }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
+        if (aad != null) cipher.updateAAD(aad)
         String(cipher.doFinal(ct), Charsets.UTF_8)
     } catch (e: Exception) { null }
 
+    /** Gebundene Daten (AES-GCM) ab Format 2: Formatkennung und Version; Format 1 hat keine (null) */
+    private fun aadFor(version: Int): ByteArray? =
+        if (version >= 2) "$FORMAT/$version".toByteArray(Charsets.UTF_8) else null
+
+    /**
+     * Prüfsumme ab Format 2: HMAC-SHA256 mit einem vom Verschlüsselungsschlüssel getrennt abgeleiteten Schlüssel
+     * (HMAC(Verschlüsselungsschlüssel, Kennzeichen)) über Formatkennung, Version und die gespeicherte Zeichenkette «payload».
+     */
+    private fun mac(encKey: SecretKey, version: Int, payload: String): ByteArray {
+        fun hmac(k: ByteArray, data: ByteArray): ByteArray =
+            Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(k, "HmacSHA256")) }.doFinal(data)
+        val macKey = hmac(encKey.encoded, MAC_KEY_LABEL.toByteArray(Charsets.UTF_8))
+        return hmac(macKey, "$FORMAT/$version\n$payload".toByteArray(Charsets.UTF_8))
+    }
+
+    private fun tampered() = BackupException(com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.backup_err_tampered))
+
     private fun b64(b: ByteArray): String = Base64.getEncoder().encodeToString(b)
     private fun unb64(s: String): ByteArray = Base64.getDecoder().decode(s)
+}
+
+/**
+ * Regeln für das Vertrauen in einen PC beim Import (SYNC-20261120-515). Reine Logik ohne Android, als JVM-Test prüfbar.
+ * Nur eine bestätigte Datei ([ParsedBackup.verified]) bringt PC-Kennungen mit; sonst startet jedes Profil im Zustand
+ * «PC noch nicht erkannt» (DEC-289): gelernt wird nur im Profil-Editor («Verbindung testen» oder Speichern).
+ */
+object ImportTrust {
+
+    /** Profil für die Datenbank: nicht bestätigt = pcGuid und pcGuidHost leer (pcCheck bleibt, alle übrigen Felder unverändert) */
+    fun applyPcTrust(p: Profile, verified: Boolean): Profile =
+        if (verified) p else p.copy(pcGuid = "", pcGuidHost = "")
+
+    /** Ziel «\\PC\Freigabe» aus smbPath; leer, wenn kein PC angegeben ist */
+    fun target(p: Profile): String {
+        val t = com.sync2pc.app.smb.SmbTarget.parse(p.smbPath)
+        if (t != null) return "\\\\" + t.host + "\\" + t.share
+        val host = com.sync2pc.app.smb.SmbTarget.hostOf(p.smbPath) ?: return ""
+        return "\\\\$host"
+    }
+
+    /** Benutzer mit Domäne («DOMÄNE\benutzer»); leer, wenn kein Benutzer gesetzt ist */
+    fun user(p: Profile): String {
+        val u = p.smbUser.trim()
+        if (u.isEmpty()) return ""
+        val d = p.smbDomain.trim()
+        return if (d.isEmpty()) u else "$d\\$u"
+    }
+
+    /** Ist der PC des Profils (nach [applyPcTrust]) bekannt, d. h. gilt eine gespeicherte Kennung für den Host des Pfads? */
+    fun pcKnown(p: Profile): Boolean {
+        val host = com.sync2pc.app.smb.SmbTarget.hostOf(p.smbPath) ?: return false
+        return PcIdentity.storedFor(p.pcGuid, p.pcGuidHost, host) != null
+    }
+
+    /** Hat das Profil ein Ziel, dessen PC im Profil bestätigt werden muss? (Ziel vorhanden, PC nicht bekannt) */
+    fun needsPcConfirm(p: Profile): Boolean = target(p).isNotEmpty() && !pcKnown(p)
+
+    /** Soll für das Profil «Passwort neu eingeben» gemeldet werden? Nur bei bekanntem PC (sonst steht es unter «PC bestätigen»). */
+    fun needsPasswordOnly(p: Profile, passwordMissing: Boolean): Boolean = passwordMissing && p.smbUser.isNotBlank() && pcKnown(p)
 }

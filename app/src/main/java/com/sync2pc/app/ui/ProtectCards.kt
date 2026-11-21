@@ -1,7 +1,6 @@
 package com.sync2pc.app.ui
 
 import android.content.Context
-import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,7 +28,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.sync2pc.app.R
@@ -55,48 +53,6 @@ internal object ProtectNotes {
     fun setGphotosTipDone(ctx: Context) {
         try { ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(GPHOTOS, true).apply() } catch (e: Exception) { }
     }
-}
-
-/**
- * Karte «Verschlüsselung nicht verfügbar» (Stufe «Erforderlich», der PC bietet sie nicht an). Hauptaktion: Verbindung testen
- * (startet einen Lauf, bei Erfolg endet der Zustand); Zweitaktion: auf «Wenn möglich» stellen, mit Bestätigung.
- */
-@Composable
-internal fun EncRejectedCard(
-    profileName: String, onTest: () -> Unit, onLower: () -> Unit,
-    // Signierung abgelehnt (B11b) nutzt dieselbe Karte mit eigenen Texten
-    titleRes: Int = R.string.prot_enc_title, textRes: Int = R.string.prot_enc_text,
-    lowerRes: Int = R.string.prot_enc_lower, confirmTitleRes: Int = R.string.prot_enc_lower_title,
-    confirmTextRes: Int = R.string.prot_enc_lower_text, confirmOkRes: Int = R.string.prot_enc_lower_ok,
-) {
-    val ctx = LocalContext.current
-    var confirm by remember { mutableStateOf(false) }
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.ic_warn), null, modifier = Modifier.size(24.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(str(titleRes), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            }
-            Hint(str(R.string.prot_state_decision))
-            Text(str(textRes, profileName))
-            val full = Modifier.fillMaxWidth()
-            Button(onClick = onTest, modifier = full) { Text(str(R.string.prot_enc_test)) }
-            OutlinedButton(onClick = { confirm = true }, modifier = full) { Text(str(lowerRes)) }
-            TextButton(onClick = {
-                ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(encryptionHelpUrl())))
-            }) { Text(str(R.string.prot_enc_more)) }
-        }
-    }
-    if (confirm) AlertDialog(
-        onDismissRequest = { confirm = false },
-        title = { DialogTitleText(str(confirmTitleRes)) },
-        text = { Text(str(confirmTextRes)) },
-        confirmButton = {
-            // Sicherer Weg zuerst und hervorgehoben, die riskante Aktion als Textknopf (SYNC-20261115-392)
-            SafeFirstButtons(str(R.string.prot_cancel), str(confirmOkRes), { confirm = false }) { confirm = false; onLower() }
-        },
-    )
 }
 
 /** Bestätigungsknöpfe beim Absenken des Schutzes: «Abbrechen» gefüllt und zuerst, die riskante Aktion als Textknopf darunter */
@@ -159,42 +115,6 @@ internal fun nextChecklistStep(folderAccessLost: Boolean, pcKnown: Boolean): Che
     folderAccessLost -> ChecklistStep.FOLDER
     !pcKnown -> ChecklistStep.TEST
     else -> ChecklistStep.SYNC
-}
-
-/**
- * Checklistenkarte «Nach dem Import» oben auf der Startseite: eine Zeile je Profil mit dem nächsten Schritt. Nicht wegwischbar
- * (sicherheitsrelevant), nur einklappbar.
- */
-@Composable
-internal fun ImportChecklistCard(rows: List<ChecklistRow>, onAct: (ChecklistRow) -> Unit) {
-    var open by remember { mutableStateOf(true) }
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                if (rows.size == 1) str(R.string.chk_title_one) else str(R.string.chk_title_many, rows.size),
-                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-            )
-            if (open) {
-                Text(str(R.string.chk_text), color = MaterialTheme.colorScheme.onSecondaryContainer)
-                rows.forEach { r ->
-                    val stepText = str(when (r.step) {
-                        ChecklistStep.FOLDER -> R.string.chk_step_folder
-                        ChecklistStep.TEST -> R.string.chk_step_test
-                        ChecklistStep.SYNC -> R.string.chk_step_sync
-                    })
-                    val btn = str(when (r.step) {
-                        ChecklistStep.FOLDER -> R.string.chk_btn_folder
-                        ChecklistStep.TEST -> R.string.chk_btn_test
-                        ChecklistStep.SYNC -> R.string.chk_btn_sync
-                    })
-                    Text(str(R.string.chk_row, r.name, stepText), color = MaterialTheme.colorScheme.onSecondaryContainer)
-                    OutlinedButton(onClick = { onAct(r) }, modifier = Modifier.fillMaxWidth()) { Text(btn) }
-                }
-            }
-            TextButton(onClick = { open = !open }) { Text(str(if (open) R.string.chk_collapse else R.string.chk_expand)) }
-        }
-    }
 }
 
 /** Info-Hinweis (nicht rot) oben im Papierkorb-Bildschirm */

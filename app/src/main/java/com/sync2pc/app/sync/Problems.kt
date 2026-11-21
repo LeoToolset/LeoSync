@@ -12,7 +12,7 @@ import android.content.Context
 enum class ProblemScope { PC, PC_SHARE, PC_USER, PC_USER_SHARE, DEVICE, PROFILE, PC_TEXT, KIND }
 
 /** Mögliche Aktionen einer Gruppe (die Oberfläche zeigt nur, was zur Art passt) */
-enum class ProblemAction { RETRY, ENTER_PASSWORD, OPEN_PROFILE, DECIDE, LOWER_PROTECTION, RESTORE_RETRY, RESTORE_DISCARD }
+enum class ProblemAction { RETRY, ENTER_PASSWORD, OPEN_PROFILE, DECIDE, LOWER_PROTECTION, RESTORE_RETRY, RESTORE_DISCARD, OPEN_APP_SETTINGS }
 
 /**
  * Art der Meldung mit Stufe (1 = am wichtigsten) und Zusammenfassungsebene.
@@ -37,6 +37,8 @@ enum class ProblemKind(val level: Int, val scope: ProblemScope, val actions: Set
     ACCESS_UNENCRYPTED(3, ProblemScope.PC_SHARE, setOf(ProblemAction.RETRY, ProblemAction.OPEN_PROFILE)),
     PC_FULL(3, ProblemScope.PC_SHARE, setOf(ProblemAction.RETRY, ProblemAction.OPEN_PROFILE)),
     PHONE_FULL(3, ProblemScope.DEVICE, setOf(ProblemAction.RETRY)),
+    /** Fotoprofil ohne vollen Medienzugriff (keine oder nur ausgewählte Fotos, SYNC-20261120-497): Berechtigung in den App-Einstellungen erteilen */
+    MEDIA_ACCESS(3, ProblemScope.DEVICE, setOf(ProblemAction.OPEN_APP_SETTINGS, ProblemAction.RETRY)),
     GUEST(3, ProblemScope.PC, setOf(ProblemAction.RETRY, ProblemAction.OPEN_PROFILE)),
     NEGOTIATION(3, ProblemScope.PC, setOf(ProblemAction.RETRY, ProblemAction.OPEN_PROFILE)),
     PC_FOLDER_MISSING(3, ProblemScope.PROFILE, setOf(ProblemAction.OPEN_PROFILE)),
@@ -154,7 +156,7 @@ object ProblemKinds {
     fun fromKeys(keys: Set<String>): ProblemKind? = when {
         "err_friendly_plaintext" in keys -> ProblemKind.PLAINTEXT
         "err_friendly_signing" in keys -> ProblemKind.UNSIGNED
-        "err_friendly_login" in keys -> ProblemKind.LOGIN
+        "err_friendly_login" in keys || "err_friendly_login_paused" in keys -> ProblemKind.LOGIN
         "err_friendly_credential_unreadable" in keys || "err_friendly_credential_unavailable" in keys -> ProblemKind.CREDENTIALS_UNREADABLE
         "err_friendly_guest_session" in keys -> ProblemKind.GUEST
         "err_friendly_access_unencrypted" in keys -> ProblemKind.ACCESS_UNENCRYPTED
@@ -163,6 +165,7 @@ object ProblemKinds {
         "err_friendly_folder_missing" in keys -> ProblemKind.PC_FOLDER_MISSING
         "err_friendly_pc_full" in keys -> ProblemKind.PC_FULL
         "err_friendly_phone_full" in keys -> ProblemKind.PHONE_FULL
+        MediaAccess.KEY_NONE in keys || MediaAccess.KEY_PARTIAL in keys -> ProblemKind.MEDIA_ACCESS
         "err_friendly_unknown_host" in keys || "err_friendly_unreachable" in keys -> ProblemKind.PC_UNREACHABLE
         else -> null
     }

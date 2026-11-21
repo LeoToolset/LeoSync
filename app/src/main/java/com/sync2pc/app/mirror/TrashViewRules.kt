@@ -1,7 +1,7 @@
 package com.sync2pc.app.mirror
 
 /**
- * Reine Logik der Papierkorb-Ansicht (SYNC-20261112-277, Entwurf `.claude/ux/papierkorb-filter.md`): Seitenfilter «Anzeigen»,
+ * Reine Logik der Papierkorb-Ansicht (SYNC-20261112-277, siehe DEC-Eintrag zum Papierkorb-Filter in docs/DECISIONS.md): Seitenfilter «Anzeigen»,
  * Aufheben der Auswahl bei Filterwechsel, Zähler je Seite und Angaben im Wiederherstellen-Dialog. Getestet in TrashViewRulesTest.
  * Der Seitenfilter nutzt [PurgeSides] (Handy und PC / Nur Handy / Nur PC), dieselbe Auswahl wie «Wo?» beim Aufräumen.
  */

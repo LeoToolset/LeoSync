@@ -14,7 +14,7 @@
     <string name="profile_name">Profilname</string>
     <string name="profile_active">Profil aktiv</string>
     <string name="profile_type_mirror">Typ: %1$s – 1:1-Spiegelung mit Unterordnern</string>
-    <string name="profile_type_photos">Typ: %1$s – sortiert nach Jahr und Monat</string>
+    <string name="profile_type_photos">Typ: %1$s</string>
     <string name="profile_local_folder">Ordner auf dem Handy</string>
     <string name="profile_no_folder_yet">Noch kein Ordner gewählt.</string>
     <string name="profile_access_lost">Zugriff verloren – bitte erneut wählen.</string>
@@ -60,6 +60,7 @@
     <string name="profile_after_upload_hint">Was passiert mit den Fotos auf dem Handy, wenn sie sicher auf dem PC liegen?</string>
     <string name="profile_delete_hint">Dateien werden nur entfernt, wenn der Upload geprüft wurde (Grösse + Prüfsumme). Android fragt dabei einmal pro Durchgang nach Bestätigung.</string>
     <string name="profile_delete_final_hint">Achtung: Endgültig gelöschte Fotos kommen nicht in den Papierkorb der Galerie und lassen sich auf dem Handy nicht wiederherstellen. Sie sind danach nur noch auf dem PC.</string>
+    <string name="profile_delete_trash_android10_hint">Android 10 hat keinen Papierkorb: Die Fotos werden nach der Sicherung endgültig vom Handy gelöscht.</string>
     <string name="profile_verify">Prüfung nach dem Hochladen</string>
     <string name="profile_verify_hint">Liest die Datei auf dem PC zurück und vergleicht sie mit dem Original. Gründlicher heisst sicherer, aber langsamer.</string>
     <string name="profile_verify_required">Mindestens „Wenig“ ist Pflicht, weil Dateien vom Handy entfernt werden.</string>
@@ -85,8 +86,8 @@
     <string name="profile_section_collapse">Einklappen</string>
     <string name="profile_section_collapsed_value">Eingeklappt, Wert: %1$s – antippen zum Öffnen</string>
     <string name="profile_guard">Schutzbremse (optional)</string>
-    <string name="profile_guard_percent" formatted="false">Nachfragen, wenn mehr als … % gelöscht würden</string>
-    <string name="profile_guard_hint">Sollen auf einmal mehr als so viele Prozent der Dateien in den Papierkorb, hält die Synchronisierung an und fragt dich zuerst. Standard: 20. Unabhängig davon fragt LeoSync immer ab 100 Löschungen auf einmal und wenn ein ganzer Unterordner mit mehr als 5 Dateien verschwinden würde. Bei höchstens 5 Dateien im Profil nur, wenn alle gelöscht würden.</string>
+    <string name="profile_guard_percent" formatted="false">Nachfragen, wenn mehr als … % gelöscht oder ersetzt würden</string>
+    <string name="profile_guard_hint">Sollen auf einmal mehr als so viele Prozent der Dateien in den Papierkorb oder durch eine geänderte Version der anderen Seite ersetzt werden, hält die Synchronisierung an und fragt dich zuerst. Standard: 20. Unabhängig davon fragt LeoSync immer ab 100 Löschungen oder 100 ersetzten Dateien auf einmal und wenn ein ganzer Unterordner mit mehr als 5 Dateien verschwinden würde. Bei höchstens 5 Dateien im Profil nur, wenn alle gelöscht oder ersetzt würden.</string>
     <string name="profile_next">Weiter</string>
     <string name="profile_optional_hint">Die weiteren Schritte sind optional – du kannst jetzt schon speichern.</string>
     <string name="profile_simulation">Simulation</string>
@@ -114,11 +115,30 @@
     <!-- Ordnerstruktur von Fotoprofilen (SYNC-20261109-085) -->
     <string name="profile_layout_title">Ordnerstruktur</string>
     <string name="profile_layout_pick_title">Ordnerstruktur wählen</string>
-    <string name="profile_layout_hint">Kann nach der ersten Synchronisierung nicht mehr geändert werden.</string>
+    <string name="profile_layout_hint">Struktur und Länder-Schalter können nach der ersten Synchronisierung nicht mehr geändert werden.</string>
     <string name="profile_layout_example_none">Ohne Land: 2026\\06\\IMG_1.jpg</string>
+    <string name="profile_layout_example_none_year">Ohne Land: 2026\\IMG_1.jpg</string>
     <string name="profile_layout_ex_month_suffix">Beispiel: 2026\\06 - Ägypten\\IMG_1.jpg</string>
     <string name="profile_layout_ex_country_folder">Beispiel: 2026\\Ägypten\\06\\IMG_1.jpg</string>
     <string name="profile_layout_ex_country_subfolder">Beispiel: 2026\\06\\Ägypten\\IMG_1.jpg</string>
+    <!-- Länder-Schalter, «Nur Jahr» und «Struktur beibehalten» (SYNC-20261117-454, UX -451) -->
+    <string name="profile_layout_ex_month_only">Beispiel: 2026\\06\\IMG_1.jpg</string>
+    <string name="profile_layout_ex_year_only">Beispiel: 2026\\IMG_1.jpg</string>
+    <string name="profile_layout_ex_year_country_suffix">Beispiel: 2026 - Ägypten\\IMG_1.jpg</string>
+    <string name="profile_layout_ex_year_country_subfolder">Beispiel: 2026\\Ägypten\\IMG_1.jpg</string>
+    <string name="profile_layout_ex_flat">Beispiel: DCIM\\Camera\\IMG_1.jpg</string>
+    <string name="profile_layout_country_switch">Nach Land sortieren</string>
+    <string name="profile_layout_country_hint">Fotos mit Standort im Ausland kommen in einen Ordner mit dem Landesnamen. Heimatland und Fotos ohne Standort bleiben ohne Land.</string>
+    <string name="profile_layout_country_hint_none">Fotos mit Standort kommen in einen Ordner mit dem Landesnamen, auch aus deinem Heimatland. Fotos ohne Standort bleiben ohne Land.</string>
+    <string name="profile_home_title">Heimatland</string>
+    <string name="profile_home_ask">Wo ist dein Zuhause? Fotos von hier kommen ohne Länderordner in den Monatsordner, Fotos aus anderen Ländern in einen Ordner mit dem Landesnamen. Wähle «Kein Heimatland», wenn auch Fotos von zu Hause einen Länderordner bekommen sollen.</string>
+    <string name="profile_home_ask_more">Das gilt für alle Fotoprofile und lässt sich später in «Sprache &amp; Farben» ändern.</string>
+    <string name="profile_home_value">Heimatland: %1$s</string>
+    <string name="profile_home_value_none">Heimatland: keines</string>
+    <string name="profile_home_set_more">Gilt für alle Fotoprofile. Änderung unter «Sprache &amp; Farben».</string>
+    <string name="wizard_missing_home">Wähle dein Heimatland oder «Kein Heimatland».</string>
+    <string name="profile_layout_country_flat">Bei «Struktur beibehalten» nicht verfügbar: Die Ordner des Handys werden übernommen.</string>
+    <string name="profile_layout_flat_hint">Die Ordner des Handys bleiben erhalten, es gibt keine Jahres-, Monats- oder Länderordner. Verschiebst oder benennst du Fotos auf dem Handy um, werden sie im neuen Ordner erneut gesichert; die alte Kopie bleibt auf dem PC.</string>
     <string name="profile_layout_adopted">Von Profil „%1$s“ übernommen, das dasselbe Ziel verwendet. Alle Fotoprofile mit demselben Ziel müssen dieselbe Struktur verwenden.</string>
     <string name="profile_layout_locked">Die Struktur ist fest, weil von diesem Profil bereits Dateien synchronisiert wurden. Sie kann nicht mehr geändert werden.</string>
     <string name="profile_layout_running">Die Struktur kann nicht geändert werden, solange eine Synchronisierung läuft. Versuche es nach deren Ende erneut.</string>
@@ -130,6 +150,7 @@
     <string name="profile_reset_title">Abgleichstand zurücksetzen?</string>
     <string name="profile_reset_text">Die nächste Synchronisierung gleicht alle Dateien erneut mit der Freigabe ab. Das kann bei vielen Dateien länger dauern.</string>
     <string name="profile_reset_done">Zurückgesetzt</string>
+    <string name="sync_running_try_later">Eine Synchronisierung läuft. Versuche es nach deren Ende erneut.</string>
     <string name="profile_reset_button">Zurücksetzen</string>
 
     <!-- Einleitung je Schritt des Assistenten -->
@@ -152,7 +173,6 @@
     <string name="profile_pc_status_new">Der PC wird beim Speichern erkannt, sobald er erreichbar ist.</string>
     <string name="profile_pc_learning">PC wird erkannt …</string>
     <string name="profile_pc_status_changed">Ein anderer PC hat geantwortet. Mit „Verbindung testen“ prüfen.</string>
-    <string name="profile_pc_switch_hint">Die PC-Kennung wird jetzt geprüft: Die Verbindung wird einmal getestet.</string>
     <string name="profile_pc_trust_title">Anderem PC vertrauen?</string>
     <string name="profile_pc_trust_body">Unter %1$s antwortet ein anderer PC als bisher. Nur fortfahren, wenn du den PC neu installiert oder ersetzt hast. Deine Anmeldedaten werden nur gesendet, wenn du dem neuen PC vertraust.</string>
     <string name="profile_pc_trust_yes">Neuem PC vertrauen</string>
@@ -189,7 +209,6 @@
     <string name="home_profile_filter_active">Filter aktiv</string>
     <!-- SMB-Verschlüsselung, Profil (SYNC-20261111-146 Teil B) -->
     <string name="enc_title">Verschlüsselung</string>
-    <string name="enc_title_value">%1$s · %2$s</string>
     <string name="enc_intro">Schützt die Übertragung zum PC, damit niemand im Netz mitlesen kann.</string>
     <string name="enc_value_off">Aus</string>
     <string name="enc_value_preferred">Wenn möglich</string>

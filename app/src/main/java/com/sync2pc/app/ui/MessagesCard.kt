@@ -72,6 +72,7 @@ internal sealed class HomePage(val key: String, val level: Int) {
     class Problem(val group: ProblemGroup) : HomePage(group.key, group.level)
     class Checklist(val rows: List<ChecklistRow>) : HomePage("tip:checklist", 6)
     object BatteryTip : HomePage("tip:battery", 6)
+    object UnusedTip : HomePage("tip:unused", 6)
     object PullTip : HomePage("tip:pull", 6)
 }
 
@@ -88,6 +89,10 @@ internal class MessageActions(
     val restoreDiscard: () -> Unit,
     val guardChoice: (Long, MirrorGuard.Choice) -> Unit,
     val dismissBatteryTip: () -> Unit,
+    val confirmBatteryTip: () -> Unit = {},
+    val dismissUnusedTip: () -> Unit,
+    /** Öffnet die App-Info von LeoSync (Berechtigung erteilen, SYNC-20261120-497) */
+    val openAppSettings: () -> Unit,
     val dismissPullTip: () -> Unit,
     val startAll: () -> Unit,
     val checklistRow: (ChecklistRow) -> Unit,
@@ -119,6 +124,7 @@ internal fun problemTitleRes(k: ProblemKind): Int = when (k) {
     ProblemKind.ACCESS_UNENCRYPTED -> R.string.prob_title_access_unencrypted
     ProblemKind.PC_FULL -> R.string.prob_title_pc_full
     ProblemKind.PHONE_FULL -> R.string.prob_title_phone_full
+    ProblemKind.MEDIA_ACCESS -> R.string.prob_title_media_access
     ProblemKind.GUEST -> R.string.prob_title_guest
     ProblemKind.NEGOTIATION -> R.string.prob_title_negotiation
     ProblemKind.PC_FOLDER_MISSING -> R.string.prob_title_pc_folder_missing
@@ -163,13 +169,13 @@ internal fun MessagesCard(pages: List<HomePage>, env: MessageEnv) {
     val region = str(R.string.msg_region, index + 1, pages.size)
     var drag by remember { mutableStateOf(0f) }
     // Färbung nach der höchsten Schwere aller Einträge, nicht je Seite (SYNC-20261115-416 B)
-    val dark = androidx.compose.foundation.isSystemInDarkTheme()
+    // SYNC-20261120-478 / UX -479: Warnkachel mit festen Werten in beiden Modi und Farbmodi (nicht tertiaryContainer)
+    val extra = LocalLeoSyncExtraColors.current
     val colors = when (MessagePager.severityOf(pages.map { it.level })) {
         MessagePager.Severity.ERROR -> CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer)
         MessagePager.Severity.WARNING -> CardDefaults.cardColors(
-            containerColor = if (dark) androidx.compose.ui.graphics.Color(0xFF4A3F10) else androidx.compose.ui.graphics.Color(0xFFFFF3C4),
-            contentColor = if (dark) androidx.compose.ui.graphics.Color(0xFFFFF3C4) else androidx.compose.ui.graphics.Color(0xFF3A2E00))
+            containerColor = extra.warnContainer, contentColor = extra.onWarnContainer)
         MessagePager.Severity.INFO -> CardDefaults.cardColors()
     }
     Card(
@@ -219,6 +225,7 @@ internal fun MessagesCard(pages: List<HomePage>, env: MessageEnv) {
                     is HomePage.Problem -> ProblemPage(current.group, env)
                     is HomePage.Checklist -> ChecklistPage(current.rows, env)
                     HomePage.BatteryTip -> BatteryTipPage(env)
+                    HomePage.UnusedTip -> UnusedTipPage(env)
                     HomePage.PullTip -> PullTipPage(env)
                 }
             }
@@ -272,8 +279,10 @@ private fun ProblemPage(g: ProblemGroup, env: MessageEnv) {
     val full = Modifier.fillMaxWidth()
     val acts = g.actions
     if (ProblemAction.ENTER_PASSWORD in acts) Button(onClick = { a.enterPassword(g) }, modifier = full) { Text(str(R.string.msg_enter_password)) }
+    // SYNC-20261120-497: «Zugriff erlauben» (App-Info) zuerst, «Erneut versuchen» danach als zweite Aktion
+    if (ProblemAction.OPEN_APP_SETTINGS in acts) Button(onClick = a.openAppSettings, modifier = full) { Text(str(R.string.msg_grant_access)) }
     if (ProblemAction.RETRY in acts && ids.isNotEmpty()) {
-        val primary = ProblemAction.ENTER_PASSWORD !in acts
+        val primary = ProblemAction.ENTER_PASSWORD !in acts && ProblemAction.OPEN_APP_SETTINGS !in acts
         if (primary) Button(onClick = { a.retry(ids) }, modifier = full) { Text(str(R.string.msg_retry)) }
         else OutlinedButton(onClick = { a.retry(ids) }, modifier = full) { Text(str(R.string.msg_retry)) }
     }
@@ -335,7 +344,21 @@ private fun BatteryTipPage(env: MessageEnv) {
     Button(onClick = { BatteryTip.openSettings(ctx) }, modifier = full) { Text(str(R.string.setup_battery_btn)) }
     OutlinedButton(onClick = { how = !how }, modifier = full) { Text(str(R.string.setup_battery_how)) }
     if (how) BatteryHowTo()
+    // SYNC-20261121-545: ehrliche Bestätigung, wenn das System die Einstellung nicht meldet (eigene Akkuverwaltung des Herstellers)
+    OutlinedButton(onClick = env.actions.confirmBatteryTip, modifier = full) { Text(str(R.string.battery_tip_done)) }
     OutlinedButton(onClick = env.actions.dismissBatteryTip, modifier = full) { Text(str(R.string.battery_tip_later)) }
+}
+
+/** Tipp «Berechtigungen behalten» (SYNC-20261120-497): Android setzt Berechtigungen selten genutzter Apps zurück; nur ein Hinweis (Muster Akku-Tipp) */
+@Composable
+private fun UnusedTipPage(env: MessageEnv) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    PageLabel(str(R.string.prob_level_tip))
+    Text(str(R.string.unused_tip_title), style = MaterialTheme.typography.titleSmall)
+    Text(str(R.string.unused_tip_text))
+    val full = Modifier.fillMaxWidth()
+    Button(onClick = { UnusedAppTip.openSettings(ctx) }, modifier = full) { Text(str(R.string.unused_tip_btn)) }
+    OutlinedButton(onClick = env.actions.dismissUnusedTip, modifier = full) { Text(str(R.string.battery_tip_later)) }
 }
 
 @Composable

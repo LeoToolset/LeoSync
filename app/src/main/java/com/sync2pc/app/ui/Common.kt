@@ -6,8 +6,12 @@ import android.os.Build
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -60,16 +64,74 @@ import java.text.DateFormatSymbols
 import java.text.SimpleDateFormat
 import java.util.Date
 
+/**
+ * Zusatzfarben ausserhalb des Material-3-Schemas (SYNC-20261120-478). Werte in beiden Modi fest (Barrierefreiheit), ausser
+ * [hintContainer]/[onHintContainer]: tertiaryContainer des aktiven Schemas.
+ */
+@androidx.compose.runtime.Immutable
+class LeoSyncExtraColors(
+    val warning: Color,
+    /** Warnkachel (MessagesCard): feste Fläche und Textfarbe, auch unter Systemfarben */
+    val warnContainer: Color, val onWarnContainer: Color,
+    val success: Color, val successSurface: Color,
+    val hintContainer: Color, val onHintContainer: Color,
+    val dogOk: Color, val dogWait: Color, val dogPaused: Color, val dogAttention: Color,
+    /** Knopf «Synchronisieren»: fest gelb in beiden Modi und Farbmodi */
+    val syncButton: Color, val onSyncButton: Color,
+)
+
+val LocalLeoSyncExtraColors = androidx.compose.runtime.staticCompositionLocalOf {
+    extraColorsOf(LeoSyncPalette.Light, Color(LeoSyncPalette.Light.tertiaryContainer), Color(LeoSyncPalette.Light.onTertiaryContainer))
+}
+
+private fun extraColorsOf(p: LeoSyncPalette.Scheme, hint: Color, onHint: Color) = LeoSyncExtraColors(
+    warning = Color(p.warning),
+    warnContainer = Color(p.warnContainer), onWarnContainer = Color(p.onWarnContainer),
+    success = Color(p.success), successSurface = Color(p.successSurface),
+    hintContainer = hint, onHintContainer = onHint,
+    dogOk = Color(LeoSyncPalette.DOG_OK), dogWait = Color(LeoSyncPalette.DOG_WAIT),
+    dogPaused = Color(LeoSyncPalette.DOG_PAUSED), dogAttention = Color(LeoSyncPalette.DOG_ATTENTION),
+    syncButton = Color(LeoSyncPalette.SYNC_BUTTON), onSyncButton = Color(LeoSyncPalette.ON_SYNC_BUTTON),
+)
+
+private fun LeoSyncPalette.Scheme.toColorScheme(dark: Boolean): androidx.compose.material3.ColorScheme {
+    val base = if (dark) darkColorScheme() else lightColorScheme()
+    return base.copy(
+        primary = Color(primary), onPrimary = Color(onPrimary),
+        primaryContainer = Color(primaryContainer), onPrimaryContainer = Color(onPrimaryContainer),
+        secondary = Color(secondary), onSecondary = Color(onSecondary),
+        secondaryContainer = Color(secondaryContainer), onSecondaryContainer = Color(onSecondaryContainer),
+        tertiary = Color(tertiary), onTertiary = Color(onTertiary),
+        tertiaryContainer = Color(tertiaryContainer), onTertiaryContainer = Color(onTertiaryContainer),
+        background = Color(background), onBackground = Color(onBackground),
+        surface = Color(surface), onSurface = Color(onSurface),
+        surfaceVariant = Color(surfaceVariant), onSurfaceVariant = Color(onSurfaceVariant),
+        surfaceTint = Color.Transparent,
+        inverseSurface = Color(inverseSurface), inverseOnSurface = Color(inverseOnSurface), inversePrimary = Color(inversePrimary),
+        error = Color(error), onError = Color(onError), errorContainer = Color(errorContainer), onErrorContainer = Color(onErrorContainer),
+        outline = Color(outline), outlineVariant = Color(outlineVariant), scrim = Color(scrim),
+        surfaceBright = Color(surfaceBright), surfaceDim = Color(surfaceDim),
+        surfaceContainerLowest = Color(surfaceContainerLowest), surfaceContainerLow = Color(surfaceContainerLow),
+        surfaceContainer = Color(surfaceContainer), surfaceContainerHigh = Color(surfaceContainerHigh),
+        surfaceContainerHighest = Color(surfaceContainerHighest),
+    )
+}
+
 @Composable
 fun LeoSyncTheme(content: @Composable () -> Unit) {
     val ctx = LocalContext.current
     val dark = isSystemInDarkTheme()
+    // SYSTEM nur ab Android 12 (sonst LEOSYNC); Hell/Dunkel folgt immer dem System (SYNC-20261120-478)
+    val mode = ColorMode.effective(ColorModeState.stored, Build.VERSION.SDK_INT)
+    val palette = if (dark) LeoSyncPalette.Dark else LeoSyncPalette.Light
     val scheme = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-        dark -> darkColorScheme()
-        else -> lightColorScheme()
+        mode == ColorMode.SYSTEM -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+        else -> palette.toColorScheme(dark)
     }
-    MaterialTheme(colorScheme = scheme, content = content)
+    val extra = extraColorsOf(palette, scheme.tertiaryContainer, scheme.onTertiaryContainer)
+    androidx.compose.runtime.CompositionLocalProvider(LocalLeoSyncExtraColors provides extra) {
+        MaterialTheme(colorScheme = scheme, content = content)
+    }
 }
 
 @Composable
@@ -79,10 +141,18 @@ fun ScreenScaffold(
     actions: @Composable RowScope.() -> Unit = {},
     bottomBar: @Composable () -> Unit = {},
     snackbarHost: @Composable () -> Unit = {},
+    /** false: Inhalt nicht auf 720 dp begrenzen (Startseite ordnet ihre Breite selbst an) */
+    limitWidth: Boolean = true,
     content: @Composable (PaddingValues) -> Unit,
 ) {
+    // SYNC-20261120-533: auf grossen Bildschirmen Inhalt und Aktionsleiste auf höchstens 720 dp begrenzen, mittig; Kopfzeile bleibt breit
+    val maxW = WideLayout.CONTENT_MAX_DP.dp
     Scaffold(
-        bottomBar = bottomBar,
+        bottomBar = {
+            if (limitWidth) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                Box(Modifier.widthIn(max = maxW)) { bottomBar() }
+            } else bottomBar()
+        },
         snackbarHost = snackbarHost,
         topBar = {
             TopAppBar(
@@ -95,9 +165,20 @@ fun ScreenScaffold(
                 actions = actions,
             )
         },
-        content = content,
+        content = { pad ->
+            if (limitWidth) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                Box(Modifier.widthIn(max = maxW).fillMaxHeight()) { content(pad) }
+            } else content(pad)
+        },
     )
 }
+
+/** Kartenfläche (SYNC-20261120-478): surfaceContainer mit 1-dp-Linie outlineVariant; Dialoge und Sheets bleiben Material-Standard */
+@Composable
+internal fun leoCardColors() = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+
+@Composable
+internal fun leoCardBorder() = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
 
 @Composable
 fun SectionCard(
@@ -105,7 +186,7 @@ fun SectionCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Card(modifier = modifier.fillMaxWidth()) {
+    Card(modifier = modifier.fillMaxWidth(), colors = leoCardColors(), border = leoCardBorder()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (title != null) Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             content()
@@ -130,7 +211,7 @@ fun CollapsibleCard(
 ) {
     var open by rememberSaveable(title) { mutableStateOf(startOpen) }
     androidx.compose.runtime.LaunchedEffect(openSignal) { if (openSignal > 0) open = true }
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(modifier = Modifier.fillMaxWidth(), colors = leoCardColors(), border = leoCardBorder()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
                 Text(if (!open && titleSuffix != null) "$title · $titleSuffix" else title,

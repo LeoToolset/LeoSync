@@ -36,8 +36,9 @@ $pruefe = {
 & $pruefe 'Write Nachbarordner Sync2PC-alt'  'Write' ($root + '-alt\a.md') 'frage'
 & $pruefe 'Write in %TMP%'                 'Write' (Join-Path $tmp 'claude\scratch\a.md') 'frei'
 & $pruefe 'Write Memory'                     'Write' (Join-Path $mem 'x.md') 'frei'
-& $pruefe 'Write Website-tasks.md'           'Write' 'C:\Users\rbald\Documents\GitHub\apop85.github.io\.claude\tasks.md' 'frei'
-& $pruefe 'Write Website sonst'              'Write' 'C:\Users\rbald\Documents\GitHub\apop85.github.io\index.html' 'frage'
+& $pruefe 'Write Website-tasks.md'           'Write' 'C:\Users\rbald\Documents\GitHub\leotoolset.github.io\.claude\tasks.md' 'frei'
+& $pruefe 'Write Website sonst'              'Write' 'C:\Users\rbald\Documents\GitHub\leotoolset.github.io\index.html' 'frage'
+& $pruefe 'Write alter Website-Pfad'         'Write' 'C:\Users\rbald\Documents\GitHub\apop85.github.io\.claude\tasks.md' 'frage'
 & $pruefe 'Write Desktop'                    'Write' (Join-Path $prof 'Desktop\x.txt') 'frage'
 & $pruefe 'Write D:\testsync'                'Write' 'D:\testsync\a.txt' 'frei'
 & $pruefe 'Write D:\anderes'                 'Write' 'D:\anderes\a.txt' 'frage'
@@ -111,6 +112,13 @@ $env:TMP = $altTmp; $env:TEMP = $altTemp
 & $pruefe 'Funktion in -Command-Text'        'PowerShell' ('powershell -Command "' + $fn + ' rd { 1 }"') 'sperre'
 & $pruefe 'Funktion in iex-Text'             'PowerShell' ('iex ''' + $fn + ' rd { 1 }''') 'sperre'
 & $pruefe 'Schreiben von Alias-Funktion'     'PowerShell' ('Set-Content a.txt ''' + $fn + ' rd { 1 }''') 'sperre'
+# Array-Abflachung (2026-11-20): Paarliste mit genau einem Paar beim Schreiben
+$paar1 = '$p = @(@(''a'',''b'')); $t = [IO.File]::ReadAllText("$env:TEMP\x.txt"); foreach ($q in $p) { $t = $t.Replace($q[0], $q[1]) }; [IO.File]::WriteAllText("$env:TEMP\x.txt", $t)'
+& $pruefe 'Abflachung: ein Paar @(@(..))'    'PowerShell' $paar1 'sperre'
+& $pruefe 'Abflachung: ein Paar @((..))'     'PowerShell' ($paar1.Replace('@(@(''a'',''b''))', '@((''a'',''b''))')) 'sperre'
+& $pruefe 'Abflachung: Komma-Schreibweise'   'PowerShell' ($paar1.Replace('@(@(''a'',''b''))', '@(,@(''a'',''b''))')) 'frei'
+& $pruefe 'Abflachung: zwei Paare'           'PowerShell' ($paar1.Replace('@(@(''a'',''b''))', '@(@(''a'',''b''),@(''c'',''d''))')) 'frei'
+& $pruefe 'Abflachung: nur Lesen'            'PowerShell' '$p = @(@(''a'',''b'')); $p.Count' 'frei'
 
 Write-Output ''
 Write-Output ("Ergebnis: " + $ok + " OK, " + $fehler + " Fehler")

@@ -48,7 +48,7 @@
     <string name="free_profile">Profile</string>
     <string name="free_older_taken">Older than (date taken)</string>
     <string name="free_older_modified">Older than (date modified)</string>
-    <string name="free_any">any</string>
+    <string name="free_any">any age</string>
     <string name="free_folders">Folders</string>
     <string name="free_all">All</string>
     <plurals name="free_n_folders">

@@ -27,6 +27,14 @@ object TransferIntegrity {
     fun mayResume(tmpSize: Long, stored: Stamp?, current: Stamp): Boolean =
         stored != null && stored == current && current.modified > 0 && tmpSize > 0 && tmpSize < current.size
 
+    /**
+     * Stelle, ab der ein Upload fortgesetzt wird (0 = neu beginnen); SYNC-20261120-498. Identitätsprüfung wie [mayResume], hier
+     * für die QUELLDATEI auf dem Handy (kein Vergleich der Uhren von Handy und PC). [tmpSize] = null: keine Teildatei.
+     * [canVerify] = false (kein Teil-Hash der Quelle): nie fortsetzen. [allowed] liefert den Entscheid des Aufrufers für die Grösse.
+     */
+    fun uploadResumeOffset(tmpSize: Long?, canVerify: Boolean, allowed: ((Long) -> Boolean)?): Long =
+        if (tmpSize != null && canVerify && allowed != null && allowed(tmpSize)) tmpSize else 0L
+
     /** Teil-Hash vor dem Umbenennen nötig? Nach jedem Fortsetzen und bei Dateien ab [HASH_MIN_BYTES] */
     fun needsHashCheck(size: Long, resumed: Boolean): Boolean = resumed || size >= HASH_MIN_BYTES
 
@@ -72,4 +80,49 @@ class DownloadIdentities(context: Context) {
     fun put(key: String, s: TransferIntegrity.Stamp): Boolean = prefs.edit().putString(key, TransferIntegrity.encode(s)).commit()
 
     fun remove(key: String) { prefs.edit().remove(key).commit() }
+
+    /** Alle Schlüssel (aller Profile) */
+    fun allKeys(): Set<String> = prefs.all.keys.toSet()
+
+    /** Mehrere Einträge in einem Schreibvorgang entfernen */
+    fun removeKeys(keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        val ed = prefs.edit()
+        keys.forEach { ed.remove(it) }
+        ed.commit()
+    }
+
+    /** Alle Einträge eines Profils entfernen (Profil gelöscht, Import «Ersetzen»); Schlüsselabgrenzung siehe [com.sync2pc.app.data.ProfileKeys] */
+    fun removeAll(profileId: Long) = removeKeys(com.sync2pc.app.data.ProfileKeys.ownedIdentityKeys(allKeys(), profileId))
+}
+
+/**
+ * Dauerhafte Identität der QUELLDATEI auf dem Handy (Grösse und Änderungszeit) beim Neubeginn eines Uploads
+ * (SYNC-20261120-498, R-T1/R-I6 für Uploads): wie [DownloadIdentities] ein kleiner Speicher in SharedPreferences mit commit(),
+ * eigene Datei. Schlüssel = Profil-ID und Zielpfad auf dem PC in Kleinbuchstaben ([TransferIntegrity.identityKey]). Einträge ohne
+ * Teildatei sind harmlos und werden beim nächsten Upload desselben Pfads überschrieben.
+ */
+class UploadIdentities(context: Context) {
+    private val prefs = context.getSharedPreferences("upload_identity", Context.MODE_PRIVATE)
+
+    fun get(key: String): TransferIntegrity.Stamp? = TransferIntegrity.decode(prefs.getString(key, null))
+
+    /** true = dauerhaft gespeichert; sonst darf nicht neu begonnen werden */
+    fun put(key: String, s: TransferIntegrity.Stamp): Boolean = prefs.edit().putString(key, TransferIntegrity.encode(s)).commit()
+
+    fun remove(key: String) { prefs.edit().remove(key).commit() }
+
+    /** Alle Schlüssel (aller Profile) */
+    fun allKeys(): Set<String> = prefs.all.keys.toSet()
+
+    /** Mehrere Einträge in einem Schreibvorgang entfernen */
+    fun removeKeys(keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        val ed = prefs.edit()
+        keys.forEach { ed.remove(it) }
+        ed.commit()
+    }
+
+    /** Alle Einträge eines Profils entfernen (Profil gelöscht, Import «Ersetzen»); Schlüsselabgrenzung siehe [com.sync2pc.app.data.ProfileKeys] */
+    fun removeAll(profileId: Long) = removeKeys(com.sync2pc.app.data.ProfileKeys.ownedIdentityKeys(allKeys(), profileId))
 }

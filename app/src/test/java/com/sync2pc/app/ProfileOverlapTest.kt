@@ -86,6 +86,17 @@ class ProfileOverlapTest {
         assertEquals(FolderLayout.MONTH_SUFFIX, hit?.other?.layout())
     }
 
+    // SYNC-20261117-454: anderer Code = blockiert, auch MONTH_ONLY gegen V1 (gleicher Pfad ohne Land, aber andere Struktur)
+    @Test fun newCodesAgainstOtherCodesAreBlocked() {
+        for (code in listOf(FolderLayout.MONTH_ONLY, FolderLayout.YEAR_ONLY, FolderLayout.YEAR_COUNTRY_SUFFIX,
+            FolderLayout.YEAR_COUNTRY_SUBFOLDER, FolderLayout.FLAT)) {
+            val p = photos(0, "\\\\192.0.2.3\\Fotos", "Pictures/WhatsApp/").copy(folderLayout = code.code)
+            assertEquals(code.name, Kind.BLOCKED, ProfileOverlap.check(p, listOf(existing))?.kind)
+            // gleicher Code beim anderen Profil: nicht blockiert
+            assertNull(code.name, ProfileOverlap.check(p, listOf(existing.copy(folderLayout = code.code))))
+        }
+    }
+
     @Test fun sameTargetSameSourcesOtherLayoutIsBlockedNotIdentical() {
         val p = photos(0, "\\\\192.0.2.3\\Fotos", "DCIM/Camera/").copy(folderLayout = v2)
         assertEquals(Kind.BLOCKED, ProfileOverlap.check(p, listOf(existing))?.kind)

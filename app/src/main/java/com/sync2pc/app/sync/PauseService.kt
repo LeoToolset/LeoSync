@@ -42,12 +42,10 @@ class PauseService : Service() {
         private const val EXTRA_TOTAL = "total"
         private const val EXTRA_DONE_BYTES = "doneBytes"
         private const val EXTRA_TOTAL_BYTES = "totalBytes"
-        private const val EXTRA_WIFI = "wifi"
 
         /** true = Dienst gestartet; false = Android erlaubt den Start gerade nicht (Fallback nötig) */
-        fun start(context: Context, last: SyncProgress?, wifiNames: String): Boolean {
+        fun start(context: Context, last: SyncProgress?): Boolean {
             val i = Intent(context, PauseService::class.java).apply {
-                putExtra(EXTRA_WIFI, wifiNames)
                 if (last != null) {
                     putExtra(EXTRA_PROFILE, last.profileName)
                     putExtra(EXTRA_DONE, last.doneFiles); putExtra(EXTRA_TOTAL, last.totalFiles)
@@ -72,7 +70,6 @@ class PauseService : Service() {
     private var checkJob: Job? = null
     /** Letzter Stand aus onStartCommand: für die normale Anzeige, wenn Android das Zeitlimit des Dienstes erreicht (R-BG3, -334) */
     private var lastProgress: SyncProgress? = null
-    private var wifiNames: String = ""
     /** Läuft ab dem ersten Start; wird bei weiteren onStartCommand derselben Laufzeit nicht zurückgesetzt */
     private var limitJob: Job? = null
 
@@ -85,16 +82,15 @@ class PauseService : Service() {
                 intent.getLongExtra(EXTRA_DONE_BYTES, 0), intent.getLongExtra(EXTRA_TOTAL_BYTES, 0), null
             )
         }
-        val wifi = intent?.getStringExtra(EXTRA_WIFI) ?: ""
-        lastProgress = last; wifiNames = wifi
+        lastProgress = last
         try {
             ServiceCompat.startForeground(
-                this, Notifications.ID_PAUSED, Notifications.pausedNotification(this, last, wifi),
+                this, Notifications.ID_PAUSED, Notifications.pausedNotification(this, last),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
             )
         } catch (e: Exception) {
             // Vordergrund nicht erlaubt -> normale Anzeige, Fortsetzen übernimmt der Aufgabenplaner
-            Notifications.showPaused(this, last, wifi)
+            Notifications.showPaused(this, last)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -144,7 +140,7 @@ class PauseService : Service() {
     private fun endPause() {
         // Die Vordergrund-Anzeige verschwindet mit dem Dienst: dieselbe «Pausiert»-Anzeige als normale Benachrichtigung zeigen
         try { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE) } catch (ignored: Exception) {}
-        Notifications.showPaused(this, lastProgress, wifiNames)
+        Notifications.showPaused(this, lastProgress)
         stopSelf()
     }
 

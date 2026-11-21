@@ -20,6 +20,10 @@
         tools:ignore="ScopedStorage" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <!-- Android 14+: «nur ausgewählte Fotos». Deklariert, damit Android den Teilzugriff offen als solchen führt (READ_MEDIA_IMAGES/VIDEO
+         bleiben dann verweigert) statt einen vorübergehenden Vollzugriff vorzutäuschen; LeoSync meldet Teilzugriff als «nicht ausreichend»
+         (MediaAccess, SYNC-20261120-497). Ändert nichts für Handys mit Android 13 oder älter. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <!-- GPS-Koordinaten in EXIF/Video-Metadaten unzensiert lesen -->
     <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
 
@@ -46,9 +50,14 @@
             android:name=".ui.MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
-            android:screenOrientation="portrait"
-            android:windowSoftInputMode="adjustResize"
-            tools:ignore="LockedOrientationActivity">
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
+            android:windowSoftInputMode="adjustResize">
+            <!-- SYNC-20261120-533: Hochformat nur auf Telefonen (kleinste Breite unter 600 dp), per Code in MainActivity.onCreate;
+                 auf grossen Bildschirmen frei drehbar. configChanges: Drehen/Fenstergrösse ohne Neustart der Activity (Zustand, Dialoge bleiben) -->
+            <layout
+                android:minWidth="360dp"
+                android:minHeight="480dp" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

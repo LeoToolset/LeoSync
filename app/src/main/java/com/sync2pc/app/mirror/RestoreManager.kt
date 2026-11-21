@@ -47,7 +47,7 @@ object RestoreManager {
         val remote = try {
             val host = SmbTarget.parse(profile.smbPath)?.host
             if (host != null && SmbSession.isReachable(host)) {
-                SmbSession.open(profile).use { s -> remoteTrash(s).also { pcOk = true } }
+                SmbSession.open(profile, com.sync2pc.app.sync.PcAccess.USER).use { s -> remoteTrash(s).also { pcOk = true } }
             } else emptyList()
         } catch (e: com.sync2pc.app.sync.PcIdentityException) { pcMessage = e.message; emptyList()
         } catch (e: Exception) { emptyList() }

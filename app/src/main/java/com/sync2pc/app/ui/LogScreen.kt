@@ -229,14 +229,15 @@ private fun IdleCard(runs: List<SyncRun>, expanded: Boolean, onClick: () -> Unit
 private fun RunCard(r: SyncRun, expanded: Boolean, onClick: () -> Unit) {
     val ctx = LocalContext.current
     val dao = remember { AppDatabase.get(ctx).dao() }
+    val warnColor = LocalLeoSyncExtraColors.current.warning
     val (label, color) = when (r.status) {
         RunStatus.OK -> str(R.string.common_ok) to MaterialTheme.colorScheme.primary
-        RunStatus.PARTIAL -> str(R.string.log_status_partial) to Color(0xFFB26A00)
+        RunStatus.PARTIAL -> str(R.string.log_status_partial) to warnColor
         RunStatus.FAILED -> str(R.string.log_status_failed) to MaterialTheme.colorScheme.error
         RunStatus.CANCELLED -> str(R.string.log_status_paused) to MaterialTheme.colorScheme.onSurfaceVariant
         RunStatus.INTERRUPTED -> str(R.string.log_status_interrupted) to MaterialTheme.colorScheme.onSurfaceVariant
-        RunStatus.WAITING -> str(R.string.log_status_waiting) to MaterialTheme.colorScheme.tertiary
-        else -> str(R.string.log_status_running) to MaterialTheme.colorScheme.tertiary
+        RunStatus.WAITING -> str(R.string.log_status_waiting) to warnColor
+        else -> str(R.string.log_status_running) to MaterialTheme.colorScheme.primary
     }
     Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -257,7 +258,7 @@ private fun RunCard(r: SyncRun, expanded: Boolean, onClick: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                         color = when (e.level) {
                             "E" -> MaterialTheme.colorScheme.error
-                            "W" -> Color(0xFFB26A00)
+                            "W" -> warnColor
                             else -> MaterialTheme.colorScheme.onSurface
                         },
                     )

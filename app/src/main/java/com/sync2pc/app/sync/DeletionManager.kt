@@ -55,18 +55,68 @@ internal sealed class CopyVerdict {
  */
 object DeletionManager {
 
+    // Endungslisten: nur Rückfall, wenn die Medienadresse der Zeile keinen Typ verrät (SYNC-20261120-507)
     private val videoExt = setOf("mp4", "mov", "3gp", "3g2", "mkv", "webm", "avi", "m4v", "mts", "m2ts")
+    private val imageExt = setOf("jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "dng", "avif")
 
-    private fun isVideo(key: String) = key.substringAfterLast('.', "").lowercase() in videoExt
+    /** Medientyp einer Datei, soweit sicher bekannt */
+    internal enum class MediaKind { IMAGE, VIDEO, UNKNOWN }
 
-    private fun covers(p: Profile, sourceKey: String): Boolean {
+    /**
+     * Medientyp aus der gespeicherten Medienadresse ([SyncedFile.mediaUri]): SyncEngine schreibt die Adresse nach dem Typ, den
+     * MediaScanner (MediaStore MEDIA_TYPE) verwendet hat, z. B. "content://media/external_primary/video/media/123" (Pfadteil
+     * "video") bzw. ".../images/media/123". Leer, nicht auswertbar oder ein anderer Pfadteil ("files", importierte Zeilen) -> null.
+     * Reine Textauswertung ohne Android.
+     */
+    internal fun kindFromMediaUri(mediaUri: String): MediaKind? {
+        val s = mediaUri.trim().substringBefore('?').substringBefore('#')
+        val prefix = "content://media/"
+        if (!s.startsWith(prefix, ignoreCase = true)) return null
+        // [Volumen, Typ, "media", ID]
+        return when (s.substring(prefix.length).split('/').getOrNull(1)?.lowercase()) {
+            "video" -> MediaKind.VIDEO
+            "images" -> MediaKind.IMAGE
+            else -> null
+        }
+    }
+
+    /**
+     * Medientyp für die Löschfreigabe: erst die Medienadresse, sonst die Endung (Rückfall). Eine unbekannte Endung bleibt
+     * [MediaKind.UNKNOWN] und wird in [covers] vorsichtig behandelt (eher als sicherndes Profil werten = nicht freigeben).
+     */
+    internal fun mediaKind(sourceKey: String, mediaUri: String): MediaKind {
+        kindFromMediaUri(mediaUri)?.let { return it }
+        val ext = sourceKey.substringAfterLast('.', "").lowercase()
+        return when (ext) {
+            in videoExt -> MediaKind.VIDEO
+            in imageExt -> MediaKind.IMAGE
+            else -> MediaKind.UNKNOWN
+        }
+    }
+
+    /** Medienadresse für den Typ: die erste Zeile (irgendeines Profils) mit auswertbarer Adresse, sonst [fallback] */
+    internal fun typeUriOf(all: List<SyncedFile>, fallback: String): String =
+        all.map { it.mediaUri }.firstOrNull { kindFromMediaUri(it) != null } ?: fallback
+
+    /**
+     * Würde das Profil [p] die Datei [sourceKey] sichern, so wie der Fotolauf es tut (SYNC-20261120-507)? Nur dann ist es ein
+     * «sicherndes Profil», das vor der Freigabe des Originals die Datei verifiziert gesichert haben muss. Wie der Lauf:
+     * Medientyp nach [mediaKind] (Typschalter des Profils), Ordner (mit/ohne Unterordner) und
+     * [FileFilter] (Ein- und Ausschlussmuster auf RELATIVE_PATH + DISPLAY_NAME = [sourceKey]). Bei unbekanntem Typ gilt das Profil
+     * als sichernd, sobald es Bilder oder Videos einschliesst (sichere Richtung: eher nicht freigeben).
+     */
+    internal fun covers(p: Profile, sourceKey: String, mediaUri: String): Boolean {
+        when (mediaKind(sourceKey, mediaUri)) {
+            MediaKind.VIDEO -> if (!p.includeVideos) return false
+            MediaKind.IMAGE -> if (!p.includeImages) return false
+            MediaKind.UNKNOWN -> if (!p.includeVideos && !p.includeImages) return false
+        }
+        if (!com.sync2pc.app.mirror.FileFilter(p.includePatterns, p.excludePatterns).accepts(sourceKey)) return false
         val rel = sourceKey.substringBeforeLast('/') + "/"
-        val video = isVideo(sourceKey)
-        if (video && !p.includeVideos) return false
-        if (!video && !p.includeImages) return false
         return p.folders().any { f ->
             val norm = if (f.endsWith("/")) f else "$f/"
-            if (p.includeSubfolders) rel.startsWith(norm) else rel == norm
+            // Ohne Beachtung der Gross-/Kleinschreibung wie die Ordnerabfrage des Scans (LIKE, SYNC-20261120-507 Review)
+            if (p.includeSubfolders) rel.startsWith(norm, ignoreCase = true) else rel.equals(norm, ignoreCase = true)
         }
     }
 
@@ -112,15 +162,19 @@ object DeletionManager {
 
     /** Aktuelle Grösse und Änderungsdatum (Sekunden) der Datei; [PhoneNow.Unknown] bei Fehlern */
     private fun phoneNow(context: Context, mediaUri: String): PhoneNow = try {
-        context.contentResolver.query(
+        var queried = false
+        val row = context.contentResolver.query(
             Uri.parse(mediaUri), arrayOf(MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED), null, null, null
         )?.use { c ->
-            if (c.moveToFirst()) PhoneNow.Present(c.getLong(0), c.getLong(1)) else PhoneNow.Gone
-        } ?: PhoneNow.Unknown
+            queried = true
+            if (c.moveToFirst()) c.getLong(0) to c.getLong(1) else null
+        }
+        // SYNC-20261120-497: ohne vollen Medienzugriff ist eine leere Antwort kein «Datei weg» (Zugriff nach dem Start entzogen)
+        MediaAccess.phoneNowOf(row != null || MediaAccess.isFull(context), queried, row)
     } catch (e: Exception) { PhoneNow.Unknown }
 
     /** Verbindungen zu den PCs der Profile, je Profil höchstens einmal geöffnet; ein Fehler gilt für den ganzen Lauf */
-    private class PcSessions(private val profiles: Map<Long, Profile>) : AutoCloseable {
+    private class PcSessions(private val profiles: Map<Long, Profile>, private val access: PcAccess) : AutoCloseable {
         private val open = HashMap<Long, SmbSession>()
         private val failed = HashMap<Long, Exception>()
 
@@ -129,7 +183,7 @@ object DeletionManager {
             open[profileId]?.let { s -> if (s.isAlive()) return s else { try { s.close() } catch (ignored: Exception) {}; open.remove(profileId) } }
             val profile = profiles[profileId] ?: throw IllegalStateException("Profil $profileId fehlt")
             return try {
-                SmbSession.open(profile).also { open[profileId] = it }
+                SmbSession.open(profile, access).also { open[profileId] = it }
             } catch (e: Exception) {
                 failed[profileId] = e
                 throw e
@@ -149,14 +203,17 @@ object DeletionManager {
     // ---- Android 10: direkt löschen; Android 11+: für den Systemdialog vormerken ------------------------
 
     /** Prüft Dateien mit Status WANTED. Liefert Anzahl neu zur Bestätigung freigegebener Dateien. */
-    suspend fun sweep(context: Context, log: suspend (Msg) -> Unit): Int {
+    suspend fun sweep(context: Context, access: PcAccess = PcAccess.AUTO, log: suspend (Msg) -> Unit): Int {
+        // SYNC-20261120-497: ohne vollen Medienzugriff (keiner oder nur ausgewählte Fotos) nichts tun und keinen Löschstatus ändern:
+        // der MediaStore zeigt dann vorhandene Dateien nicht, sie sähen wie «gelöscht» aus (Status DONE)
+        if (!MediaAccess.isFull(context)) return 0
         val dao = AppDatabase.get(context).dao()
         // Nur Bildordner-Profile sichern über den MediaStore (Ordner-Profile löschen nie nach dem Sync)
         val profiles = dao.profiles().filter { it.enabled && it.type() == com.sync2pc.app.data.ProfileType.PHOTOS }
         val wanted = dao.byDeleteState(DeleteState.WANTED).groupBy { it.sourceKey }
         var queued = 0
         val tally = Tally()
-        PcSessions(profiles.associateBy { it.id }).use { pc ->
+        PcSessions(profiles.associateBy { it.id }, access).use { pc ->
             for ((key, rows) in wanted) {
                 val row = rows.first()
                 // Aktueller Stand der Datei: nicht feststellbar -> nicht anfassen; weg -> nichts zu löschen
@@ -167,7 +224,8 @@ object DeletionManager {
                 }
                 val all = dao.syncedAllProfiles(key)
                 val syncedBy = syncedBy(all, now)
-                val covering = profiles.filter { covers(it, key) }
+                val typeUri = typeUriOf(all, row.mediaUri)
+                val covering = profiles.filter { covers(it, key, typeUri) }
                 if (!covering.all { it.id in syncedBy }) continue
                 // Papierkorb gewinnt, wenn irgendein Profil nur Papierkorb wünscht
                 val modes = covering.map { it.delete() }.filter { it != DeleteMode.KEEP }
@@ -247,13 +305,15 @@ object DeletionManager {
      */
     suspend fun buildRequests(context: Context): Outcome = withContext(Dispatchers.IO) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return@withContext Outcome(emptyList())
+        // SYNC-20261120-497: ohne vollen Medienzugriff nichts tun, vorgemerkte Löschungen und ihr Status bleiben unverändert
+        if (!MediaAccess.isFull(context)) return@withContext Outcome(emptyList())
         val dao = AppDatabase.get(context).dao()
         val profiles = dao.profiles().filter { it.enabled && it.type() == com.sync2pc.app.data.ProfileType.PHOTOS }
         val rows = dao.queuedDeletes().distinctBy { it.sourceKey }
         val valid = ArrayList<SyncedFile>()
         val tally = Tally()
         val history = HistoryNotes(dao, profiles.associateBy { it.id })
-        PcSessions(profiles.associateBy { it.id }).use { pc ->
+        PcSessions(profiles.associateBy { it.id }, PcAccess.USER).use { pc ->
             for (r in rows) {
                 val key = r.sourceKey
                 val now = when (val n = phoneNow(context, r.mediaUri)) {
@@ -263,7 +323,8 @@ object DeletionManager {
                 }
                 val all = dao.syncedAllProfiles(key)
                 val syncedBy = syncedBy(all, now)
-                val covering = profiles.filter { covers(it, key) }
+                val typeUri = typeUriOf(all, r.mediaUri)
+                val covering = profiles.filter { covers(it, key, typeUri) }
                 // Seit der Sicherung geändert oder nicht mehr von allen sichernden Profilen gesichert -> nicht löschen
                 if (covering.isEmpty() || !covering.all { it.id in syncedBy }) {
                     dao.setDeleteStateForKey(key, DeleteState.DONE); continue

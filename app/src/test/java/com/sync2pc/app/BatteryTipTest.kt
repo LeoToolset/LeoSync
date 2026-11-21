@@ -29,6 +29,23 @@ class BatteryTipTest {
         assertFalse(BatteryTip.shouldShow(true, true, skipped = true, eventAfterSkip = true))
     }
 
+    // SYNC-20261121-545: Hersteller-Akkuverwaltung (OnePlus) setzt isIgnoringBatteryOptimizations nicht zwingend
+    @Test fun systemStandardAnswerAloneCounts() {
+        assertTrue(BatteryTip.effective(ignoring = true, bucket = null, confirmed = false))
+    }
+
+    @Test fun exemptBucketCountsEvenWithoutStandardAnswer() {
+        assertTrue(BatteryTip.effective(ignoring = false, bucket = BatteryTip.BUCKET_EXEMPT, confirmed = false))
+        assertFalse(BatteryTip.effective(ignoring = false, bucket = 10, confirmed = false)) // aktiv, aber nicht ausgenommen
+        assertFalse(BatteryTip.effective(ignoring = false, bucket = 45, confirmed = false)) // eingeschränkt
+    }
+
+    @Test fun userConfirmationClosesTheTipAndNothingElseDoes() {
+        assertFalse(BatteryTip.effective(ignoring = false, bucket = null, confirmed = false))
+        assertTrue(BatteryTip.effective(ignoring = false, bucket = null, confirmed = true))
+        assertFalse(BatteryTip.shouldShow(true, batteryUnrestricted = BatteryTip.effective(false, null, true), skipped = false))
+    }
+
     @Test fun eventCountsOnlyAfterFirstSkip() {
         assertFalse(BatteryTip.eventAfterSkip(skippedAt = 0, noForegroundAt = 500))   // nie zurückgestellt
         assertFalse(BatteryTip.eventAfterSkip(skippedAt = 1000, noForegroundAt = 500)) // Ereignis davor

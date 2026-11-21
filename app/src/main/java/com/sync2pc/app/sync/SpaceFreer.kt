@@ -18,7 +18,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import java.util.Calendar
 
 /**
  * "Speicher freigeben" (0.2.0): alte Fotos/Videos, die nachweislich auf dem PC liegen, in den
@@ -71,10 +70,6 @@ object SpaceFreer {
         val group get() = (relPath + name.substringBeforeLast('.')).lowercase()
     }
 
-    /** Stichtag: Aufnahmen vor diesem Zeitpunkt sind "älter als [months] Monate" */
-    fun cutoffMillis(months: Int, now: Long = System.currentTimeMillis()): Long =
-        Calendar.getInstance().apply { timeInMillis = now; add(Calendar.MONTH, -months) }.timeInMillis
-
     /** Gruppen behalten, in denen ALLE Mitglieder geeignet sind (Live-Foto-Paare nie trennen) */
     fun <T> wholeGroups(all: List<T>, group: (T) -> String, ok: (T) -> Boolean): List<T> =
         all.groupBy(group).values.filter { members -> members.all(ok) }.flatten()
@@ -85,6 +80,13 @@ object SpaceFreer {
      */
     internal fun rowMatches(row: SyncedFile, size: Long, modifiedSec: Long): Boolean =
         row.size == size && row.dateModified == modifiedSec
+
+    /**
+     * Gesicherte Zeile einer Datei für das gewählte Profil (SYNC-20261120-490): nur Zeilen dieses Profils zählen, damit
+     * ein Profil nie Dateien freigibt, die nur bei einem anderen Profil auf dem PC liegen (gleiche Quelle, zwei Profile).
+     */
+    internal fun pickRow(rows: List<SyncedFile>?, profileId: Long, size: Long, modifiedSec: Long): SyncedFile? =
+        rows?.firstOrNull { it.profileId == profileId && rowMatches(it, size, modifiedSec) }
 
     /** Ist die Handy-Datei noch so wie beim Auflisten? (Grösse UND Änderungsdatum; SYNC-20261111-205) */
     internal fun unchanged(listedSize: Long, listedModifiedSec: Long, size: Long?, modifiedSec: Long?): Boolean =
@@ -103,6 +105,8 @@ object SpaceFreer {
      * Live-Foto-Paare bleiben ganz, sobald ein Partner abweicht. Liefert (unverändert, Anzahl bleibt).
      */
     fun recheckUnchanged(context: Context, list: List<Candidate>): Pair<List<Candidate>, Int> {
+        // SYNC-20261120-497: ohne vollen Medienzugriff (z. B. nach dem Auflisten entzogen) nichts freigeben: alles bleibt auf dem Handy
+        if (!MediaAccess.isFull(context)) return emptyList<Candidate>() to list.size
         val ok = HashSet<String>()
         for (c in list) {
             val st = currentState(context, c.uri)
@@ -118,13 +122,15 @@ object SpaceFreer {
      * trennt sie nie.
      */
     suspend fun photoItems(context: Context, profile: Profile): PhotoItems = withContext(Dispatchers.IO) {
+        // SYNC-20261120-497: ohne vollen Medienzugriff nichts anbieten (der MediaStore liefert dann nur leere oder unvollständige Listen)
+        if (!MediaAccess.isFull(context)) return@withContext PhotoItems(emptyList(), emptyMap())
         val dao = AppDatabase.get(context).dao()
         val media = query(context, listOf(profile))
         val synced = dao.verifiedSynced().groupBy { it.sourceKey }
         val items = ArrayList<FreeItem>()
         val candidates = HashMap<String, Candidate>()
         for (m in media) {
-            val s = synced[m.sourceKey]?.firstOrNull { rowMatches(it, m.size, m.modifiedSec) }
+            val s = pickRow(synced[m.sourceKey], profile.id, m.size, m.modifiedSec)
             items += FreeItem(
                 key = m.sourceKey, folder = m.relPath.trimEnd('/'), name = m.name, size = m.size, time = m.takenMs,
                 backedUp = s != null, favorite = m.favorite, group = m.group,
@@ -150,7 +156,7 @@ object SpaceFreer {
         for ((profileId, list) in candidates.groupBy { it.profileId }) {
             val profile = profiles[profileId]
             var notRecognised = false
-            val session = try { profile?.let { SmbSession.open(it) } }
+            val session = try { profile?.let { SmbSession.open(it, PcAccess.USER) } }
                 catch (e: PcIdentityException) { notRecognised = true; null }   // anderer PC: keine Anmeldung, nichts geprüft
                 catch (e: Exception) { null }
             if (session == null) {
@@ -328,6 +334,12 @@ internal class RemoteFinder(private val s: RemoteFiles) {
      */
     fun existsElsewhere(remotePath: String, size: Long, layout: FolderLayout, monthHint: Int?, hash: () -> String?): Boolean {
         if (remotePath.isBlank()) return false
+        // SYNC-20261117-454: Jahres-Codes nur in den Jahresvarianten (ohne Monatshinweis), FLAT nur am exakten Pfad
+        when (layout.family) {
+            FolderLayout.Family.FLAT -> return false
+            FolderLayout.Family.YEAR -> return existsInYearVariants(remotePath, size, hash)
+            FolderLayout.Family.MONTH -> {}
+        }
         val loc = MonthFolderSearch.locate(remotePath) ?: return false
         val name = remotePath.substringAfterLast('\\')
         val months = listOfNotNull(MonthFolderSearch.monthOfLocation(loc, layout), monthHint).distinct()
@@ -352,6 +364,44 @@ internal class RemoteFinder(private val s: RemoteFiles) {
                 val local = h ?: return false // Handy-Datei nicht lesbar -> sicherheitshalber behalten
                 if (s.partialHash("$path\\${e.name}", size) == local) return true
             }
+        }
+        return false
+    }
+
+    /**
+     * Jahres-Codes: Der gespeicherte Pfad liegt unter der Basis des Profils ([RemoteFiles.path] ohne Teile); der oberste
+     * Ordner darunter beginnt mit der Jahreszahl. Gesucht wird in allen Jahresvarianten ([MonthFolderSearch.yearRelated])
+     * ausser dem Ordner der Datei selbst; gleicher Name, gleiche Grösse und gleicher Teil-Hash (DEC-136).
+     */
+    private fun existsInYearVariants(remotePath: String, size: Long, hash: () -> String?): Boolean {
+        val base = s.path()
+        val rel = when {
+            base.isEmpty() -> remotePath
+            remotePath.startsWith("$base\\", ignoreCase = true) -> remotePath.substring(base.length + 1)
+            else -> return false
+        }
+        val segs = rel.split('\\')
+        if (segs.size < 2) return false
+        val year = FolderNames.yearOf(segs[0]) ?: return false
+        val ownDir = segs.dropLast(1).joinToString("\\")
+        val name = segs.last()
+        fun full(r: String) = if (base.isEmpty()) r else if (r.isEmpty()) base else "$base\\$r"
+        val folders = MonthFolderSearch.yearRelated(year) { r ->
+            dirListings.getOrPut(full(r).lowercase()) { s.listDir(full(r)).filter { it.isDirectory }.map { it.name } }
+        }
+        var h: String? = null
+        var hashed = false
+        for (r in folders) {
+            if (r.equals(ownDir, ignoreCase = true)) continue
+            val path = full(r)
+            val files = fileListings.getOrPut(path.lowercase()) {
+                s.listDir(path).filter { !it.isDirectory }.associateBy { it.name.lowercase() }
+            }
+            val e = files[name.lowercase()] ?: continue
+            if (e.size != size) continue
+            if (!hashed) { h = hash(); hashed = true }
+            val local = h ?: return false // Handy-Datei nicht lesbar -> sicherheitshalber behalten
+            if (s.partialHash("$path\\${e.name}", size) == local) return true
         }
         return false
     }

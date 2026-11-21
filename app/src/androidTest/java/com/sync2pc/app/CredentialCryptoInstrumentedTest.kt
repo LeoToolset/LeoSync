@@ -20,17 +20,20 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class CredentialCryptoInstrumentedTest {
 
+    /** Klartext oder "" (wenn nicht lesbar/nicht verfügbar): ersetzt die entfernte alte decrypt-Fassung */
+    private fun dec(enc: String): String = (CredentialCrypto.decryptResult(enc) as? com.sync2pc.app.data.DecryptResult.Ok)?.plain.orEmpty()
+
     @Test
     fun roundTripReturnsOriginal() {
         val enc = CredentialCrypto.encrypt("qa-test-1 äöü")
         assertNotEquals("qa-test-1 äöü", enc)
-        assertEquals("qa-test-1 äöü", CredentialCrypto.decrypt(enc))
+        assertEquals("qa-test-1 äöü", dec(enc))
     }
 
     @Test
     fun emptyStaysEmpty() {
         assertEquals("", CredentialCrypto.encrypt(""))
-        assertEquals("", CredentialCrypto.decrypt(""))
+        assertEquals("", dec(""))
     }
 
     @Test
@@ -40,9 +43,9 @@ class CredentialCryptoInstrumentedTest {
 
     @Test
     fun garbageDecryptsToEmptyInsteadOfCrashing() {
-        assertEquals("", CredentialCrypto.decrypt("kein base64 !!"))
-        assertEquals("", CredentialCrypto.decrypt(Base64.encodeToString(ByteArray(5), Base64.NO_WRAP))) // kürzer als der IV
-        assertEquals("", CredentialCrypto.decrypt(Base64.encodeToString(ByteArray(40), Base64.NO_WRAP))) // Tag stimmt nicht
+        assertEquals("", dec("kein base64 !!"))
+        assertEquals("", dec(Base64.encodeToString(ByteArray(5), Base64.NO_WRAP))) // kürzer als der IV
+        assertEquals("", dec(Base64.encodeToString(ByteArray(40), Base64.NO_WRAP))) // Tag stimmt nicht
     }
 
     @Test
@@ -53,16 +56,16 @@ class CredentialCryptoInstrumentedTest {
         try {
             CredentialCrypto.alias = testAlias
             val enc = CredentialCrypto.encrypt("geheim")
-            assertEquals("geheim", CredentialCrypto.decrypt(enc))
+            assertEquals("geheim", dec(enc))
             assertTrue(ks.containsAlias(testAlias))
 
             ks.deleteEntry(testAlias) // simuliert: Schlüssel weg (Geräte-Reset, Sperrbildschirm-Wechsel …)
-            assertEquals("", CredentialCrypto.decrypt(enc)) // kein Absturz, Passwort nicht mehr lesbar
+            assertEquals("", dec(enc)) // kein Absturz, Passwort nicht mehr lesbar
 
             // Neu verschlüsseln legt einen neuen Schlüssel an und funktioniert wieder
             val enc2 = CredentialCrypto.encrypt("neu")
-            assertEquals("neu", CredentialCrypto.decrypt(enc2))
-            assertEquals("", CredentialCrypto.decrypt(enc)) // das alte bleibt unlesbar
+            assertEquals("neu", dec(enc2))
+            assertEquals("", dec(enc)) // das alte bleibt unlesbar
         } finally {
             CredentialCrypto.alias = original
             try { ks.deleteEntry(testAlias) } catch (ignored: Exception) {}
@@ -78,7 +81,7 @@ class CredentialCryptoInstrumentedTest {
     fun tamperedCiphertextDecryptsToEmpty() {
         val bytes = Base64.decode(CredentialCrypto.encrypt("geheim"), Base64.NO_WRAP)
         bytes[bytes.size - 1] = (bytes[bytes.size - 1].toInt() xor 0x01).toByte()
-        assertEquals("", CredentialCrypto.decrypt(Base64.encodeToString(bytes, Base64.NO_WRAP)))
+        assertEquals("", dec(Base64.encodeToString(bytes, Base64.NO_WRAP)))
     }
 
     /** SYNC-20261114-334 (1): decryptResult unterscheidet «nicht lesbar» und erzeugt nie einen neuen Schlüssel */

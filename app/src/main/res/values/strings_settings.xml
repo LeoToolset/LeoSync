@@ -4,8 +4,8 @@
     <string name="settings_notifications">Notifications</string>
     <string name="settings_transfer">Transfer</string>
     <string name="settings_permissions">App permissions</string>
-    <string name="settings_app">Language &amp; backup</string>
-    <string name="settings_diagnose">Diagnostics</string>
+    <string name="settings_app">Language &amp; colours</string>
+    <string name="settings_diagnose">Diagnostics &amp; backup</string>
     <string name="settings_help">Help &amp; product page</string>
 
     <string name="settings_notify_summary">Message after every sync</string>
@@ -21,18 +21,18 @@
     <string name="settings_stale_days">After … days without backup</string>
 
     <string name="settings_auto">Automatic</string>
-    <string name="settings_auto_wifi">Sync when connecting to home Wi-Fi</string>
-    <string name="settings_auto_wifi_sub">Starts as soon as a Wi-Fi network of a profile connects</string>
+    <string name="settings_auto_wifi">Sync when connecting to a Wi-Fi network</string>
+    <string name="settings_auto_wifi_sub">Starts as soon as the phone connects to a Wi-Fi network</string>
     <string name="settings_auto_offwifi">Also sync over mobile data or VPN</string>
-    <string name="settings_auto_offwifi_sub">Off Wi-Fi the Wi-Fi name is not checked. Starts on new photos, by the safety net and by folder profile checks. May use a lot of mobile data and cause costs with your mobile plan (e.g. roaming). The PC must be reachable (VPN).</string>
+    <string name="settings_auto_offwifi_sub">Also away from Wi-Fi: starts on new photos, by the safety net and by folder profile checks. May use a lot of mobile data and cause costs with your mobile plan (e.g. roaming). The PC must be reachable (VPN).</string>
     <string name="settings_auto_new">Transfer new photos/videos right away</string>
-    <string name="settings_auto_new_sub">Only while a home Wi-Fi is connected</string>
+    <string name="settings_auto_new_sub">Only while a Wi-Fi network is connected (also on mobile data or VPN if that switch is on)</string>
     <string name="settings_auto_charging">Only while charging</string>
     <string name="settings_auto_charging_sub">Automatic syncs only on the charger (manual sync always possible)</string>
     <string name="settings_min_age">Minimum photo age (minutes)</string>
     <string name="settings_min_age_hint">Applies to photo profiles. New photos and videos are transferred once the newest of them has reached this age. A whole series is sent in one run, and photos still being edited are not transferred too early.</string>
     <string name="settings_folder_check">Folder profiles: check interval (minutes)</string>
-    <string name="settings_folder_check_hint">Applies only to folder profiles: how often the app asks the PC for changes (at least 15) while the phone is on the target Wi-Fi, and also right when connecting. Photo profiles follow the minimum photo age.</string>
+    <string name="settings_folder_check_hint">Applies only to folder profiles: how often the app asks the PC for changes (at least 15) while the phone is on Wi-Fi (also on mobile data or VPN if that switch is on), and also right when connecting. Photo profiles follow the minimum photo age.</string>
     <string name="settings_err_folder_check">Enter a number from 15 to 1440.</string>
 
     <string name="settings_parallel">Parallel transfers</string>
@@ -42,8 +42,6 @@
     <string name="settings_perm_title">Permissions</string>
     <string name="settings_perm_hint">LeoSync needs these permissions for automatic syncing in the background.</string>
     <string name="settings_perm_app_info">Open app info</string>
-    <string name="settings_background_hint">To keep Android from delaying or stopping the sync, battery optimization should be off for LeoSync.</string>
-    <string name="settings_battery">Battery optimization</string>
     <string name="settings_vendor_extra">Additionally on %1$s:</string>
     <string name="settings_vendor_note">The labels may differ slightly depending on the software version.</string>
     <string name="settings_vendor_web">Instructions in the browser</string>
@@ -52,12 +50,35 @@
     <string name="settings_language_system">System language</string>
     <string name="settings_language_hint">“System language” shows German if the phone is set to German, otherwise English.</string>
 
+    <string name="settings_colors">Colours</string>
+    <string name="settings_colors_leosync">LeoSync design (default)</string>
+    <string name="settings_colors_system">System colours (Android 12+)</string>
+    <string name="settings_colors_hint">System colours follow your wallpaper. Light or dark always follows your phone settings.</string>
+
     <string name="settings_geo_loading">Loading country data…</string>
     <string name="settings_geo_loaded">%1$s countries loaded (offline)</string>
     <string name="settings_geo_missing">Country data missing – folders are created without a country</string>
     <string name="settings_country_folders">Country folders</string>
-    <string name="settings_home_country">Home country (ISO code)</string>
-    <string name="settings_home_country_hint">Photos from this country get no country suffix (default: CH = Switzerland).</string>
+    <string name="settings_home_country">Home country</string>
+    <string name="settings_home_country_hint">Photos from your home country go into the month folder without a country folder, photos from other countries into a folder with the country name. Photos without a location always stay without a country. Applies to all photo profiles that sort by country.</string>
+    <string name="settings_home_country_hint_none">Every country with a location gets a folder, including your own. Photos without a location stay without a country. Applies to all photo profiles that sort by country.</string>
+    <string name="home_not_set">Not set</string>
+    <string name="home_none">No home country</string>
+    <string name="home_none_quoted">“No home country”</string>
+    <string name="home_none_sub">Every country gets a folder, including yours</string>
+    <string name="home_choose">Choose…</string>
+    <string name="home_dialog_title">Choose home country</string>
+    <string name="home_search">Search country</string>
+    <string name="home_search_empty">No country found</string>
+    <string name="home_unset_title">Home country not set</string>
+    <string name="home_unset_text">No home country is set for photo profiles that sort by country. Choose it above.</string>
+    <string name="home_change_title">Change home country?</string>
+    <string name="home_change_intro">From %1$s to %2$s. Applies from the next run to new photos in all photo profiles that sort by country.</string>
+    <string name="home_change_country_to_country">New photos from %1$s get a country folder, new photos from %2$s do not.</string>
+    <string name="home_change_country_to_none">New photos from every country get a country folder, including %1$s.</string>
+    <string name="home_change_none_to_country">New photos from %1$s get no country folder, those from other countries still do.</string>
+    <string name="home_change_note">Photos that are already stored are not moved, nothing is lost and no duplicates are created; both layouts can appear in one month. If you renamed folders, LeoSync may ask where files should go.</string>
+    <string name="home_change_confirm">Change</string>
 
     <string name="settings_diag_title">Beta / Diagnostics</string>
     <string name="settings_diag_hint">Collects details about the device, background restrictions, permissions, profiles and the latest runs and copies them to the clipboard. Passwords, user names, IP addresses, computer, Wi-Fi and folder names, paths and exact file names are left out or masked. Device ID: %1$s</string>
@@ -74,5 +95,4 @@
     <string name="settings_diag_copied">Diagnostic data copied to the clipboard</string>
     <string name="settings_err_days">Enter a number from 1 to 365.</string>
     <string name="settings_err_minutes">Enter a number from 0 to 1440.</string>
-    <string name="settings_err_country">Enter a valid two-letter country code (e.g. CH).</string>
 </resources>

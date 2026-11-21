@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
+import com.sync2pc.app.sync.MediaAccess
+import com.sync2pc.app.sync.MediaAccessLevel
 
 /**
  * Welche Berechtigungen gerade gebraucht werden (0.11.0: erst bei Bedarf fragen).
@@ -51,6 +53,16 @@ object BatteryTip {
         eventAfterSkip: Boolean = false, finalSkipped: Boolean = false,
     ): Boolean = needsBase && !batteryUnrestricted && (!skipped || (eventAfterSkip && !finalSkipped))
 
+    /** Standby-Bucket «ausgenommen» (STANDBY_BUCKET_EXEMPT, nicht öffentlich): das System behandelt die App wie freigestellt */
+    const val BUCKET_EXEMPT = 5
+
+    /**
+     * SYNC-20261121-545: Gilt die Akku-Einstellung als erledigt? Die Standardabfrage ([ignoring], isIgnoringBatteryOptimizations) kennt
+     * die eigene Akkuverwaltung mancher Hersteller (z. B. OnePlus «Hintergrundaktivität erlauben») nicht; zusätzlich zählt der Bucket
+     * «ausgenommen» ([bucket], null = unbekannt) und die ehrliche Bestätigung des Benutzers ([confirmed], «Habe ich eingestellt»).
+     */
+    fun effective(ignoring: Boolean, bucket: Int?, confirmed: Boolean): Boolean = ignoring || bucket == BUCKET_EXEMPT || confirmed
+
     /** Lauf ohne Vordergrund nach der ersten Zurückstellung? (Zeitstempel; 0 = nie) */
     fun eventAfterSkip(skippedAt: Long, noForegroundAt: Long): Boolean = skippedAt > 0 && noForegroundAt > skippedAt
 
@@ -90,50 +102,118 @@ object BatteryTip {
         } catch (ignored: Exception) {}
     }
 
-    /** Ein Lauf ist ohne Vordergrund gelaufen (aus dem SyncWorker): Zeitpunkt merken */
+    /** Ein Lauf ist ohne Vordergrund gelaufen (aus dem SyncWorker): Zeitpunkt merken; eine Bestätigung «habe ich eingestellt» gilt dann nicht mehr */
     fun noteRanWithoutForeground(ctx: Context) {
         try { prefs(ctx).edit().putLong(KEY_NO_FG_AT, System.currentTimeMillis()).apply() } catch (ignored: Exception) {}
+        unconfirm(ctx)
     }
+
+    /**
+     * SYNC-20261121-545: «Habe ich eingestellt» (ehrliche Bestätigung, wenn das System die Ausnahme nicht meldet, z. B. OnePlus).
+     * Eigene Datei, damit das Löschen der Tipp-Merker sie nicht mitnimmt. Fällt zurück, sobald wieder ein Lauf ohne Vordergrund
+     * erkannt wird ([noteRanWithoutForeground]): dann wirkt die Einstellung offenbar nicht.
+     */
+    private fun confirmPrefs(ctx: Context) = ctx.getSharedPreferences("battery_confirmed", Context.MODE_PRIVATE)
+    fun confirmed(ctx: Context): Boolean = try { confirmPrefs(ctx).getBoolean("confirmed", false) } catch (e: Exception) { false }
+    fun confirm(ctx: Context) { try { confirmPrefs(ctx).edit().putBoolean("confirmed", true).commit() } catch (ignored: Exception) {} }
+    private fun unconfirm(ctx: Context) { try { confirmPrefs(ctx).edit().remove("confirmed").commit() } catch (ignored: Exception) {} }
 
     /** Karte erscheint zum zweiten Mal wegen eines Laufs ohne Vordergrund: Zusatz zum Grund zeigen */
     fun showsReason(ctx: Context): Boolean = skipped(ctx) && eventAfterSkip(ctx)
 
     /** Zeigt die Tipp-Karte? Löscht dabei die Merker, sobald die Ausnahme gesetzt ist */
     fun visible(ctx: Context, perms: PermStatus, needs: PermNeeds): Boolean {
-        if (perms.batteryUnrestricted && (skipped(ctx) || prefs(ctx).contains(KEY_NO_FG_AT))) try { prefs(ctx).edit().clear().apply() } catch (ignored: Exception) {}
+        // SYNC-20261121-545: die Bestätigung wird hier frisch gelesen (die Berechtigungsübersicht aktualisiert sich nicht bei jedem Antippen)
+        val ok = perms.batteryUnrestricted || confirmed(ctx)
+        if (ok && (skipped(ctx) || prefs(ctx).contains(KEY_NO_FG_AT))) try { prefs(ctx).edit().clear().apply() } catch (ignored: Exception) {}
         val finalSkipped = try { prefs(ctx).getBoolean(KEY_FINAL, false) } catch (e: Exception) { false }
-        return shouldShow(needs.base, perms.batteryUnrestricted, skipped(ctx), eventAfterSkip(ctx), finalSkipped)
+        return shouldShow(needs.base, ok, skipped(ctx), eventAfterSkip(ctx), finalSkipped)
     }
 }
 
 /** Überblick über alle Berechtigungen, die die App für den Hintergrund-Sync braucht. */
 data class PermStatus(
+    /** Voller Medienzugriff (alle Fotos und Videos); Teilzugriff zählt nicht (SYNC-20261120-497) */
     val media: Boolean,
     val mediaLocation: Boolean,
     val notifications: Boolean,
     val batteryUnrestricted: Boolean,
+    /** Android 14+: nur ausgewählte Fotos und Videos freigegeben (dann ist [media] false) */
+    val mediaPartial: Boolean = false,
 ) {
-    val allOk: Boolean
-        get() = media && notifications &&
-            batteryUnrestricted
-
     companion object {
+        /** Berechtigungen für den vollen Medienzugriff (Quelle: [MediaAccess.requiredFor], gemeinsam mit dem Hintergrundlauf) */
         val mediaPermissions: Array<String>
-            get() = when {
-                Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
-                Build.VERSION.SDK_INT == 29 -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-            }
+            get() = MediaAccess.requiredFor(Build.VERSION.SDK_INT).toTypedArray()
 
         private fun granted(ctx: Context, p: String) =
             ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED
 
-        fun read(ctx: Context): PermStatus = PermStatus(
-            media = mediaPermissions.all { granted(ctx, it) },
+        fun read(ctx: Context): PermStatus = MediaAccess.level(ctx).let { access -> PermStatus(
+            media = access == MediaAccessLevel.FULL,
+            mediaPartial = access == MediaAccessLevel.PARTIAL,
             mediaLocation = granted(ctx, Manifest.permission.ACCESS_MEDIA_LOCATION),
             notifications = Build.VERSION.SDK_INT < 33 || granted(ctx, Manifest.permission.POST_NOTIFICATIONS),
-            batteryUnrestricted = ctx.getSystemService(PowerManager::class.java)
-                ?.isIgnoringBatteryOptimizations(ctx.packageName) == true,
-        )
+            // SYNC-20261121-545: Standardabfrage, Standby-Bucket «ausgenommen» oder Bestätigung des Benutzers (Hersteller-Akkuverwaltung)
+            batteryUnrestricted = BatteryTip.effective(
+                ignoring = ctx.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(ctx.packageName) == true,
+                bucket = standbyBucket(ctx),
+                confirmed = BatteryTip.confirmed(ctx),
+            ),
+        ) }
+
+        /** Standby-Bucket der eigenen App (ab Android 9, ohne Berechtigung); null = unbekannt */
+        private fun standbyBucket(ctx: Context): Int? = try {
+            if (Build.VERSION.SDK_INT >= 28) ctx.getSystemService(android.app.usage.UsageStatsManager::class.java)?.appStandbyBucket else null
+        } catch (e: Exception) { null }
+    }
+}
+
+/**
+ * Hinweis «Berechtigungen behalten» (SYNC-20261120-497, Punkt 7): Ab Android 11 setzt das System Laufzeitberechtigungen von Apps zurück,
+ * die lange nicht geöffnet wurden (Hibernation/Auto-Reset); ein Hintergrunddienst zählt nicht als Benutzung. Folge: das Fotoprofil
+ * verliert still den Medienzugriff. Nur ein Tipp (Muster [BatteryTip]): Er erscheint, solange die Einschränkung für LeoSync aktiv ist und
+ * ein Fotoprofil existiert; «Nicht jetzt» stellt ihn dauerhaft zurück. Status und Sprung in die Systemeinstellung über androidx.core
+ * ([PackageManagerCompat], [IntentCompat], seit core 1.9).
+ */
+object UnusedAppTip {
+    private const val PREFS = "unused_app_tip"
+    private const val KEY = "skipped"
+
+    /** Reine Entscheidung (UnusedAppTipTest): Ist die automatische Berechtigungs-Rücksetzung für die App aktiv? Fehler und «nicht verfügbar» zählen nicht */
+    fun isRestricting(status: Int): Boolean =
+        status == androidx.core.content.UnusedAppRestrictionsConstants.API_30_BACKPORT ||
+            status == androidx.core.content.UnusedAppRestrictionsConstants.API_30 ||
+            status == androidx.core.content.UnusedAppRestrictionsConstants.API_31
+
+    /** Reine Entscheidung: Tipp zeigen? Nur mit Fotoprofil, aktiver Einschränkung und ohne Zurückstellung */
+    fun shouldShow(needsMedia: Boolean, restricting: Boolean, skipped: Boolean): Boolean = needsMedia && restricting && !skipped
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun skipped(ctx: Context): Boolean = try { prefs(ctx).getBoolean(KEY, false) } catch (e: Exception) { false }
+
+    fun skip(ctx: Context) { try { prefs(ctx).edit().putBoolean(KEY, true).apply() } catch (ignored: Exception) {} }
+
+    /** Fragt den Status asynchron ab ([onResult] im Hauptthread, true = Einschränkung aktiv); jeder Fehler ergibt false */
+    fun query(ctx: Context, onResult: (Boolean) -> Unit) {
+        try {
+            val future = androidx.core.content.PackageManagerCompat.getUnusedAppRestrictionsStatus(ctx)
+            future.addListener({
+                onResult(try { isRestricting(future.get()) } catch (e: Exception) { false })
+            }, ContextCompat.getMainExecutor(ctx))
+        } catch (e: Exception) { onResult(false) }
+    }
+
+    /** Öffnet die Systemeinstellung «Berechtigungen entfernen, wenn App nicht verwendet wird»; Rückfall: App-Info (nie ein Absturz) */
+    fun openSettings(ctx: Context) {
+        try {
+            ctx.startActivity(
+                androidx.core.content.IntentCompat.createManageUnusedAppRestrictionsIntent(ctx, ctx.packageName)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (e: Exception) {
+            BatteryTip.openSettings(ctx)
+        }
     }
 }

@@ -164,7 +164,8 @@ class PcIdentityException(val decision: PcDecision, val host: String) : Exceptio
         get() = when (decision) {
             PcDecision.CHANGED -> R.string.smb_err_pc_changed
             PcDecision.NO_ID -> R.string.smb_err_pc_no_id
-            PcDecision.WRONG_NET -> R.string.smb_err_pc_wrong_net
+            // WRONG_NET (nur Dialog «Passwort neu eingeben» ohne gelernte Kennung) meldet wie UNKNOWN: PC noch nicht erkannt
+            // (SYNC-20261120-519; der frühere Text nannte die WLAN-Liste, die es seit 0.19.0 nicht mehr gibt)
             else -> R.string.smb_err_pc_unknown
         }
 

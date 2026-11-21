@@ -629,11 +629,15 @@ private fun ModeRow(label: String, selected: Boolean, onClick: () -> Unit) {
 
 /** Auswahl als Zeile: Name oben klein, aktueller Wert darunter; Tippen öffnet die Auswahl (0.6.4) */
 @Composable
-fun ValueField(label: String, value: String, onClick: () -> Unit) {
+fun ValueField(label: String, value: String, isError: Boolean = false, onClick: () -> Unit) {
     // Durchsichtig (0.9.0): sieht in Karten und auf dem Hintergrund gleich aus wie ein umrandetes Eingabefeld
+    // isError (SYNC-20261120-492): roter Rand wie bei Eingabefeldern (zusätzlich zum Text mit Symbol, nie nur Farbe)
     OutlinedCard(
         onClick = onClick, modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.outlinedCardColors(containerColor = Color.Transparent),
+        border = androidx.compose.foundation.BorderStroke(
+            if (isError) 2.dp else 1.dp,
+            if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

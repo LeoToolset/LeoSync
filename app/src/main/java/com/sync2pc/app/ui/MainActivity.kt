@@ -106,6 +106,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // SYNC-20261120-533: Telefone bleiben im Hochformat, Tablets und Desktop-Fenster (kleinste Breite ab 600 dp) drehen frei
+        requestedOrientation = if (WideLayout.allowRotation(resources.configuration.smallestScreenWidthDp))
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         enableEdgeToEdge()
         // SYNC-20261111-218 B6: nach einer Konfigurationsänderung (Schriftgrösse, Hell/Dunkel) auf dem Bildschirm bleiben
         savedInstanceState?.getString(STATE_SCREEN)?.let { decodeScreen(it) }?.let { screen = it }

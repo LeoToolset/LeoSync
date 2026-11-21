@@ -3,7 +3,6 @@
     <!-- Allgemeine Knoepfe -->
     <string name="common_cancel">Abbrechen</string>
     <string name="common_pause">Pausieren</string>
-    <string name="common_sync_now">Jetzt synchronisieren</string>
     <string name="common_save">Speichern</string>
     <string name="common_ok">OK</string>
     <string name="common_delete">Löschen</string>
@@ -23,7 +22,7 @@
     <string name="eta_hours">%1$s Std. %2$s Min.</string>
 
     <!-- Startseite (HomeScreen) -->
-    <string name="home_wait_wifi">Wartet auf das Heim-WLAN.</string>
+    <string name="home_wait_wifi">Wartet auf ein WLAN.</string>
     <string name="home_wait_charger">Wartet auf das Ladegerät („Nur beim Laden“ ist eingeschaltet).</string>
     <string name="home_starting">Synchronisierung startet gleich…</string>
     <string name="home_tool_trash_text">Dateien zurückholen oder endgültig löschen</string>
@@ -36,7 +35,6 @@
     <string name="home_cd_stats">Statistik</string>
     <string name="home_cd_log">Verlauf</string>
     <string name="home_cd_settings">Einstellungen</string>
-    <string name="home_profile_fallback">Profil</string>
     <string name="home_conflicts_title">Konflikte bei der Ordner-Synchronisierung</string>
     <plurals name="home_conflicts_text">
         <item quantity="one">%1$s Datei wurde auf Handy und PC geändert. Wähle, welche Version gilt.</item>
@@ -45,8 +43,8 @@
     <string name="home_conflicts_button">Entscheiden</string>
     <string name="home_decisions_title">Ordnerauswahl nötig</string>
     <plurals name="home_decisions_text">
-        <item quantity="one">%1$s Datei in %2$s wartet, weil es umbenannte Monatsordner gibt.</item>
-        <item quantity="other">%1$s Dateien in %2$s warten, weil es umbenannte Monatsordner gibt.</item>
+        <item quantity="one">%1$s Datei in %2$s wartet, weil es umbenannte Ordner gibt.</item>
+        <item quantity="other">%1$s Dateien in %2$s warten, weil es umbenannte Ordner gibt.</item>
     </plurals>
     <plurals name="home_groups">
         <item quantity="one">%1$s Gruppe</item>
@@ -71,8 +69,6 @@
     <string name="home_tool_trash_hint">Den Papierkorb gibt es nur bei Ordner-Profilen.</string>
     <string name="home_tools">Tools</string>
     <string name="home_purge_pending_title">Papierkorb leeren vorgemerkt</string>
-    <string name="home_purge_pending_text">Der PC-Papierkorb wird bei der nächsten Synchronisierung mit erreichbarem PC geleert.</string>
-    <string name="home_restore_failed_title">Wiederherstellen fehlgeschlagen</string>
     <plurals name="home_restore_failed_text">
         <item quantity="one">%1$s Datei konnte nicht wiederhergestellt werden. Es wurde alles zurückgerollt; die nächste Synchronisierung versucht es erneut. Details stehen im Verlauf.</item>
         <item quantity="other">%1$s Dateien konnten nicht wiederhergestellt werden. Es wurde alles zurückgerollt; die nächste Synchronisierung versucht es erneut. Details stehen im Verlauf.</item>
@@ -98,7 +94,6 @@
     <string name="home_pause_choose">Wähle eine Dauer.</string>
     <string name="home_status">Status</string>
     <string name="home_all_saved">✓ Alles gesichert und aktuell</string>
-    <string name="home_wifi_none">nicht verbunden / nicht lesbar</string>
     <string name="home_progress">%1$s: %2$s / %3$s Dateien – %4$s von %5$s</string>
     <string name="home_running">Synchronisierung läuft…</string>
     <string name="home_manual_only">Pausiert – nur manuell</string>
@@ -106,7 +101,7 @@
     <string name="home_last_sync">Letzte Synchronisierung: %1$s (%2$s)</string>
     <string name="home_paused_until">Pausiert bis %1$s</string>
     <string name="home_paused_until_hint">Automatische Synchronisierungen ruhen bis dahin. „Fortsetzen“ oder „Synchronisieren“ beendet die Pause sofort.</string>
-    <string name="home_paused_wifi">Wartet auf das Heim-WLAN.</string>
+    <string name="home_paused_wifi">Wartet auf ein WLAN.</string>
     <string name="home_paused_wifi_hint">Die Synchronisierung wurde durch einen WLAN-Unterbruch angehalten und läuft automatisch weiter, sobald das WLAN wieder verbunden ist.</string>
     <string name="home_pc_unreachable_hint">Ist der PC eingeschaltet und die Freigabe aktiv? „Synchronisieren“ prüft sofort.</string>
     <string name="home_nothing_to_do">Nichts zu tun – alles aktuell</string>
@@ -131,29 +126,15 @@
     <string name="home_sync">Synchronisieren</string>
     <string name="home_sync_needs_profile">Lege zuerst ein Profil an.</string>
     <!-- Statuskarte folgt dem Gesamtzustand (SYNC-20261110-113) -->
-    <plurals name="home_status_attention">
-        <item quantity="one">Entscheidung erforderlich</item>
-        <item quantity="other">%1$s Entscheidungen erforderlich</item>
-    </plurals>
-    <plurals name="home_status_conflict_detail">
-        <item quantity="one">%1$s Konflikt wartet auf deine Entscheidung.</item>
-        <item quantity="other">%1$s Konflikte warten auf deine Entscheidung.</item>
-    </plurals>
-    <string name="home_status_attention_detail">Etwas wartet auf deine Entscheidung – siehe die Karten auf dieser Seite.</string>
     <string name="home_status_no_connection">Keine Verbindung</string>
-    <string name="home_no_connection_wifi">Kein passendes WLAN – Synchronisierung wartet</string>
-    <string name="home_no_connection_hint">Verbinde dich mit dem WLAN des Profils. „Synchronisieren“ versucht es trotzdem sofort.</string>
-    <plurals name="home_status_errors">
-        <item quantity="one">Letzte Synchronisierung: %1$s Fehler</item>
-        <item quantity="other">Letzte Synchronisierung: %1$s Fehler</item>
-    </plurals>
-    <string name="home_status_failed">Letzte Synchronisierung fehlgeschlagen</string>
+    <string name="home_no_connection_wifi">Kein WLAN – Synchronisierung wartet</string>
+    <string name="home_no_connection_hint">Verbinde dich mit einem WLAN. „Synchronisieren“ versucht es trotzdem sofort.</string>
     <string name="home_status_errors_hint">Tippen öffnet den Verlauf.</string>
     <string name="home_status_not_configured">Noch nichts eingerichtet</string>
     <string name="home_status_no_active">Kein aktives Profil</string>
     <string name="home_no_active_detail">Aktiviere ein Profil oder schliesse seine Einrichtung ab.</string>
     <string name="home_status_idle">Bereit</string>
-    <string name="home_sync_feedback_wifi">Kein passendes WLAN – versuche es trotzdem</string>
+    <string name="home_sync_feedback_wifi">Kein WLAN – versuche es trotzdem</string>
     <string name="home_sync_feedback_pc">PC nicht erreichbar – prüfe erneut</string>
     <string name="home_profile_disabled">deaktiviert</string>
     <string name="home_profile_no_target">Kein Ziel festgelegt</string>
@@ -189,6 +170,15 @@
     <string name="guard_volume_continue">Ist das richtige Laufwerk – weiter</string>
     <string name="guard_volume_hint">Der nächste Lauf prüft zuerst den PC-Ordner gegen den letzten Sync-Stand, bevor etwas kopiert oder gelöscht wird.</string>
     <string name="guard_keep_hint">„Nicht löschen“ behält die Dateien bzw. stellt sie auf der anderen Seite wieder her.</string>
+    <string name="guard_not_now">Jetzt nicht</string>
+    <string name="guard_not_now_stay">Es wurde nichts übertragen. Das Profil ruht, bis du entscheidest.</string>
+    <string name="guard_change_anyway">Trotzdem übertragen</string>
+    <string name="guard_change_hint">„Jetzt nicht“ ändert nichts. Prüfe zuerst am PC oder auf dem Handy, ob die Änderungen gewollt sind.</string>
+    <string name="guard_change_confirm_title">Ersetzte Versionen gehen verloren</string>
+    <plurals name="guard_change_confirm_text">
+        <item quantity="one">Ohne Versionsschutz lässt sich die ersetzte Datei nicht wiederherstellen. %1$s&#160;Datei jetzt übertragen?</item>
+        <item quantity="other">Ohne Versionsschutz lassen sich die ersetzten Dateien nicht wiederherstellen. %1$s&#160;Dateien jetzt übertragen?</item>
+    </plurals>
     <string name="guard_choose_other">Anderen Ordner wählen</string>
     <string name="guard_accept">Trotzdem übernehmen</string>
     <string name="guard_as_new">Als neuen Ordner behandeln</string>
@@ -199,7 +189,6 @@
     <string name="perm_granted">✓ erledigt</string>
     <string name="perm_open">Öffnen</string>
     <string name="perm_media">Zugriff auf Fotos &amp; Videos</string>
-    <string name="perm_media_location">Standort in Fotos lesen (für Länderordner)</string>
     <string name="perm_notifications">Benachrichtigungen (Fortschritt)</string>
     <string name="perm_battery">Akku: LeoSync in der Liste auf „Nicht optimieren“ stellen (zuverlässige Hintergrund-Synchronisierung)</string>
     <!-- Nachlauf (SYNC-20261111-146 Teil A) -->

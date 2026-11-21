@@ -29,6 +29,7 @@
     <string name="skip_pc_unreachable">PC not reachable: %1$s</string>
     <string name="skip_pc_not_recognised">PC not recognised: %1$s</string>
     <string name="skip_pc_failed">Connection to the PC not possible: %1$s</string>
+    <string name="skip_login_paused">Sign-in paused after a failed attempt: %1$s. LeoSync retries on its own at most once a day.</string>
     <string name="wait_for_pc">Waiting for PC (%1$s) – attempt %2$s/%3$s…</string>
     <string name="summary_failed">Sync failed – %1$s</string>
     <plurals name="summary_transferred">
@@ -76,6 +77,13 @@
         <item quantity="other">In “%1$s” the whole folder “%2$s” would be moved to the trash (%3$s files in total). Was it really deleted? Until you decide, this profile rests.</item>
     </plurals>
     <string name="guard_text_mass">In “%1$s”, %2$s of %3$s files would be moved to the trash. Was that much really deleted? Until you decide, this profile rests.</string>
+    <string name="guard_title_change">Many files would be replaced</string>
+    <string name="guard_text_change">In “%1$s”, %2$s of %3$s files would be replaced by changed versions (changed on: %4$s). %5$s Was that much really changed? Until you decide, this profile rests.</string>
+    <string name="guard_versions_trash">The replaced versions go to the trash.</string>
+    <string name="guard_versions_gone">The replaced versions are gone for good afterwards, there is no trash.</string>
+    <string name="guard_side_phone">Phone</string>
+    <string name="guard_side_pc">PC</string>
+    <string name="guard_side_both">Phone and PC</string>
     <string name="guard_text_check">The chosen folder of “%1$s” does not match the previous sync status. Until you decide, this profile rests.</string>
 
     <!-- Fehler und Meldungen (Update, SMB, Sicherung, Handy-Ordner) -->
@@ -90,6 +98,7 @@
     <string name="err_friendly_credential_unreadable">The saved password can no longer be read (for example after a system update or a restore). Please enter it again in the profile.</string>
     <string name="err_friendly_credential_unavailable">The secure storage for the password is not available right now. It will be tried again later.</string>
     <string name="err_friendly_guest_session">The PC accepted the login only as a guest (wrong password or a different device). No files were transferred.</string>
+    <string name="err_friendly_login_paused">Sign-in paused after a failed attempt: %1$s. LeoSync retries on its own at most once a day.</string>
     <string name="err_friendly_share_missing">This Share does not exist on the PC. Check the spelling or pick it with “Choose folder on the PC…”.</string>
     <string name="err_friendly_folder_missing">The folder was not found on the PC. Was it renamed or moved?</string>
     <string name="err_friendly_access">No access to this folder. Allow the user to read and write on the PC (Properties → Sharing).</string>
@@ -104,8 +113,7 @@
     <string name="smb_err_resume">Resumed upload does not match the file – will be transferred again</string>
     <string name="smb_err_pc_changed">A different PC answers at %1$s than before. No sign-in data was sent. Use “Test connection” to check it and trust the new PC.</string>
     <string name="smb_err_pc_unknown">The PC at %1$s is not recognised yet. No sign-in data was sent. Open the profile and tap “Test connection” (or save the profile) so the app learns the PC.</string>
-    <string name="smb_err_pc_wrong_net">The PC at %1$s is not recognised yet, and the current Wi-Fi is not in the profile’s list (or the Wi-Fi name cannot be read). No sign-in data was sent. Tap “Test connection” in the listed Wi-Fi, allow location access, or set the PC ID to “PC ID only”.</string>
-    <string name="smb_err_pc_no_id">The PC at %1$s provides no ID, so it cannot be recognised. No sign-in data was sent. Set the PC ID to “Wi-Fi name only”.</string>
+    <string name="smb_err_pc_no_id">The PC at %1$s provides no ID, so it cannot be recognised. No sign-in data was sent. A PC without an ID cannot be used with LeoSync.</string>
     <string name="smb_err_encryption_required">Encryption is required for this profile, but the PC at %1$s does not offer SMB 3 encryption. No sign-in data was sent. Change the encryption setting of the profile or enable SMB encryption on the PC.</string>
     <string name="smb_err_encryption_not_established">Encryption is required for this profile, but the connection to %1$s could not be encrypted. The connection was closed and no data was transferred. Change the encryption setting of the profile or check SMB encryption on the PC.</string>
     <string name="smb_test_missing_folder">Connected, but folder “%1$s” does not exist (will be created at the first sync).</string>
@@ -118,11 +126,16 @@
     <string name="backup_err_version">Backup has format version %1$s – this app knows up to version %2$s. Please update LeoSync.</string>
     <string name="backup_err_json">The file is not a LeoSync backup (no valid JSON).</string>
     <string name="backup_err_format">The file is not a LeoSync backup.</string>
+    <string name="backup_err_tampered">The backup was modified or is damaged. Nothing was imported.</string>
+    <string name="backup_err_iterations">The backup is invalid (encryption parameters out of range). Nothing was imported.</string>
     <plurals name="stale_pending">
         <item quantity="one">%1$s: %2$s new file waiting, last backup %3$s</item>
         <item quantity="other">%1$s: %2$s new files waiting, last backup %3$s</item>
     </plurals>
     <string name="stale_last">%1$s: last backup %2$s</string>
+    <string name="stale_no_access">%1$s: no access to photos and videos, last backup %2$s</string>
+    <string name="err_media_access_none">No access to photos and videos. Nothing was backed up. Allow access in the phone settings (LeoSync, Permissions).</string>
+    <string name="err_media_access_partial">Only selected photos and videos are shared with LeoSync. Nothing was backed up. Allow access to all photos and videos in the phone settings.</string>
     <string name="space_profile_id">Profile %1$s</string>
     <string name="tree_err_unreadable">Phone folder not readable</string>
     <string name="tree_err_mkdir">Folder “%1$s” could not be created</string>
@@ -147,6 +160,7 @@
     <string name="eng_would_stop">⚠ The run would stop and ask: %1$s</string>
     <string name="eng_would_trash_folder">The folder “%1$s” would go to the trash completely</string>
     <string name="eng_would_trash_files">%1$s of %2$s files would go to the trash</string>
+    <string name="eng_would_change">%1$s of %2$s files would be replaced by changed versions (changed on: %3$s)</string>
     <string name="eng_actions_first">%1$s actions – the first %2$s simulated</string>
     <string name="eng_actions_all">%1$s actions simulated</string>
     <string name="eng_wifi_lost">Cancelled: Wi-Fi no longer connected</string>
@@ -176,6 +190,7 @@
     <string name="eng_err_after_download_missing">File not found after download</string>
     <string name="eng_err_after_download_size">Size after download does not match</string>
     <string name="eng_err_identity_store">Could not save the download state. Try again later.</string>
+    <string name="eng_err_identity_store_up">Could not save the upload state. Try again later.</string>
     <string name="eng_conflict_reopened">Conflict reopened: %1$s changed since your decision</string>
     <string name="run_renamed">%1$s renamed/moved</string>
     <string name="eng_pv_rename">⇄ Renamed/moved</string>
@@ -210,6 +225,12 @@
     <string name="eng_purge_local_failed">Trash on the phone not emptied: %1$s</string>
     <string name="eng_purge_remote_failed">Trash on the PC not emptied: %1$s</string>
     <string name="eng_purged_expired">🗑 Trash: %1$s folders older than %2$s days permanently deleted</string>
+    <string name="eng_tmp_removed">Orphaned partial file removed (%1$s): %2$s</string>
+    <plurals name="eng_tmp_removed_many">
+        <item quantity="one">%1$s orphaned partial file removed (%2$s)</item>
+        <item quantity="other">%1$s orphaned partial files removed (%2$s)</item>
+    </plurals>
+    <string name="eng_tmp_remove_failed">Orphaned partial file not removed: %1$s – %2$s</string>
     <string name="eng_pv_upload_trash">↑ Phone → PC (PC version to trash)</string>
     <string name="eng_pv_upload">↑ Phone → PC</string>
     <string name="eng_pv_download_trash">↓ PC → Phone (phone version to trash)</string>
@@ -238,6 +259,7 @@
     <string name="eng_too_young">%1$s still too young (&lt; %2$s min)</string>
     <string name="eng_connecting">Connecting…</string>
     <string name="eng_no_geo">Country data missing – folders without country suffix</string>
+    <string name="eng_home_unset">Home country not set: No home country is set for photo profiles that sort by country. Set it in “Language &amp; colours” so photos from home are stored without a country folder.</string>
     <string name="eng_no_media_location">Permission “media location” missing – GPS is not evaluated</string>
     <string name="eng_analysing">Analysing…</string>
     <plurals name="eng_new_files_first">
@@ -276,4 +298,10 @@
     <string name="decision_err_two">Please enter &lt;country&gt;\&lt;MM&gt;, e.g. “%1$s”. The last folder must contain the month number.</string>
     <string name="decision_err_empty">Folder names must not be empty, “.” or “..”.</string>
     <string name="decision_err_month">The last folder must contain the month number %1$s.</string>
+    <!-- Folder choice for the year structures (SYNC-20261117-454): paths below the target folder -->
+    <string name="decision_folder_name_year">Folder name (must start with %1$s)</string>
+    <string name="decision_folder_path_year">Folder path, e.g. %1$s (the first folder must start with %2$s)</string>
+    <string name="decision_err_one_year">Please enter a single folder name that starts with %1$s, e.g. “%1$s Holiday”.</string>
+    <string name="decision_err_two_year">Please enter &lt;year&gt;\&lt;country&gt;, e.g. “%1$s”. The first folder must start with the year.</string>
+    <string name="decision_err_year">The first folder must start with the year %1$s.</string>
 </resources>

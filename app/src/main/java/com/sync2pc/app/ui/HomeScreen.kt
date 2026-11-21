@@ -13,7 +13,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
@@ -156,7 +160,8 @@ fun HomeScreen(
     val allProfiles by remember { dao.profilesFlow() }.collectAsState(initial = emptyList())
     // 0.11.0: ein Profil, das gerade gelöscht wird (Rückgängig noch möglich), ist ausgeblendet
     val pendingDelete by PendingProfileDelete.pending.collectAsState()
-    val profiles = allProfiles.filter { it.id != pendingDelete?.id }
+    val deferredDelete by PendingProfileDelete.deferred.collectAsState()
+    val profiles = allProfiles.filter { it.id != pendingDelete?.id && it.id !in deferredDelete }
     LaunchedEffect(pendingDelete) {
         val pd = pendingDelete ?: return@LaunchedEffect
         val r = snackbar.showSnackbar(
@@ -168,7 +173,7 @@ fun HomeScreen(
     val decisions by remember { dao.decisionsFlow() }.collectAsState(initial = emptyList())
     // 0.11.1: Konflikte eines Profils in der Rückgängig-Frist nicht anzeigen (bleiben gespeichert, kommen bei „Rückgängig“ zurück)
     val allConflicts by remember { dao.openConflictsFlow() }.collectAsState(initial = emptyList())
-    val conflicts = allConflicts.filter { it.profileId != pendingDelete?.id }
+    val conflicts = allConflicts.filter { it.profileId != pendingDelete?.id && it.profileId !in deferredDelete }
     val deleteCount by remember { dao.queuedDeleteCount() }.collectAsState(initial = 0)
     val lastRun by remember { dao.lastRunFlow() }.collectAsState(initial = null)
     val lastSuccess by remember { dao.lastCleanRunFlow() }.collectAsState(initial = null)
@@ -269,7 +274,6 @@ fun HomeScreen(
     val guardsShown = guards.take(MAX_PROTECT_CARDS)
     val encShown = encRejected.take((MAX_PROTECT_CARDS - guardsShown.size).coerceAtLeast(0))
     val signShown = signRejected.take((MAX_PROTECT_CARDS - guardsShown.size - encShown.size).coerceAtLeast(0))
-    val protectHidden = guards.size + encRejected.size + signRejected.size - guardsShown.size - encShown.size - signShown.size
     // Papierkorb (0.6.0): zuletzt gemessene Grösse und vorgemerktes Leeren auf dem PC
     val trashSizeText = remember(tick, workKey, profiles) {
         val store = PurgeStore(ctx)
@@ -319,7 +323,11 @@ fun HomeScreen(
     fun finishPullTip() { if (!pullTipDone) { settings.pullTipDone = true; pullTipDone = true } }
     // SYNC-20261115-409: Meldungen je Ursache (gespeicherte Einträge plus abgeleitete aus den bestehenden Quellen), gruppiert und sortiert
     val needs = PermNeeds.of(profiles)
+    // SYNC-20261120-497: «Medienzugriff fehlt» ist erledigt, sobald der volle Zugriff erteilt ist (der Eintrag wird beim nächsten
+    // gelungenen Lauf des Profils gelöscht); bis dahin nicht mehr anzeigen
     val storedProblems = remember(tick, workKey, guardVersion, profiles) { ProblemStore(ctx).all() }
+        // SYNC-20261120-528: solange die Einrichtungskarte das Recht meldet (needs.media), nicht zusätzlich als Meldung zeigen
+        .filter { !((perms.media || needs.media) && it.kind == ProblemKind.MEDIA_ACCESS) }
     val phoneLost = remember(tick, workKey, guardVersion, profiles) {
         profiles.filter { it.enabled && it.type() == com.sync2pc.app.data.ProfileType.MIRROR && it.localTreeUri.isNotBlank() &&
             !com.sync2pc.app.mirror.LocalTree.hasPermission(ctx, android.net.Uri.parse(it.localTreeUri)) }
@@ -357,11 +365,20 @@ fun HomeScreen(
     val waitingCount = groups.count { it.level == 4 }
     val messageCount = groups.count { it.level == 5 }
     val batteryTip = BatteryTip.visible(ctx, perms, needs)
-    val pages = remember(groups, batteryTip, pullTipDone, profiles.isNotEmpty(), importRows) {
+    // SYNC-20261120-497: Tipp «Berechtigungen behalten», solange Android die automatische Rücksetzung für LeoSync anwendet (asynchrone Abfrage)
+    var unusedSkipVersion by remember { mutableIntStateOf(0) }
+    val unusedRestricting by produceState(false, tick, needs.media) {
+        if (needs.media) UnusedAppTip.query(ctx) { value = it } else value = false
+    }
+    val unusedTip = remember(unusedSkipVersion, tick, unusedRestricting, needs.media) {
+        UnusedAppTip.shouldShow(needs.media, unusedRestricting, UnusedAppTip.skipped(ctx))
+    }
+    val pages = remember(groups, batteryTip, unusedTip, pullTipDone, profiles.isNotEmpty(), importRows) {
         groups.map<ProblemGroup, HomePage> { HomePage.Problem(it) } +
             listOfNotNull(
                 HomePage.Checklist(importRows).takeIf { importRows.isNotEmpty() },
                 HomePage.BatteryTip.takeIf { batteryTip },
+                HomePage.UnusedTip.takeIf { unusedTip },
                 HomePage.PullTip.takeIf { !pullTipDone && profiles.isNotEmpty() },
             )
     }
@@ -477,6 +494,9 @@ fun HomeScreen(
             restoreDiscard = { scope.launch { RestoreManager.discardFailed(ctx, profiles.map { it.id }); restoreFailVersion++ } },
             guardChoice = { id, choice -> scope.launch { MirrorGuard.resolve(ctx, id, choice); guardVersion++ } },
             dismissBatteryTip = { BatteryTip.skip(ctx); guardVersion++ },
+            confirmBatteryTip = { BatteryTip.confirm(ctx); guardVersion++ },
+            dismissUnusedTip = { UnusedAppTip.skip(ctx); unusedSkipVersion++ },
+            openAppSettings = { BatteryTip.openSettings(ctx) },
             dismissPullTip = { finishPullTip() },
             startAll = { SyncScheduler.enqueueManual(ctx); pauseVersion++ },
             checklistRow = { row -> navigate(Screen.ProfileEdit(row.profileId)) },
@@ -485,6 +505,7 @@ fun HomeScreen(
     ScreenScaffold(
         title = "LeoSync",
         onBack = null,
+        limitWidth = false, // Breite ordnet die Startseite selbst an (WideLayout)
         snackbarHost = { LeoSnackbarHost(snackbar) },
         actions = {
             // Symbol = Aktion (0.9.0): Automatik läuft -> ⏸ (tippen = pausieren), pausiert -> ▶ (tippen = fortsetzen)
@@ -524,11 +545,9 @@ fun HomeScreen(
             onRefresh = { if (profiles.isNotEmpty() && running == null) { pullRefreshing = true; finishPullTip(); startSync() } },
             modifier = Modifier.fillMaxSize().padding(pad),
         ) {
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        // SYNC-20261120-533: linke Spalte = Zustand und Meldungen, rechte Spalte = Profile und Tools; einspaltig stehen beide hintereinander
+        val fontScale = LocalDensity.current.fontScale
+        val leftItems: LazyListScope.() -> Unit = {
             // SYNC-20261115-407: Reihenfolge: Pflichtberechtigung, Statuskarte, Sammelkachel «Meldungen», Profile, Tools
             if (perms.missing(needs)) item { PermissionCard(perms, needs) }
 
@@ -570,6 +589,8 @@ fun HomeScreen(
                 )
             }
             if (pages.isNotEmpty()) item(key = "messages") { MessagesCard(pages, env = messageEnv) }
+        }
+        val rightItems: LazyListScope.() -> Unit = {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(str(R.string.home_profiles), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -586,7 +607,7 @@ fun HomeScreen(
             }
             // SYNC-20261115-354: Umzug von der alten App (com.sync2pc.app) über Sicherung/Import
             if (profiles.isEmpty()) item(key = "move-old") {
-                MoveFromOldCard(onStart = { navigate(Screen.Settings(SettingsSection.APP)) }, onFresh = { navigate(Screen.ProfileEdit(0)) })
+                MoveFromOldCard(onStart = { navigate(Screen.Settings(SettingsSection.DIAGNOSE)) }, onFresh = { navigate(Screen.ProfileEdit(0)) })
             }
             items(profiles, key = { it.id }) { p ->
                 ProfileCard(p, awaitingFirstStart = p.id in awaitingStart, problem = profileProblem[p.id]) { navigate(Screen.ProfileEdit(p.id)) }
@@ -622,6 +643,33 @@ fun HomeScreen(
                 )
             }
         }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            if (WideLayout.twoColumns(maxWidth.value, fontScale)) {
+                // Ab 840 dp: zwei unabhängig scrollende Spalten, mittig; Reihenfolge links vor rechts (Fokus, Tastatur)
+                val colW = WideLayout.columnWidthDp(maxWidth.value).dp
+                Row(
+                    Modifier.fillMaxSize().padding(horizontal = WideLayout.GUTTER_DP.dp),
+                    horizontalArrangement = Arrangement.spacedBy(WideLayout.GAP_DP.dp, Alignment.CenterHorizontally),
+                ) {
+                    LazyColumn(
+                        Modifier.width(colW).fillMaxHeight(), contentPadding = PaddingValues(vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) { leftItems() }
+                    LazyColumn(
+                        Modifier.width(colW).fillMaxHeight(), contentPadding = PaddingValues(vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) { rightItems() }
+                }
+            } else {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                    LazyColumn(
+                        Modifier.widthIn(max = WideLayout.CONTENT_MAX_DP.dp).fillMaxHeight(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) { leftItems(); rightItems() }
+                }
+            }
+        }
         }
     }
 
@@ -634,6 +682,8 @@ fun HomeScreen(
             onConfirm = { password, selectedIds ->
                 pwBusy = true; pwError = null
                 scope.launch {
+                    // SYNC-20261120-515: Profil ohne bekannte PC-Kennung -> eigene Meldung statt «Passwort falsch»; der Dialog lernt nie
+                    var unknownPcHost: String? = null
                     val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                         val chosen = dao.profiles().filter { it.id in selectedIds }
                         val enc = com.sync2pc.app.data.CredentialCrypto.encrypt(password)
@@ -641,7 +691,12 @@ fun HomeScreen(
                         try {
                             com.sync2pc.app.smb.SmbSession.testDetailed(first, learnNetOk = false, onChangedGuid = { _, _, _ -> false })
                             for (p in chosen) dao.updateProfile(p.copy(smbPasswordEnc = enc))
+                            // SYNC-20261120-517: neu gespeicherte Zugangsdaten heben die Pause nach einer Fehlanmeldung auf
+                            for (p in chosen) com.sync2pc.app.smb.SmbSession.loginPause?.clear(com.sync2pc.app.sync.LoginPauseRule.keyOf(p))
                             true
+                        } catch (e: com.sync2pc.app.sync.PcIdentityException) {
+                            if (e.decision == com.sync2pc.app.sync.PcDecision.WRONG_NET || e.decision == com.sync2pc.app.sync.PcDecision.UNKNOWN) unknownPcHost = e.host
+                            false
                         } catch (e: Exception) { false }
                     }
                     pwBusy = false
@@ -649,7 +704,7 @@ fun HomeScreen(
                         pwGroup = null
                         SyncScheduler.enqueueManualFor(ctx, selectedIds); pauseVersion++
                         snackbar.showSnackbar(str(R.string.msg_pw_done))
-                    } else pwError = pwFailed
+                    } else pwError = unknownPcHost?.let { str(R.string.msg_pw_pc_unknown, it) } ?: pwFailed
                 }
             },
         )

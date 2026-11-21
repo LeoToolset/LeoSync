@@ -17,6 +17,7 @@ import com.sync2pc.app.l10n.str
 import com.sync2pc.app.data.DeleteMode
 import com.sync2pc.app.data.DeleteState
 import com.sync2pc.app.data.GlobalSettings
+import com.sync2pc.app.data.HomeCountry
 import com.sync2pc.app.data.LogEntry
 import com.sync2pc.app.data.MediaInfo
 import com.sync2pc.app.data.PendingDecision
@@ -28,6 +29,10 @@ import com.sync2pc.app.geo.CountryLookup
 import com.sync2pc.app.media.MediaAnalyzer
 import com.sync2pc.app.media.MediaItem
 import com.sync2pc.app.media.MediaScanner
+import com.sync2pc.app.mirror.IdentityCleanup
+import com.sync2pc.app.mirror.TempCleanup
+import com.sync2pc.app.mirror.TransferIntegrity
+import com.sync2pc.app.mirror.UploadIdentities
 import com.sync2pc.app.smb.EncryptionAuto
 import com.sync2pc.app.smb.RemoteEntry
 import com.sync2pc.app.smb.SmbSession
@@ -85,10 +90,14 @@ class SyncEngine(
     private val interruptReason: () -> Msg? = { null },
     /** Simulation (dryRun): nur die ersten so vielen neuen Dateien analysieren (EXIF/GPS lesen kostet Zeit) */
     private val previewLimit: Int = Int.MAX_VALUE,
+    /** AUTO = Hintergrundlauf (unterliegt der Pause nach einer Fehlanmeldung, SYNC-20261120-517), USER = vom Benutzer ausgelöst (Start von Hand, Simulation) */
+    private val pcAccess: PcAccess = PcAccess.AUTO,
 ) : SyncRunner {
     private val db = AppDatabase.get(context)
     private val dao = db.dao()
     private val settings = GlobalSettings(context)
+    /** Identität der Handy-Quelldatei beim Neubeginn eines Uploads (SYNC-20261120-498) */
+    private val uploadIdentities = UploadIdentities(context)
     private val canReadLocation = ContextCompat.checkSelfPermission(
         context, Manifest.permission.ACCESS_MEDIA_LOCATION
     ) == PackageManager.PERMISSION_GRANTED
@@ -138,16 +147,25 @@ class SyncEngine(
         val samples = ArrayList<String>()
     }
 
-    /** Ein Übertragungsauftrag: Datei → Jahr\<relativer Zielpfad> (je nach Vorlage "06", "Ägypten\06", "06\Ägypten" …) */
+    /**
+     * Ein Übertragungsauftrag: Datei → Basis\<Zielordner> (SYNC-20261117-454: relativ zur Basis, je nach Vorlage
+     * "2026\06", "2026\Ägypten\06", "2026 - Ägypten", "DCIM\Camera" …; "" = direkt in der Basis)
+     */
     private class Job(
-        val item: MediaItem, val year: Int, val folderName: String,
-        /** Andere Ordner desselben Monats (relative Pfade, z. B. "10" neben "10 - Ägypten") – für die Duplikatsuche */
+        val item: MediaItem, val folder: String,
+        /** Andere Ordner (relativ zur Basis, z. B. "2026\10" neben "2026\10 - Ägypten") – für die Duplikatsuche */
         val siblingFolders: List<String> = emptyList(),
     )
 
-    /** Pfad auf dem Share: Basis\Jahr\Segmente des relativen Pfads */
-    private fun targetPath(smb: SmbSession, year: Int, rel: String): String =
-        smb.path(year.toString(), *rel.split('\\').toTypedArray())
+    /** Pfad auf dem Share: Basis\Segmente des relativen Pfads */
+    private fun targetPath(smb: SmbSession, rel: String): String =
+        smb.path(*rel.split('\\').toTypedArray())
+
+    /** Datei im Ordner [dir] auf dem Share; "" = Share-Wurzel (FLAT, Basis leer, Datei in der Speicherwurzel: kein führendes `\`) */
+    private fun inDir(dir: String, name: String): String = if (dir.isEmpty()) name else "$dir\\$name"
+
+    /** Zielordner für Log und Vorschau ("" = Basis) */
+    private fun shownFolder(rel: String): String = rel.ifEmpty { "\\" }
 
     /** Zwischen den parallelen Workern geteilter Zustand */
     private class Shared(val totalFiles: Int, val totalBytes: Long) {
@@ -163,7 +181,11 @@ class SyncEngine(
         /** Schützt Ordnerlisten und reservierte Namen (Namensvergabe bild_2, bild_3 …) */
         val nameLock = Mutex()
         val listings = HashMap<String, HashMap<String, RemoteEntry>>()
+        /** Zu [listings] gehörender Ordnerpfad in Originalschreibweise (Schlüssel = Kleinbuchstaben); für die Teildatei-Bereinigung */
+        val listingDirs = HashMap<String, String>()
         val reserved = HashSet<String>()
+        /** Alle in diesem Lauf je reservierten Zielnamen (wird nie verkleinert): hier ggf. fortgesetzte Teildateien (SYNC-20261120-475) */
+        val reservedEver = HashSet<String>()
         @Volatile var lastEmit = 0L
         /** Bereits vorhandene Dateien je Zielordner, noch nicht ins Log geschrieben */
         val already = ConcurrentHashMap<String, AtomicInteger>()
@@ -200,6 +222,15 @@ class SyncEngine(
                 dao.pruneRuns(now - 90 * day)   // Verlaufseinträge 90 Tage
             }
             log("I", Msg.of(R.string.eng_start_photos, trigger, profile.name, profile.smbPath))
+
+            // --- 0. Vorbedingung (SYNC-20261120-497): voller Medienzugriff. Ohne ihn liefert der MediaStore leere Ergebnisse statt
+            // eines Fehlers; ein Lauf endete als «nichts zu tun» und der Benutzer glaubte an eine laufende Sicherung. Deshalb vor dem
+            // Scan und vor jeder Verbindung zum PC mit eigener Meldung scheitern (auch in der Simulation). Nichts wird verändert.
+            val access = MediaAccess.level(context)
+            MediaAccess.errorMsg(access)?.let { msg ->
+                log("E", msg)
+                return finish(RunStatus.FAILED, msg, 0, 0, 0, 0, 0)
+            }
             if (!dryRun && KnownNetStore.takeNote(context, profile.id)) log("I", Msg.of(R.string.eng_net_relearned))
 
             // --- 1. Quellen scannen und bekannte Dateien ohne I/O aussortieren --------
@@ -208,7 +239,7 @@ class SyncEngine(
                 context, profile.folders(), profile.includeSubfolders,
                 profile.includeImages, profile.includeVideos
             ).toMutableList()
-            // White-/Blacklist (Muster auf Dateiname bzw. relativen Pfad)
+            // Einschluss-/Ausschlussmuster (Muster auf Dateiname bzw. relativen Pfad)
             val filter = com.sync2pc.app.mirror.FileFilter(profile.includePatterns, profile.excludePatterns)
             val filtered = items.size
             items.retainAll { filter.accepts(it.relativePath + it.displayName) }
@@ -237,7 +268,7 @@ class SyncEngine(
             if (todo.isEmpty()) {
                 // SYNC-20261116-446: ohne Arbeit keine Verbindung -> Verschlüsselungsstatus (Symbol der Profilkarte) nie aufgefrischt;
                 // ist er unbekannt, einmal durch eine Prüfverbindung ermitteln (nur Verbindung auf und zu, keine Übertragung)
-                if (!dryRun) com.sync2pc.app.smb.EncryptionStatus.verifyIfUnknown(profile) { SmbSession.open(profile).close() }
+                if (!dryRun) com.sync2pc.app.smb.EncryptionStatus.verifyIfUnknown(profile) { SmbSession.open(profile, pcAccess).close() }
                 return finish(RunStatus.OK, RunSummary.NOTHING, 0, skippedKnown, 0, 0, 0)
             }
 
@@ -249,14 +280,16 @@ class SyncEngine(
             val totalBytes = todo.sumOf { it.size }
             emit(str(R.string.eng_connecting), 0, todo.size, 0, totalBytes, null)
             smb = try {
-                SmbSession.open(profile)
+                SmbSession.open(profile, pcAccess)
             } catch (e: Exception) {
                 if (dryRun) { message = Msg.of(R.string.eng_offline_preview, com.sync2pc.app.sync.userErrorMsg(e)); null }
                 else throw e
             }
             if (!dryRun) smb?.let { if (EncryptionAuto.afterOpen(context, profile, it)) log("I", Msg.of(R.string.eng_enc_auto_required)) }
+            val layout = profile.layout()
             val countries = CountryLookup.get(context)
-            if (!countries.isAvailable) log("W", Msg.of(R.string.eng_no_geo))
+            // Länder nur für Strukturen mit Land (SYNC-20261117-454)
+            if (layout.withCountry && !countries.isAvailable) log("W", Msg.of(R.string.eng_no_geo))
             val offline = smb == null
             // Die Nachschlage-Verbindung bleibt während langer Uploads ungenutzt; Windows trennt sie nach
             // ca. 15 Minuten. Deshalb vor jeder Nutzung prüfen und bei Bedarf neu aufbauen.
@@ -266,51 +299,62 @@ class SyncEngine(
                     if (cur != null && cur.isAlive()) cur
                     else {
                         try { cur?.close() } catch (ignored: Exception) {}
-                        SmbSession.open(profile).also { smb = it }
+                        SmbSession.open(profile, pcAccess).also { smb = it }
                     }
                 }
             }
-            val layout = profile.layout()
             val resolver = TargetResolver(producerSmb, MappingStore.of(dao), profile.id, countries.allCountryNames, dryRun, offline,
                 namesOfCountry = { countries.namesOf(it) }, layout = layout)
             val analyzer = MediaAnalyzer(context, canReadLocation)
-            if (!canReadLocation) log("W", Msg.of(R.string.eng_no_media_location))
-            val home = settings.homeCountryIso
+            if (layout.withCountry && !canReadLocation) log("W", Msg.of(R.string.eng_no_media_location))
+            // Heimatland (SYNC-20261120-481): «nicht festgelegt» (null) verhält sich wie «Kein Heimatland» (""), mit einer Warnung je Lauf
+            val homeRaw = settings.homeCountryIso
+            val home = HomeCountry.effective(homeRaw)
+            if (HomeCountry.needsWarning(layout.withCountry, homeRaw)) log("W", Msg.of(R.string.eng_home_unset))
             val decisions = LinkedHashMap<String, DecisionAcc>()
             if (!dryRun) dao.deleteDecisionsOfProfile(profile.id)
 
             /** Analyse + Zielordner. Liefert einen Auftrag oder null (Entscheidung nötig / Vorschau). */
             suspend fun plan(item: MediaItem): Job? {
+                // FLAT («Struktur beibehalten», Konzept -450 Punkt 4): keine Datums-/Länderanalyse, keine Rückfrage,
+                // Duplikatsuche nur im Zielordner; ein Live-Foto-Video bleibt in seinem eigenen Ordner
+                if (!layout.analysesDate) {
+                    val folder = TargetResolver.flatFolder(item.relativePath)
+                    return if (dryRun || offline) {
+                        preview += PreviewEntry(shownFolder(folder), item.displayName, false)
+                        null
+                    } else Job(item, folder)
+                }
                 val partner = if (item.isVideo) imageByBase[(item.relativePath + item.baseName).lowercase()] else null
                 val info = mediaInfo(partner ?: item, analyzer, countries)
-                val isHome = info.countryIso != null && info.countryIso.equals(home, ignoreCase = true)
+                val isHome = HomeCountry.isHome(info.countryIso, home)
                 // Ordnername in der App-Sprache aus dem Länderkürzel (0.8.0); der Cache-Name nur als Rückfall
                 val cName = if (isHome) null else countries.nameFor(info.countryIso, info.countryName)
                 val cKey = if (isHome || cName == null) null else (info.countryIso?.ifBlank { null } ?: cName)
                 return when (val res = resolver.resolve(info.year, info.month, cKey, cName)) {
                     is TargetResolver.Resolution.Ask -> {
-                        // V3: Gruppe je Monat ohne Land (Gruppenschlüssel JJJJ/MM/-)
-                        val byCountry = layout != com.sync2pc.app.data.FolderLayout.COUNTRY_SUBFOLDER
+                        // Land der Gruppe aus dem Gruppenschlüssel: V3 und Jahresordner-Rückfrage gelten ohne Land (JJJJ/MM/-);
+                        // Jahres-Codes: Monat 0 = «ganzes Jahr», Pfade relativ zur Basis
+                        val byCountry = FolderNames.countryOfGroupKey(res.groupKey) != null
+                        val month = FolderNames.monthOfGroupKey(res.groupKey) ?: info.month
                         val acc = decisions.getOrPut(res.groupKey) {
-                            DecisionAcc(info.year, info.month, if (byCountry) cKey else null, if (byCountry) cName else null,
+                            DecisionAcc(info.year, month, if (byCountry) cKey else null, if (byCountry) cName else null,
                                 res.defaultName, res.candidates)
                         }
                         acc.count++; acc.bytes += item.size
                         if (acc.samples.size < 8) acc.samples += item.uri.toString()
                         waiting++
-                        if (dryRun) preview += PreviewEntry("${info.year}\\? (${res.defaultName})", item.displayName, true)
+                        if (dryRun) preview += PreviewEntry(
+                            (if (month == 0) "" else "${info.year}\\") + "? (${res.defaultName})", item.displayName, true)
                         null
                     }
                     is TargetResolver.Resolution.Folder -> {
                         // Ordner gilt ab jetzt als vorhanden (wird vom Worker angelegt)
-                        resolver.folderCreated(info.year, res.name)
+                        resolver.folderCreated(res.path)
                         if (dryRun || offline) {
-                            preview += PreviewEntry("${info.year}\\${res.name}", item.displayName, false)
+                            preview += PreviewEntry(res.path, item.displayName, false)
                             null
-                        } else Job(
-                            item, info.year, res.name,
-                            resolver.monthFolders(info.year, info.month).filter { !it.equals(res.name, ignoreCase = true) },
-                        )
+                        } else Job(item, res.path, resolver.siblingFolders(info.year, info.month, res.path))
                     }
                 }
             }
@@ -350,6 +394,8 @@ class SyncEngine(
                                 // Verbindungsfehler: Lauf unterbrechen (kein Datei-Fehler). Die Verbindung wird
                                 // bei jeder Nutzung ohnehin geprüft und neu aufgebaut – scheitert das, ist das Netz weg.
                                 if (isConnectionError(e)) throw e
+                                // SYNC-20261120-517: abgelehnte Anmeldung beim Neuverbinden: Lauf beenden, nicht für jede Datei erneut anmelden
+                                if (e is com.sync2pc.app.smb.SmbLoginPausedException || LoginPauseRule.isServerRejection(e)) throw e
                                 sh.failed.incrementAndGet()
                                 log("E", Msg.of(R.string.eng_analysis_failed, item.displayName, e.message ?: ""))
                                 null
@@ -378,10 +424,13 @@ class SyncEngine(
                     )
                 }
                 if (decisions.isNotEmpty()) log("W", Msg.plural(R.plurals.eng_waiting_groups, waiting, waiting, Msg.plural(R.plurals.home_groups, decisions.size)))
-                DeletionManager.sweep(context) { log("I", it) }
+                DeletionManager.sweep(context, pcAccess) { log("I", it) }
             }
 
             if (status == RunStatus.OK && fl() > 0) status = RunStatus.PARTIAL
+            // SYNC-20261120-475: verwaiste Teildateien nur nach einem vollständig durchlaufenen echten Lauf (nicht nach WLAN-Verlust:
+            // dann wurden nicht alle Dateien bearbeitet); nie ein Laufabbruch
+            if (!wifiLost) shared?.let { tidyUp(it, status, smb) }
             val summary = message ?: RunSummary.photos(up(), shared?.skipped?.get() ?: 0, fl(), waiting)
             return finish(status, summary, up(), sk(), fl(), waiting, by())
         } catch (e: CancellationException) {
@@ -419,6 +468,50 @@ class SyncEngine(
         }
     }
 
+    /**
+     * Verwaiste Teildateien (".s2ptmp") in den Zielordnern löschen, die dieser Lauf ohnehin gelistet hat (SYNC-20261120-475,
+     * keine zusätzlichen Ordnerlisten). Bedingungen und Entscheidung: [TempCleanup]; der Zielname darf in diesem Lauf nicht
+     * reserviert worden sein. Fehler sind höchstens Warnungen; keine Schutzbremse, keine Löschung im Sinne der Handy-Löschfunktion.
+     */
+    private suspend fun tidyUp(sh: Shared, status: String, current: SmbSession?) {
+        if (!TempCleanup.runEligible(status, dryRun)) return
+        var opened: SmbSession? = null
+        try {
+            // Upload-Identitäten (-498): Einträge dieses Profils entfernen, deren Zielpfad in diesem Lauf nicht reserviert war
+            uploadIdentities.removeKeys(IdentityCleanup.staleKeys(
+                uploadIdentities.allKeys(), profile.id, sh.reservedEver.toSet(), status, dryRun))
+            val planned = sh.reservedEver.map { TempCleanup.norm(it) }.toSet()
+            val now = System.currentTimeMillis()
+            val cands = ArrayList<TempCleanup.Cand<String>>()
+            for ((key, entries) in sh.listings) {
+                val dir = sh.listingDirs[key] ?: continue
+                for (e in entries.values) {
+                    if (!TempCleanup.isTempName(e.name)) continue
+                    val path = inDir(dir, e.name)
+                    if (TempCleanup.mayDelete(path, e.modified, planned, now, status, dryRun)) cands += TempCleanup.Cand(path, path, e.modified, path)
+                }
+            }
+            if (cands.isEmpty()) return
+            val s = current?.takeIf { it.isAlive() } ?: SmbSession.open(profile, pcAccess).also { opened = it }
+            val removed = TempCleanup.sweep(
+                cands, planned, now, status, dryRun,
+                revalidate = { p -> s.stat(p)?.modified },
+                delete = { p -> s.delete(p) },
+                failed = { c, e -> log("W", Msg.of(R.string.eng_tmp_remove_failed, c.shown, shortError(e))) },
+            )
+            if (removed.isNotEmpty()) {
+                if (removed.size < TempCleanup.SUMMARY_FROM) removed.forEach { log("I", Msg.of(R.string.eng_tmp_removed, Msg.of(R.string.eng_on_pc), it.shown)) }
+                else log("I", Msg.plural(R.plurals.eng_tmp_removed_many, removed.size, removed.size, Msg.of(R.string.eng_on_pc)))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("SyncEngine", "Aufräumen der Teildateien fehlgeschlagen", e)
+        } finally {
+            try { opened?.close() } catch (ignored: Exception) {}
+        }
+    }
+
     // ---- Paralleler Worker -----------------------------------------------------------
     private suspend fun worker(channel: ReceiveChannel<Job>, sh: Shared) {
         var session: SmbSession? = null
@@ -433,9 +526,9 @@ class SyncEngine(
                         try {
                             // Tote Verbindung (Leerlauf-Trennung, kurzer WLAN-Aussetzer) -> neu aufbauen
                             val s = session?.takeIf { it.isAlive() }
-                                ?: SmbSession.open(profile).also { try { session?.close() } catch (ignored: Exception) {}; session = it }
+                                ?: SmbSession.open(profile, pcAccess).also { try { session?.close() } catch (ignored: Exception) {}; session = it }
                             val uploaded = transfer(s, job, sh)
-                            val folderRel = "${job.year}\\${job.folderName}"
+                            val folderRel = shownFolder(job.folder)
                             if (uploaded) {
                                 sh.uploaded.incrementAndGet()
                                 log("I", "↑ ${item.displayName} → $folderRel")
@@ -450,6 +543,8 @@ class SyncEngine(
                             throw e
                         } catch (e: Exception) {
                             if (isPendingOrTrashed(e)) break // leise überspringen; nicht als "uploaded"/"failed" gezählt -> nächster Lauf
+                            // SYNC-20261120-517: Anmeldung mitten im Lauf abgelehnt (oder pausiert): Lauf beenden, nicht für jede weitere Datei erneut anmelden
+                            if (e is com.sync2pc.app.smb.SmbLoginPausedException || LoginPauseRule.isServerRejection(e)) { sh.stop.set(true); throw e }
                             if (isConnectionError(e)) {
                                 try { session?.close() } catch (ignored: Exception) {}
                                 session = null
@@ -569,7 +664,7 @@ class SyncEngine(
      */
     private suspend fun transfer(smb: SmbSession, job: Job, sh: Shared): Boolean {
         val item = job.item
-        val folderPath = targetPath(smb, job.year, job.folderName)
+        val folderPath = targetPath(smb, job.folder)
         val folderKey = folderPath.lowercase()
         val name = FolderNames.sanitize(item.displayName)
         var lHash: String? = null
@@ -583,6 +678,7 @@ class SyncEngine(
         var presentPath: String? = null
         sh.nameLock.withLock {
             val listing = sh.listings.getOrPut(folderKey) {
+                sh.listingDirs[folderKey] = folderPath
                 HashMap<String, RemoteEntry>().apply {
                     smb.listDir(folderPath).filter { !it.isDirectory }.forEach { put(it.name.lowercase(), it) }
                 }
@@ -593,19 +689,20 @@ class SyncEngine(
                 val key = c.lowercase()
                 if ("$folderKey\\$key" !in sh.reserved) {
                     val e = listing[key] ?: break
-                    if (e.size == item.size && smb.partialHash("$folderPath\\${e.name}", e.size) == lh()) {
-                        presentPath = "$folderPath\\${e.name}"
+                    if (e.size == item.size && smb.partialHash(inDir(folderPath, e.name), e.size) == lh()) {
+                        presentPath = inDir(folderPath, e.name)
                         return@withLock
                     }
                 }
                 n++
                 c = FolderNames.conflictName(name, n)
             }
-            // Duplikatsuche in den anderen Ordnern desselben Monats (z. B. von Hand von "10" nach
-            // "10 - Ägypten" verschoben): gleicher Name (auch bild_2 …), gleiche Grösse, gleiche Prüfsumme
+            // Duplikatsuche in den anderen Ordnern desselben Monats bzw. Jahres (z. B. von Hand von "10" nach
+            // "10 - Ägypten" verschoben): gleicher Name (auch bild_2 …), gleiche Grösse, gleiche Prüfsumme; FLAT: keine
             for (sibling in job.siblingFolders) {
-                val sPath = targetPath(smb, job.year, sibling)
+                val sPath = targetPath(smb, sibling)
                 val sListing = sh.listings.getOrPut(sPath.lowercase()) {
+                    sh.listingDirs[sPath.lowercase()] = sPath
                     HashMap<String, RemoteEntry>().apply {
                         smb.listDir(sPath).filter { !it.isDirectory }.forEach { put(it.name.lowercase(), it) }
                     }
@@ -619,6 +716,7 @@ class SyncEngine(
                 }
             }
             sh.reserved += "$folderKey\\${c.lowercase()}"
+            sh.reservedEver += "$folderKey\\${c.lowercase()}"
             smb.ensureDir(folderPath)
             candidate = c
         }
@@ -627,11 +725,15 @@ class SyncEngine(
             return false
         }
 
-        val finalPath = "$folderPath\\$candidate"
+        val finalPath = inDir(folderPath, candidate)
         val reservedKey = "$folderKey\\${candidate.lowercase()}"
         var ok = false
         try {
             val ctx = currentCoroutineContext()
+            // Fortsetzen nur mit gespeicherter Identität der Handy-Quelldatei vom Neubeginn (R-T1/R-I6, -498), kein Uhrenvergleich;
+            // Schlüssel = Profil und Zielpfad (klein, wie die Reservierung)
+            val idKey = TransferIntegrity.identityKey(profile.id, reservedKey)
+            val current = TransferIntegrity.Stamp(item.size, item.dateModifiedSec * 1000)
             smb.upload(
                 finalPath = finalPath,
                 size = item.size,
@@ -639,9 +741,12 @@ class SyncEngine(
                 onProgress = { b -> sh.inflight[item.id] = b; emitShared(sh, item.displayName) },
                 checkCancel = { ctx.ensureActive() },
                 modifiedMillis = item.dateModifiedSec * 1000,
-                // Fortsetzen einer angefangenen .s2ptmp nur mit Prüfung gegen die Datei auf dem Handy (0.4.1)
+                // Zusätzlich Teil-Hash der Datei auf dem Handy nach dem Fortsetzen (0.4.1)
                 expectedHash = { lh() },
+                mayResume = { tmpSize -> TransferIntegrity.mayResume(tmpSize, uploadIdentities.get(idKey), current) },
+                onFresh = { if (!uploadIdentities.put(idKey, current)) throw java.io.IOException(str(R.string.eng_err_identity_store_up)) },
             )
+            uploadIdentities.remove(idKey)
 
             // Prüfung nach Stufe (0.9.0): immer die Grösse, ab "Wenig" zusätzlich die Prüfsumme der Zieldatei
             // (Pflicht, wenn gelöscht werden soll). "Aus" gilt nicht als verifiziert.

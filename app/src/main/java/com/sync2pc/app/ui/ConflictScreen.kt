@@ -88,7 +88,8 @@ fun ConflictScreen(onBack: () -> Unit) {
     // 0.11.1: Konflikte eines Profils in der Rückgängig-Frist der Löschung ausblenden (nicht löschen)
     val pendingDelete by PendingProfileDelete.pending.collectAsState()
     val allConflicts by remember { dao.openConflictsFlow() }.collectAsState(initial = emptyList())
-    val conflicts = allConflicts.filter { it.profileId != pendingDelete?.id }
+    val deferredDelete by PendingProfileDelete.deferred.collectAsState()
+    val conflicts = allConflicts.filter { it.profileId != pendingDelete?.id && it.profileId !in deferredDelete }
     val profiles by remember { dao.profilesFlow() }.collectAsState(initial = emptyList())
     var confirmAllNewer by remember { mutableStateOf(false) }
 

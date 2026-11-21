@@ -100,7 +100,7 @@ try {
             (Join-Path $env:LOCALAPPDATA 'LeoSyncTestShare'),                       # venv SMB-Testserver (QA)
             'C:\Users\rbald\AppData\Local\Temp', (Join-Path $env:LOCALAPPDATA 'Temp'), # Temp fest (TMP kann im Hook auf einen Unterordner zeigen)
             [IO.Path]::GetTempPath(), $env:TMP, $env:TEMP,                          # %TMP% inkl. Scratchpad
-            'C:\Users\rbald\Documents\GitHub\apop85.github.io\.claude\tasks.md',    # Website-Auftraege (Documentation)
+            'C:\Users\rbald\Documents\GitHub\leotoolset.github.io\.claude\tasks.md', # Website-Auftraege (Documentation)
             (Join-Path $env:USERPROFILE ('.claude\projects\' + $memName + '\memory')), # Memory von Claude Code
             (Join-Path $env:USERPROFILE '.claude\plans'))) {                        # Plaene von Claude Code
         if ($o) { try { [void]$Orte.Add([IO.Path]::GetFullPath($o).TrimEnd('\')) } catch {} }
@@ -163,6 +163,18 @@ try {
             if ($k.Count -gt 0) { Stop-AliasKonflikt $k }
         }
         if (-not $schreibt) { exit 0 }
+
+        # 1b. Array-Abflachung (PowerShell, nur schreibende Befehle): @(@('a','b')) mit genau EINEM Paar ergibt zwei Strings
+        #     statt eines Paares; ein Ersetzen ueber die Paarliste ersetzt dann einzelne Zeichen (2026-11-20: PreviewScreen.kt und
+        #     SyncWorker.kt beschaedigt). Mehrere Paare (@(@('a','b'),@('c','d'))) und die Schreibweise mit fuehrendem Komma sind sicher.
+        if ($tool -eq 'PowerShell' -and $cmd -notmatch '(?i)Auftrag(-Selbsttest|-guard-Selbsttest)?\.ps1' -and
+            $cmd -match '@\(\s*@?\(\s*(?:''[^'']*''|"[^"]*")\s*,\s*(?:''[^'']*''|"[^"]*")\s*\)\s*\)') {
+            [Console]::Error.WriteLine('Abgelehnt (PowerShell-Array-Abflachung, CLAUDE.md 1): @(@(''a'',''b'')) mit nur einem Paar ergibt zwei Zeichenketten ' +
+                'statt eines Paares; ein Ersetzen ueber diese Liste ersetzt einzelne Zeichen und beschaedigt die Datei. ' +
+                'Das Paar mit fuehrendem Komma uebergeben (@(,@(''a'',''b''))) oder ein Tuple/Hashtable nehmen, oder besser das Edit-Werkzeug nutzen. ' +
+                'Vor dem Schreiben den Inhalt lesen und danach das Ergebnis pruefen.')
+            exit 2
+        }
 
         # 2. coordination/
         $schutz = '(?i)(coordination[\\/]+(tasks|inbox|\.history)([\\/"''\s]|$)|TASK-INDEX\.md|\.audit\.log|coordination[\\/]+\.lock)'

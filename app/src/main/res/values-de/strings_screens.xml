@@ -5,7 +5,8 @@
     <string name="decision_title">Ordnerauswahl</string>
     <string name="decision_apply_all">Alle übernehmen</string>
     <string name="decision_none">Keine offenen Entscheidungen.</string>
-    <string name="decision_hint">Für diese Monate gibt es auf dem PC bereits umbenannte Ordner. Wähle, wohin die Dateien sollen. Die Wahl gilt für alle Dateien der Gruppe und wird gemerkt.</string>
+    <string name="decision_hint">Für diese Monate oder Jahre gibt es auf dem PC bereits umbenannte Ordner. Wähle, wohin die Dateien sollen. Die Wahl gilt für alle Dateien der Gruppe und wird gemerkt.</string>
+    <string name="decision_whole_year">%1$s, ganzes Jahr</string>
     <plurals name="decision_files">
         <item quantity="one">%1$s Datei (%2$s)</item>
         <item quantity="other">%1$s Dateien (%2$s)</item>
@@ -14,7 +15,7 @@
     <string name="decision_new_folder">Neuer Ordner: %1$s</string>
     <string name="decision_custom_name">Eigener Name…</string>
     <string name="decision_folder_name">Ordnername (muss %1$s enthalten)</string>
-    <string name="decision_none_hint">Hier fragt LeoSync, wenn es für einen Monat mehrere umbenannte Ordner auf dem PC gibt.</string>
+    <string name="decision_none_hint">Hier fragt LeoSync, wenn es für einen Monat oder ein Jahr umbenannte Ordner auf dem PC gibt.</string>
     <string name="decision_choose_first">Wähle einen Ordner, um zu übernehmen.</string>
     <plurals name="decision_snack_one">
         <item quantity="one">%1$s Datei wird nach %2$s übertragen</item>
@@ -42,7 +43,7 @@
     <string name="conflict_title">Konflikte</string>
     <string name="conflict_all_newer">Alle: neuere</string>
     <string name="conflict_none">Keine offenen Konflikte.</string>
-    <string name="conflict_hint">Diese Dateien wurden auf dem Handy und auf dem PC geändert. Wähle, welche Version gilt. Die andere Version wird in den Ordner „%1$s“ verschoben, nicht gelöscht. Die Auswahl wird bei der nächsten Synchronisierung im WLAN angewendet.</string>
+    <string name="conflict_hint">Diese Dateien wurden auf dem Handy und auf dem PC geändert. Wähle, welche Version gilt. Die andere Version wird in den Ordner „%1$s“ verschoben, nicht gelöscht. Die Auswahl wird bei der nächsten Synchronisierung angewendet.</string>
     <string name="conflict_newer">(neuer)</string>
     <string name="conflict_same_age">(gleich alt)</string>
     <string name="conflict_keep_phone">Handy behalten</string>
@@ -51,12 +52,12 @@
     <string name="conflict_keep_phone_hint">Handy behalten: Die PC-Version kommt in %1$s.</string>
     <string name="conflict_keep_pc_hint">PC behalten: Die Handy-Version kommt in %1$s.</string>
     <string name="conflict_keep_both_hint">Beide behalten: Beide Dateien bleiben; die Handy-Version erhält den Namenszusatz %1$s.</string>
-    <string name="conflict_snack_phone">%1$s: Handy-Version behalten (gilt bei der nächsten Synchronisierung im WLAN)</string>
-    <string name="conflict_snack_pc">%1$s: PC-Version behalten (gilt bei der nächsten Synchronisierung im WLAN)</string>
-    <string name="conflict_snack_both">%1$s: beide Versionen behalten (gilt bei der nächsten Synchronisierung im WLAN)</string>
+    <string name="conflict_snack_phone">%1$s: Handy-Version behalten (gilt bei der nächsten Synchronisierung)</string>
+    <string name="conflict_snack_pc">%1$s: PC-Version behalten (gilt bei der nächsten Synchronisierung)</string>
+    <string name="conflict_snack_both">%1$s: beide Versionen behalten (gilt bei der nächsten Synchronisierung)</string>
     <plurals name="conflict_snack_all">
-        <item quantity="one">%1$s Konflikt entschieden: neuere Version behalten (gilt bei der nächsten Synchronisierung im WLAN)</item>
-        <item quantity="other">%1$s Konflikte entschieden: jeweils neuere Version behalten (gilt bei der nächsten Synchronisierung im WLAN)</item>
+        <item quantity="one">%1$s Konflikt entschieden: neuere Version behalten (gilt bei der nächsten Synchronisierung)</item>
+        <item quantity="other">%1$s Konflikte entschieden: jeweils neuere Version behalten (gilt bei der nächsten Synchronisierung)</item>
     </plurals>
     <plurals name="conflict_all_confirm">
         <item quantity="one">%1$s Konflikt: Die neuere Version bleibt, die andere kommt nach %2$s. Fortfahren?</item>

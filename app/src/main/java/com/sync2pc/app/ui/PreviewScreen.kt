@@ -87,8 +87,8 @@ fun PreviewScreen(profileId: Long, onBack: () -> Unit) {
             }
             val engine: com.sync2pc.app.sync.SyncRunner =
                 if (p.type() == com.sync2pc.app.data.ProfileType.MIRROR)
-                    com.sync2pc.app.mirror.MirrorEngine(ctx, p, com.sync2pc.app.l10n.Msg.of(R.string.profile_simulation), dryRun = true, onProgress = onProgress, previewLimit = max)
-                else SyncEngine(ctx, p, com.sync2pc.app.l10n.Msg.of(R.string.profile_simulation), dryRun = true, onProgress = onProgress, previewLimit = max)
+                    com.sync2pc.app.mirror.MirrorEngine(ctx, p, com.sync2pc.app.l10n.Msg.of(R.string.profile_simulation), dryRun = true, onProgress = onProgress, previewLimit = max, pcAccess = com.sync2pc.app.sync.PcAccess.USER)
+                else SyncEngine(ctx, p, com.sync2pc.app.l10n.Msg.of(R.string.profile_simulation), dryRun = true, onProgress = onProgress, previewLimit = max, pcAccess = com.sync2pc.app.sync.PcAccess.USER)
             val run = withContext(Dispatchers.IO) { engine.run() }
             result = engine.preview.toList()
             status = run.messageText()

@@ -6,6 +6,7 @@ import com.sync2pc.app.sync.FolderCheck
 
 /** Profilübergreifende Einstellungen. */
 class GlobalSettings(context: Context) {
+    private val appContext: Context = context.applicationContext
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences("global", Context.MODE_PRIVATE)
 
@@ -34,10 +35,22 @@ class GlobalSettings(context: Context) {
         get() = prefs.getInt("minFileAgeMinutes", 5)
         set(v) = prefs.edit().putInt("minFileAgeMinutes", v.coerceIn(0, 24 * 60)).apply()
 
-    /** ISO-Code des Heimatlandes: Fotos von dort bekommen keinen Länderzusatz */
-    var homeCountryIso: String
-        get() = prefs.getString("homeCountryIso", "CH") ?: "CH"
-        set(v) = prefs.edit().putString("homeCountryIso", v.trim().uppercase()).apply()
+    /**
+     * Heimatland (SYNC-20261120-481, [HomeCountry]): Fotos von dort bekommen keinen Länderordner.
+     * null = nicht festgelegt (Schlüssel fehlt), "" = «Kein Heimatland», "XX" = Land. Der Setter nimmt nur "" oder einen
+     * gültigen Code an (sonst ignoriert) und schreibt sofort mit `commit()`.
+     */
+    var homeCountryIso: String?
+        get() = HomeCountry.normalize(prefs.getString("homeCountryIso", null))
+        set(v) { HomeCountry.normalize(v)?.let { prefs.edit().putString("homeCountryIso", it).commit() } }
+
+    /**
+     * Farbmodus (SYNC-20261120-478): "LEOSYNC" (Standard, feste Markenpalette) oder "SYSTEM" (dynamische Farben ab Android 12).
+     * Geräte-Darstellung wie die Sprache: nicht in [exportable], nicht in der Sicherung.
+     */
+    var colorMode: String
+        get() = prefs.getString("colorMode", "LEOSYNC") ?: "LEOSYNC"
+        set(v) = prefs.edit().putString("colorMode", v).apply()
 
     /** Anzahl gleichzeitiger Übertragungen (je eine eigene SMB-Verbindung) */
     var parallelUploads: Int
@@ -49,9 +62,17 @@ class GlobalSettings(context: Context) {
      * ist bei neuen Installationen aus. Wer die App schon nutzt (Einstellungen vorhanden), behält "an".
      */
     fun applyInstallDefaults() {
+        // Heimatland (SYNC-20261120-481): bestehende Installation ohne gesetzten Wert behält Schweiz; Migration VOR der Rückkehr unten
+        HomeCountry.migrate(prefs.contains("homeCountryIso"), prefs.contains("notifySummary"))
+            ?.let { prefs.edit().putString("homeCountryIso", it).commit() }
         if (prefs.contains("notifySummary")) return
         prefs.edit().putBoolean("notifySummary", prefs.all.isNotEmpty()).apply()
     }
+
+    /** Altfeld WLAN-Namen (profiles.wifiSsids) schon einmalig geleert? (SYNC-20261120-503; kein Schemawechsel, Merker statt Migration) */
+    var wifiSsidsCleared: Boolean
+        get() = prefs.getBoolean("wifiSsidsCleared", false)
+        set(v) = prefs.edit().putBoolean("wifiSsidsCleared", v).apply()
 
     /** Tipp "Herunterziehen startet eine Synchronisierung" schon gezeigt/benutzt? (0.11.0) */
     var pullTipDone: Boolean
@@ -243,15 +264,18 @@ class GlobalSettings(context: Context) {
 
     // ---- Sicherung: welche Einstellungen exportiert werden --------------------------
     /** Exportierbare Einstellungen (Geräte-ID, Zeitstempel und Zwischenstände bewusst nicht) */
-    fun exportable(): Map<String, Any> = linkedMapOf(
+    fun exportable(): Map<String, Any> = linkedMapOf<String, Any>(
         "autoSyncOnWifi" to autoSyncOnWifi, "syncOnNewMedia" to syncOnNewMedia,
         "onlyWhileCharging" to onlyWhileCharging, "minFileAgeMinutes" to minFileAgeMinutes,
         "syncOffWifi" to syncOffWifi, "folderCheckMinutes" to folderCheckMinutes,
-        "homeCountryIso" to homeCountryIso, "parallelUploads" to parallelUploads,
+        "parallelUploads" to parallelUploads,
         "notifySummary" to notifySummary, "notifyHints" to notifyHints,
         "staleWarnEnabled" to staleWarnEnabled, "staleWarnDays" to staleWarnDays,
         "freeSpaceMonths" to freeSpaceMonths, "freeSpaceKeepFavorites" to freeSpaceKeepFavorites,
-    )
+    ).also { m ->
+        // Heimatland nur bei festgelegtem Wert; "" = «Kein Heimatland» ausdrücklich (SYNC-20261120-481)
+        homeCountryIso?.let { m["homeCountryIso"] = it }
+    }
 
     /** Übernimmt Einstellungen aus einer Sicherung; unbekannte oder falsch typisierte Werte werden ignoriert */
     fun importFrom(map: Map<String, Any>) {
@@ -261,7 +285,12 @@ class GlobalSettings(context: Context) {
         b("autoSyncOnWifi") { autoSyncOnWifi = it }; b("syncOnNewMedia") { syncOnNewMedia = it }
         b("onlyWhileCharging") { onlyWhileCharging = it }; i("minFileAgeMinutes") { minFileAgeMinutes = it }
         b("syncOffWifi") { syncOffWifi = it }; i("folderCheckMinutes") { folderCheckMinutes = it }
-        s("homeCountryIso") { homeCountryIso = it }; i("parallelUploads") { parallelUploads = it }
+        // Heimatland: fehlend = unverändert; "" = «Kein Heimatland»; gültiger Code = übernehmen; ungültig = ignorieren
+        // Code ausserhalb der Länderliste (z. B. «XX») = ungültig (SYNC-20261120-494); ohne Länderdaten nur die Formprüfung
+        val knownIsos = try {
+            com.sync2pc.app.geo.CountryLookup.get(appContext).takeIf { it.isAvailable }?.allCountries()?.map { it.iso }?.toSet()
+        } catch (e: Exception) { null }
+        HomeCountry.importValue(map["homeCountryIso"], knownIsos)?.let { homeCountryIso = it }; i("parallelUploads") { parallelUploads = it }
         // Schlüssel des früheren Selbst-Updates (autoUpdateCheck, notifyUpdate, updateRepo) werden beim Import ignoriert (0.19.0)
         b("notifySummary") { notifySummary = it }; b("notifyHints") { notifyHints = it }
         b("staleWarnEnabled") { staleWarnEnabled = it }; i("staleWarnDays") { staleWarnDays = it }

@@ -106,6 +106,7 @@ object Diagnostics {
             kv("Doze aktiv", safe { pm?.isDeviceIdleMode })
             kv("Hintergrund eingeschränkt", safe { am?.isBackgroundRestricted })
             kv("Standby-Bucket", safe { usm?.appStandbyBucket?.let { bucketName(it) } })
+            kv("Akku-Tipp: «Habe ich eingestellt» bestätigt", com.sync2pc.app.ui.BatteryTip.confirmed(ctx))
             kv("Hersteller-Hinweis", VendorHints.forDevice()?.vendor ?: "keiner")
             kv("Lädt", safe { bm?.isCharging })
             kv("Akkustand", safe { bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)?.let { "$it %" } })
@@ -115,6 +116,8 @@ object Diagnostics {
             if (Build.VERSION.SDK_INT >= 33) {
                 kv("Fotos", perm(ctx, Manifest.permission.READ_MEDIA_IMAGES))
                 kv("Videos", perm(ctx, Manifest.permission.READ_MEDIA_VIDEO))
+                if (Build.VERSION.SDK_INT >= 34) kv("Nur ausgewählte Fotos", perm(ctx, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED))
+                kv("Medienzugriff (LeoSync)", com.sync2pc.app.sync.MediaAccess.level(ctx).name)
             } else {
                 kv("Speicher lesen", perm(ctx, Manifest.permission.READ_EXTERNAL_STORAGE))
             }
@@ -146,7 +149,7 @@ object Diagnostics {
             kv("notifySummary", s.notifySummary)
             kv("notifyHints", s.notifyHints)
             kv("previewLimit", s.previewLimit)
-            kv("homeCountryIso", s.homeCountryIso)
+            kv("Heimatland", com.sync2pc.app.data.HomeCountry.diagValue(s.homeCountryIso))
             kv("parallelUploads", s.parallelUploads)
             kv("folderCheckMinutes", s.folderCheckMinutes)
             kv("folderProfilesActive", s.folderProfilesActive)
@@ -160,7 +163,7 @@ object Diagnostics {
             kv("Profile warten auf ersten Start", s.awaitingFirstStart().joinToString(", ").ifEmpty { "-" })
             val guards = com.sync2pc.app.mirror.GuardStore(context)
             kv("Schutzbremse (wartet auf dich)", guards.all().joinToString(", ") {
-                "#${it.profileId} ${it.kind}" + if (it.kind == com.sync2pc.app.mirror.GuardKind.MASS_DELETE) " ${it.count}/${it.total}" else ""
+                "#${it.profileId} ${it.kind}" + if (it.kind == com.sync2pc.app.mirror.GuardKind.MASS_DELETE || it.kind == com.sync2pc.app.mirror.GuardKind.MASS_CHANGE) " ${it.count}/${it.total}" else ""
             }.ifEmpty { "-" })
             kv("staleWarn", if (s.staleWarnEnabled) "an, ${s.staleWarnDays} Tage, zuletzt ${t(s.lastStaleWarnAt)}" else "aus")
             kv("freeSpace", "${s.freeSpaceMonths} Monate, Favoriten behalten ${s.freeSpaceKeepFavorites}")
@@ -184,6 +187,16 @@ object Diagnostics {
                 // Wie die Startseite: «PC erkannt / noch nicht erkannt» (gespeicherte Kennung gehört zum jetzigen Host)
                 kv("  PC-Status", pcStatus(p.pcMode(), p.pcGuid, p.pcGuidHost, SmbTarget.hostOf(p.smbPath).orEmpty()))
                 kv("  Bekannte Netze", com.sync2pc.app.sync.KnownNetStore.count(ctx, p.id))
+                // SYNC-20261121-543: Laufwerks-Schutz (B12), letzte Prüfungen: gemerkter gegen jetziger Wert (maskiert, gleiche Werte = gleiche Marke)
+                if (p.type() == ProfileType.MIRROR) {
+                    val notes = com.sync2pc.app.mirror.GuardStore(context).volumeNotes(p.id)
+                    if (notes.isEmpty()) kv("  Laufwerk-Prüfung", "-") else notes.forEach { line ->
+                        val f = line.split('|')
+                        fun m(i: Int, label: String) = f.getOrNull(i).orEmpty().let { if (it.isEmpty()) "-" else r.pseudo(label, it) }
+                        kv("  Laufwerk-Prüfung", "${t(f.getOrNull(0)?.toLongOrNull() ?: 0L)} ${f.getOrNull(1)} (übernehmen: ${f.getOrNull(2)}) " +
+                            "Stamm ${m(3, "Stamm")} -> ${m(4, "Stamm")}; Kennung ${m(5, "Kennung")} -> ${m(6, "Kennung")}")
+                    }
+                }
                 if (p.type() == ProfileType.PHOTOS) {
                     kv("  Quellordner", p.folders().joinToString(", ") { r.folderPath(it) }.ifEmpty { "-" })
                     kv("  Fotos/Videos/Unterordner", "${p.includeImages}/${p.includeVideos}/${p.includeSubfolders}")

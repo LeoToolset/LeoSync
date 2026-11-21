@@ -3,7 +3,6 @@
     <!-- Allgemeine Knoepfe -->
     <string name="common_cancel">Cancel</string>
     <string name="common_pause">Pause</string>
-    <string name="common_sync_now">Sync now</string>
     <string name="common_save">Save</string>
     <string name="common_ok">OK</string>
     <string name="common_delete">Delete</string>
@@ -23,7 +22,7 @@
     <string name="eta_hours">%1$s h %2$s min</string>
 
     <!-- Startseite (HomeScreen) -->
-    <string name="home_wait_wifi">Waiting for the home Wi-Fi.</string>
+    <string name="home_wait_wifi">Waiting for a Wi-Fi network.</string>
     <string name="home_wait_charger">Waiting for the charger (“Only while charging” is on).</string>
     <string name="home_starting">Sync is starting…</string>
     <string name="home_tool_trash_text">Restore files or delete them permanently</string>
@@ -36,7 +35,6 @@
     <string name="home_cd_stats">Statistics</string>
     <string name="home_cd_log">History</string>
     <string name="home_cd_settings">Settings</string>
-    <string name="home_profile_fallback">Profile</string>
     <string name="home_conflicts_title">Folder sync conflicts</string>
     <plurals name="home_conflicts_text">
         <item quantity="one">%1$s file was changed on both phone and PC. Choose which version wins.</item>
@@ -45,8 +43,8 @@
     <string name="home_conflicts_button">Decide</string>
     <string name="home_decisions_title">Folder selection needed</string>
     <plurals name="home_decisions_text">
-        <item quantity="one">%1$s file in %2$s is waiting because there are renamed month folders.</item>
-        <item quantity="other">%1$s files in %2$s are waiting because there are renamed month folders.</item>
+        <item quantity="one">%1$s file in %2$s is waiting because there are renamed folders.</item>
+        <item quantity="other">%1$s files in %2$s are waiting because there are renamed folders.</item>
     </plurals>
     <plurals name="home_groups">
         <item quantity="one">%1$s group</item>
@@ -71,8 +69,6 @@
     <string name="home_tool_trash_hint">The trash is only available for folder profiles.</string>
     <string name="home_tools">Tools</string>
     <string name="home_purge_pending_title">Emptying the trash is scheduled</string>
-    <string name="home_purge_pending_text">The PC trash will be emptied at the next sync with a reachable PC.</string>
-    <string name="home_restore_failed_title">Restore failed</string>
     <plurals name="home_restore_failed_text">
         <item quantity="one">%1$s file could not be restored. Everything was rolled back; the next sync will try again. Details are in the history.</item>
         <item quantity="other">%1$s files could not be restored. Everything was rolled back; the next sync will try again. Details are in the history.</item>
@@ -98,7 +94,6 @@
     <string name="home_pause_choose">Choose a duration.</string>
     <string name="home_status">Status</string>
     <string name="home_all_saved">✓ Everything backed up and up to date</string>
-    <string name="home_wifi_none">not connected / not readable</string>
     <string name="home_progress">%1$s: %2$s / %3$s files – %4$s of %5$s</string>
     <string name="home_running">Sync running…</string>
     <string name="home_manual_only">Paused – manual syncing only</string>
@@ -106,7 +101,7 @@
     <string name="home_last_sync">Last sync: %1$s (%2$s)</string>
     <string name="home_paused_until">Paused until %1$s</string>
     <string name="home_paused_until_hint">Automatic syncs rest until then. “Resume” or “Sync” ends the pause immediately.</string>
-    <string name="home_paused_wifi">Waiting for the home Wi-Fi.</string>
+    <string name="home_paused_wifi">Waiting for a Wi-Fi network.</string>
     <string name="home_paused_wifi_hint">The sync was stopped by a Wi-Fi interruption and continues automatically as soon as the Wi-Fi is connected again.</string>
     <string name="home_pc_unreachable_hint">Is the PC switched on and the Share active? “Sync” checks right away.</string>
     <string name="home_nothing_to_do">Nothing to do – everything up to date</string>
@@ -131,29 +126,15 @@
     <string name="home_sync">Sync</string>
     <string name="home_sync_needs_profile">Create a profile first.</string>
     <!-- Statuskarte folgt dem Gesamtzustand (SYNC-20261110-113) -->
-    <plurals name="home_status_attention">
-        <item quantity="one">Decision required</item>
-        <item quantity="other">%1$s decisions required</item>
-    </plurals>
-    <plurals name="home_status_conflict_detail">
-        <item quantity="one">%1$s conflict is waiting for your decision.</item>
-        <item quantity="other">%1$s conflicts are waiting for your decision.</item>
-    </plurals>
-    <string name="home_status_attention_detail">Something is waiting for your decision – see the cards on this page.</string>
     <string name="home_status_no_connection">No connection</string>
-    <string name="home_no_connection_wifi">No matching Wi-Fi – sync is waiting</string>
-    <string name="home_no_connection_hint">Connect to the Wi-Fi set in the profile. “Sync” still tries right away.</string>
-    <plurals name="home_status_errors">
-        <item quantity="one">Last sync: %1$s error</item>
-        <item quantity="other">Last sync: %1$s errors</item>
-    </plurals>
-    <string name="home_status_failed">Last sync failed</string>
+    <string name="home_no_connection_wifi">No Wi-Fi – sync is waiting</string>
+    <string name="home_no_connection_hint">Connect to a Wi-Fi network. “Sync” still tries right away.</string>
     <string name="home_status_errors_hint">Tap to open the history.</string>
     <string name="home_status_not_configured">Nothing set up yet</string>
     <string name="home_status_no_active">No active profile</string>
     <string name="home_no_active_detail">Turn on a profile or finish setting it up.</string>
     <string name="home_status_idle">Ready</string>
-    <string name="home_sync_feedback_wifi">No matching Wi-Fi – trying anyway</string>
+    <string name="home_sync_feedback_wifi">No Wi-Fi – trying anyway</string>
     <string name="home_sync_feedback_pc">PC not reachable – checking again now</string>
     <string name="home_profile_disabled">disabled</string>
     <string name="home_profile_no_target">No target set</string>
@@ -189,6 +170,15 @@
     <string name="guard_volume_continue">It is the right drive – continue</string>
     <string name="guard_volume_hint">The next sync first checks the PC folder against the last synced state before anything is copied or deleted.</string>
     <string name="guard_keep_hint">“Don\'t delete” keeps the files or restores them on the other side.</string>
+    <string name="guard_not_now">Not now</string>
+    <string name="guard_not_now_stay">Nothing was transferred. The profile rests until you decide.</string>
+    <string name="guard_change_anyway">Transfer anyway</string>
+    <string name="guard_change_hint">“Not now” changes nothing. First check on the PC or phone whether the changes are intended.</string>
+    <string name="guard_change_confirm_title">Replaced versions will be lost</string>
+    <plurals name="guard_change_confirm_text">
+        <item quantity="one">Without version protection the replaced file cannot be restored. Transfer %1$s&#160;file now?</item>
+        <item quantity="other">Without version protection the replaced files cannot be restored. Transfer %1$s&#160;files now?</item>
+    </plurals>
     <string name="guard_choose_other">Choose another folder</string>
     <string name="guard_accept">Accept anyway</string>
     <string name="guard_as_new">Treat as a new folder</string>
@@ -199,7 +189,6 @@
     <string name="perm_granted">✓ done</string>
     <string name="perm_open">Open</string>
     <string name="perm_media">Access to photos &amp; videos</string>
-    <string name="perm_media_location">Read location in photos (for country folders)</string>
     <string name="perm_notifications">Notifications (progress)</string>
     <string name="perm_battery">Battery: set LeoSync to “Not optimised” in the list (reliable background sync)</string>
     <!-- Follow-up (SYNC-20261111-146 part A) -->

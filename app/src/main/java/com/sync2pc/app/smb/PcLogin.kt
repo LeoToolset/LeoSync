@@ -2,6 +2,8 @@ package com.sync2pc.app.smb
 
 import com.sync2pc.app.data.Profile
 import com.sync2pc.app.data.SmbEncryption
+import com.sync2pc.app.sync.LoginPause
+import com.sync2pc.app.sync.LoginPauseRule
 import com.sync2pc.app.sync.PcAccess
 import com.sync2pc.app.sync.PcCheckMode
 import com.sync2pc.app.sync.PcDecision
@@ -44,6 +46,17 @@ interface PcLink<S> {
  */
 /** «Zugriff verweigert» beim Verbinden mit der Freigabe bei Verschlüsselung «Aus»: kann ein Rechte- oder ein Verschlüsselungsproblem sein (SYNC-20261111-232) */
 class SmbShareAccessDeniedException(cause: Throwable) : Exception(cause)
+
+/**
+ * Automatischer Zugriff nach einer Fehlanmeldung für denselben PC und dasselbe Konto (SYNC-20261120-517): die Zugangsdaten wurden NICHT
+ * gesendet, es wurde nicht einmal verbunden. Kein Netzwerkfehler und selbst kein Auslöser einer neuen Pause.
+ */
+class SmbLoginPausedException(val host: String) : Exception() {
+    override val message: String get() = com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.err_friendly_login_paused, host)
+
+    /** Kennung für Verlauf/Anzeige (sprachunabhängig gespeichert) */
+    fun toMsg(): com.sync2pc.app.l10n.Msg = com.sync2pc.app.l10n.Msg.of(com.sync2pc.app.R.string.err_friendly_login_paused, host)
+}
 
 class SmbEncryptionUnavailableException(
     val host: String, val afterLogin: Boolean = false, cause: Throwable? = null,
@@ -149,14 +162,20 @@ object PcLogin {
      * anmelden; Übernahme erst nach erfolgreicher Anmeldung. Wirft [PcIdentityException], ohne Zugangsdaten zu senden.
      * Verschlüsselung ([Profile.encryption], SYNC-20261111-144): bei REQUIRED wird vor der Anmeldung geprüft, ob sie verfügbar ist,
      * und danach, ob die Sitzung verschlüsselt ist; sonst [SmbEncryptionUnavailableException] (vor der Anmeldung ohne Zugangsdaten).
+     * Pause nach einer Fehlanmeldung ([pause], SYNC-20261120-517, nur wenn [authenticate]): ein automatischer Zugriff ([PcAccess.AUTO])
+     * für einen PC und ein Konto mit laufender Pause wirft [SmbLoginPausedException], bevor verbunden wird. Jede vom Server abgelehnte
+     * Anmeldung (auch von Hand) setzt den Zeitpunkt neu, jede gelungene hebt die Pause auf; vom Benutzer ausgelöste Zugriffe
+     * ([PcAccess.USER], [PcAccess.SETUP]) versuchen es immer sofort.
      */
     fun <S> connect(
         profile: Profile, host: String, transport: PcTransport<S>, store: PcStore?, access: PcAccess,
         learn: Boolean, learnNetOk: Boolean,
         onChangedGuid: ((host: String, oldGuid: String, newGuid: String) -> Boolean)?,
-        authenticate: Boolean, seenCache: PcSeen? = null,
+        authenticate: Boolean, seenCache: PcSeen? = null, pause: LoginPause? = null,
     ): PcChecked<S> {
         var link: PcLink<S>? = null
+        val pauseKey = if (pause != null && authenticate) LoginPauseRule.keyOf(profile) else null
+        if (pause != null && pauseKey != null && !pause.mayAttempt(pauseKey, access)) throw SmbLoginPausedException(host)
         try {
             val encMode = profile.encryption()
             val cached = if (!authenticate) seenCache?.get(host, encMode) else null
@@ -212,7 +231,15 @@ object PcLogin {
             val active = link!!
             // «Erforderlich»: Pflichtprüfung VOR der Anmeldung (am aktuell gültigen Link, also auch nach neuer Aushandlung)
             if (encMode == SmbEncryption.REQUIRED && !encryptionOk(active)) throw SmbEncryptionUnavailableException(host)
-            val session = active.authenticate()
+            val session = try {
+                active.authenticate()
+            } catch (e: Exception) {
+                // Vom Server abgelehnt (nicht Netz, Verschlüsselung, Signierung, unlesbares Passwort): Zeitpunkt des Fehlversuchs merken
+                if (pause != null && pauseKey != null && LoginPauseRule.isServerRejection(e)) pause.recordFailure(pauseKey)
+                throw e
+            }
+            // Anmeldung gelungen: die Pause für diesen PC und dieses Konto ist aufgehoben (auch wenn die Prüfung unten noch scheitert)
+            if (pause != null && pauseKey != null) pause.clear(pauseKey)
             // ... und danach: die Sitzung muss wirklich verschlüsselt sein, sonst abbrechen (der Catch-Block schliesst die Verbindung)
             if (encMode == SmbEncryption.REQUIRED && !(try { active.sessionEncrypted(session) } catch (e: Exception) { false }))
                 throw SmbEncryptionUnavailableException(host, afterLogin = true)
@@ -225,15 +252,23 @@ object PcLogin {
     }
 
     /**
-     * Lernen/Neuvertrauen NACH erfolgreicher Anmeldung (und connectShare bzw. Freigabenliste). Nie still überschreiben: das DAO
-     * ändert nur bei leerer Kennung bzw. passender alter Kennung. Ein Fehler hier darf die Sitzung nicht beenden.
+     * Lernen/Neuvertrauen NACH erfolgreicher Anmeldung (und connectShare bzw. Freigabenliste). Nie still überschreiben: Lernen nur bei leerer
+     * Kennung; Neuvertrauen nur nach ausdrücklicher Bestätigung (SETUP) und gilt für alle Profile desselben Hosts mit gespeicherter
+     * Kennung (SYNC-20261121-538). Ein Fehler hier darf die Sitzung nicht beenden.
      */
     fun <S> commit(c: PcChecked<S>, store: PcStore?) {
         val s = store ?: return
         try {
             c.learn?.let { s.learn(it.id, it.host, it.guid, it.mode) }
-            c.trust?.let { (host, old, new) -> s.trust(host, old, new) }
-        } catch (ignored: Exception) {
+            // SYNC-20261121-538: 0 geänderte Zeilen = die Bestätigung hat nichts gespeichert (die Rückfrage käme erneut) -> protokollieren
+            c.trust?.let { (host, old, new) -> if (s.trust(host, old, new) == 0) warn("trust: no profile updated for $host") }
+        } catch (e: Exception) {
+            // Ein Fehler beim Speichern beendet die Sitzung nicht, bleibt aber nicht unsichtbar (sonst fragt der nächste Test erneut)
+            warn("commit failed: ${e.javaClass.simpleName}", e)
         }
+    }
+
+    private fun warn(msg: String, e: Throwable? = null) {
+        try { android.util.Log.w("PcLogin", msg, e) } catch (ignored: Throwable) { /* JVM-Test ohne Android */ }
     }
 }

@@ -53,6 +53,10 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // SYNC-20261121-540: Native Debug-Symbole ins Bundle (Play-Warnung «keine Symbole»). Einzige native Bibliothek stammt aus
+            // einer Abhängigkeit (libandroidx.graphics.path.so, Compose); eigener nativer Code gibt es nicht. SYMBOL_TABLE genügt für
+            // lesbare Funktionsnamen in Abstürzen/ANRs; FULL (Zeilennummern, deutlich grösser) nur bei Bedarf.
+            ndk { debugSymbolLevel = "SYMBOL_TABLE" }
             if (keystoreFile.exists()) signingConfig = signingConfigs.getByName("release")
         }
         debug {
@@ -119,7 +123,9 @@ dependencies {
     ksp("androidx.room:room-compiler:2.8.5")
 
     // SMB2/SMB3 Client
-    implementation("com.hierynomus:smbj:0.13.0")
+    implementation("com.hierynomus:smbj:0.14.0")
+    // BouncyCastle ausdrücklich angehoben (smbj 0.14.0 bringt 1.79 mit; Sicherheitskorrekturen ab 1.86), SYNC-20261120-521
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
     // Freigaben eines PCs auflisten (0.11.0, Windows-Dienst srvsvc über die smbj-Verbindung)
     implementation("com.rapid7.client:dcerpc:0.12.13") {
         exclude(group = "com.hierynomus", module = "smbj") // eigene smbj-Version oben

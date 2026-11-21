@@ -65,7 +65,7 @@ object TrashCleaner {
     /** PC-Verbindung, wenn erreichbar (kurzer Test vorab), sonst null */
     private fun openPc(profile: Profile): SmbSession? = try {
         val host = SmbTarget.parse(profile.smbPath)?.host
-        if (host != null && SmbSession.isReachable(host)) SmbSession.open(profile) else null
+        if (host != null && SmbSession.isReachable(host)) SmbSession.open(profile, com.sync2pc.app.sync.PcAccess.USER) else null
     } catch (e: Exception) { null }
 
     /**

@@ -30,7 +30,7 @@ object ProfileWizard {
         step.optional || steps(p).all { missing(p, it) == null } && steps(p).indexOf(step) == steps(p).lastIndex
 
     /** Was fehlt in diesem Schritt noch? null = vollständig, weiter möglich */
-    fun missing(p: Profile, step: Step): String? = when (step) {
+    fun missing(p: Profile, step: Step, homeNeeded: Boolean = false): String? = when (step) {
         Step.NAME -> if (ProfileNames.key(p.name).isEmpty()) str(R.string.wizard_missing_name) else null
         Step.SOURCE -> when {
             p.type() == ProfileType.MIRROR && p.localTreeUri.isBlank() -> str(R.string.wizard_missing_local)
@@ -38,7 +38,12 @@ object ProfileWizard {
             p.type() == ProfileType.PHOTOS && !p.includeImages && !p.includeVideos -> str(R.string.wizard_missing_media)
             else -> null
         }
-        Step.TARGET -> if (SmbTarget.parse(p.smbPath) == null) str(R.string.wizard_missing_target) else null
+        // [homeNeeded] (SYNC-20261120-481): Struktur mit Land, Heimatland noch nicht festgelegt und nicht gewählt (siehe [homeCountryNeeded])
+        Step.TARGET -> when {
+            SmbTarget.parse(p.smbPath) == null -> str(R.string.wizard_missing_target)
+            homeNeeded -> str(R.string.wizard_missing_home)
+            else -> null
+        }
         Step.OPTIONS, Step.FILTER, Step.GUARD -> null
     }
 
@@ -84,6 +89,13 @@ object ProfileWizard {
      */
     fun effectiveLayout(own: FolderLayout?, ownerLayout: FolderLayout?, editable: Boolean, current: FolderLayout): FolderLayout =
         if (!editable) current else ownerLayout ?: own ?: FolderLayout.MONTH_SUFFIX
+
+    /**
+     * Pflichtauswahl Heimatland im Assistenten: nur Fotoprofile mit Länderstruktur, solange das Heimatland weder global
+     * festgelegt ([homeStored]) noch im Assistenten gewählt ([homePicked]) ist und die Länderdaten vorhanden sind.
+     */
+    fun homeCountryNeeded(p: Profile, homeStored: String?, homePicked: Boolean, geoAvailable: Boolean): Boolean =
+        geoAvailable && p.type() == ProfileType.PHOTOS && p.layout().withCountry && homeStored == null && !homePicked
 
     /** Erster Schritt, in dem noch etwas fehlt (null = alles vollständig) */
     fun firstIncomplete(p: Profile): Step? = steps(p).firstOrNull { missing(p, it) != null }

@@ -93,7 +93,7 @@ object FolderFreer {
         /** Fortschritt beim Lesen einer grossen Datei: (relativer Pfad, gelesene Bytes beider Seiten, Bytes gesamt) */
         onBytes: (String, Long, Long) -> Unit = { _, _, _ -> },
         /** Öffnet die PC-Sitzung (Standard: echte SMB-Verbindung; in Tests ersetzbar, SYNC-20261111-163) */
-        openSession: (Profile) -> RemoteStore = { SmbSession.open(it) },
+        openSession: (Profile) -> RemoteStore = { SmbSession.open(it, com.sync2pc.app.sync.PcAccess.USER) },
     ): Result = withContext(Dispatchers.IO) {
         MirrorLock.mutex.withLock {
             onStart() // Sperre erworben: ab jetzt läuft der Eingriff wirklich (0.11.10)

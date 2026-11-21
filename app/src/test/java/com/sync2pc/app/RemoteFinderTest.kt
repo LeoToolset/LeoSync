@@ -140,4 +140,35 @@ class RemoteFinderTest {
         assertEquals("06 a_b", FolderNames.validateDecisionPath("06 a|b", 6, 1)) // bereinigt
         assertNotNull(FolderNames.sanitizePath("a\\b"))
     }
+
+    // ---- SYNC-20261117-454: Jahres-Codes und FLAT -------------------------------------------
+    @Test fun yearCodes_movedBetweenYearVariantsIsFound() {
+        val share = FakeShare("Fotos").add("2026\\a.jpg", size, "H")
+        assertTrue(elsewhere(share, "Fotos\\2026 - Ägypten\\a.jpg", FolderLayout.YEAR_COUNTRY_SUFFIX))
+        val sub = FakeShare("Fotos").add("2026\\Ägypten\\a.jpg", size, "H")
+        assertTrue(elsewhere(sub, "Fotos\\2026\\a.jpg", FolderLayout.YEAR_COUNTRY_SUBFOLDER))
+        val back = FakeShare("Fotos").add("2026 Familie\\a.jpg", size, "H")
+        assertTrue(elsewhere(back, "Fotos\\2026\\a.jpg", FolderLayout.YEAR_ONLY))
+    }
+
+    @Test fun yearCodes_otherYearOrOtherContentIsNotFound() {
+        val share = FakeShare("Fotos").add("2025\\a.jpg", size, "H").add("2026 - Italien\\a.jpg", size, "X")
+        assertFalse(elsewhere(share, "Fotos\\2026\\a.jpg", FolderLayout.YEAR_COUNTRY_SUFFIX))
+        // eigener Ordner zählt nicht (dort prüft existsAtPath), unlesbare Handy-Datei -> nicht gefunden
+        val own = FakeShare("Fotos").add("2026\\a.jpg", size, "H").add("2026 - Ägypten\\a.jpg", size, "H")
+        assertFalse(elsewhere(own, "Fotos\\2026\\a.jpg", FolderLayout.YEAR_COUNTRY_SUFFIX, hash = null))
+        // Pfad ausserhalb der Basis -> nicht gesucht
+        assertFalse(elsewhere(own, "Anders\\2026\\a.jpg", FolderLayout.YEAR_COUNTRY_SUFFIX))
+    }
+
+    @Test fun yearCodes_ignoreMonthHint() {
+        val share = FakeShare("Fotos").add("2026\\06\\a.jpg", size, "H")
+        // Unterordner der Jahresvarianten werden durchsucht, unabhängig vom Monatshinweis
+        assertTrue(elsewhere(share, "Fotos\\2026\\a.jpg", FolderLayout.YEAR_ONLY, hint = 7))
+    }
+
+    @Test fun flat_searchesOnlyExactPath() {
+        val share = FakeShare("Fotos").add("Pictures\\Camera\\a.jpg", size, "H")
+        assertFalse(elsewhere(share, "Fotos\\DCIM\\Camera\\a.jpg", FolderLayout.FLAT, hint = 6))
+    }
 }

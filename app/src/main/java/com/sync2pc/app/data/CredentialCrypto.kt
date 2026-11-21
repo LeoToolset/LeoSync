@@ -65,7 +65,7 @@ object CredentialCrypto {
     }
 
     /**
-     * Wie [decrypt], unterscheidet aber «nicht lesbar» von «gerade nicht verfügbar» (R-SMB5, SYNC-20261114-334). Erzeugt nie einen
+     * Entschlüsselt und unterscheidet «nicht lesbar» von «gerade nicht verfügbar» (R-SMB5, SYNC-20261114-334). Erzeugt nie einen
      * neuen Schlüssel: fehlt er, ist ein vorhandener Chiffretext nicht lesbar. Leer = Ok("").
      */
     fun decryptResult(enc: String): DecryptResult {
@@ -89,18 +89,4 @@ object CredentialCrypto {
             e is java.security.UnrecoverableKeyException || e is IllegalArgumentException ||
             e is java.security.InvalidKeyException && e.javaClass.name.contains("KeyPermanentlyInvalidated") ||
             e.javaClass.name.contains("KeyPermanentlyInvalidatedException")
-
-    fun decrypt(enc: String): String {
-        if (enc.isEmpty()) return ""
-        return try {
-            val all = Base64.decode(enc, Base64.NO_WRAP)
-            val iv = all.copyOfRange(0, 12)
-            val ct = all.copyOfRange(12, all.size)
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
-            String(cipher.doFinal(ct), Charsets.UTF_8)
-        } catch (e: Exception) {
-            ""
-        }
-    }
 }

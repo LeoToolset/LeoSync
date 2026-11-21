@@ -117,6 +117,13 @@ object SyncDecisions {
         else -> UnreachableAction.RESUME_ON_WIFI
     }
 
+    /**
+     * SYNC-20261121-544: «PC nicht erreichbar» melden (Meldungskarte, Überspring-Grund)? Immer bei manuellem Start. Ein automatischer Lauf,
+     * dessen erlaubtes Netz inzwischen weg ist ([networkAllowed] false, z. B. WLAN gerade ausgeschaltet), wartet still auf das WLAN
+     * («Pausiert», Fortsetzen beim Verbinden): dort wäre die Meldung irreführend, der PC ist nur wegen des fehlenden Netzes nicht erreichbar.
+     */
+    fun reportPcUnreachable(manual: Boolean, networkAllowed: Boolean): Boolean = manual || networkAllowed
+
     /** Auftragsbeschreibung des automatischen Starts: Netztyp, Laden, Expedited (nur ohne Lade-Bedingung erlaubt) */
     data class AutoSpec(val network: NetworkType, val requiresCharging: Boolean, val expedited: Boolean)
 

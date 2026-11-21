@@ -1,7 +1,7 @@
 # Datenmodell – LeoSync (Sync2PC)
 
 Technische Referenz der **aktuell implementierten** persistenten Datenstrukturen.
-Stand: Quellcode, App-Version 0.15.0 (`version.properties`; **Nachtrag 0.19.5: Room-Datenbankversion 12**, `mirror_conflicts` um `remoteWidth`, `remoteHeight`, `remoteDurationMs` erweitert, Migration 11 → 12, siehe Abschnitt Migrationen; Änderungen bis 0.16.3 nachgeführt: Datenbankversion 11 und `sync_runs.deferred` ab 0.16.0, DEC-238), **Room-Datenbankversion 11** (neu: `sync_runs.deferred`, 3.9, 10; v10: `smbEncryption`, DEC-222, 3.1; v9: `folderLayout`, DEC-209, 3.1, 10, 11.2; v8: `pcCheck`, `pcGuid`, `pcGuidHost`; Stand der übrigen Abschnitte: s. u.). Abschnitte 3.9, 3.10, 10, 12.4, 14 und 17 sind auf 0.12.x nachgeführt (Verlauf mit Kennungen); die übrigen Abschnitte wurden zuletzt mit 0.11.0 abgeglichen.
+Stand: Version 0.24.8, nachgeführt; Architecture-Prüfung gegen Code 0.21.1 ( SYNC-20261120-470, nachgeführt von Documentation, SYNC-20261120-473), danach punktuell bis 0.24.6 ergänzt (neue Preferences `upload_identity` und `login_pause`, `allowChange_<id>` in `guard`, Sicherungsformat 2, Transaktionen beim Löschen und Zurücksetzen). **Room-Datenbankversion 12** (v12: `mirror_conflicts` um `remoteWidth`, `remoteHeight`, `remoteDurationMs`, 0.19.5; v11: `sync_runs.deferred`, DEC-238; v10: `smbEncryption`, DEC-222; v9: `folderLayout`, DEC-209; v8: `pcCheck`, `pcGuid`, `pcGuidHost`). Die `folderLayout`-Codes und «ganzes Jahr» (Monat 00) seit 0.21.0 (DEC-299) brauchten keine Migration; 0.21.2 bis 0.24.6 ändern das Schema nicht (neue Einstellungen liegen in SharedPreferences, 11.3). Versionsangaben in der Migrationstabelle (Abschnitt 10, auch 0.0.7) und «seit x.y»-Angaben sind bewusst historisch.
 Der Quellcode ist massgeblich; `docs/DECISIONS.md` liefert Hintergründe (DEC-IDs). Geplantes steht nur in Abschnitt 17 und ist dort als solches gekennzeichnet.
 
 > **Hinweis zu Dateinamen:** Massgeblich sind die Dateien mit Bindestrich: `docs/DATA-MODEL.md` (diese Datei) und `docs/SYNC-ENGINE.md` (Sync-Abläufe).
@@ -13,8 +13,8 @@ Quellen (alle relativ zum Repository):
 | Datenbank, Migrationen | `app/src/main/java/com/sync2pc/app/data/AppDatabase.kt` |
 | Entities, Enums, Konstanten | `app/src/main/java/com/sync2pc/app/data/Entities.kt` |
 | DAO | `app/src/main/java/com/sync2pc/app/data/SyncDao.kt` |
-| Exportierte Schemas | `app/schemas/com.sync2pc.app.data.AppDatabase/1.json … 10.json` |
-| Einstellungen ausserhalb der DB | `data/GlobalSettings.kt`, `mirror/MirrorGuard.kt` (`GuardStore`), `mirror/TrashPurge.kt` (`PurgeStore`), `mirror/RestoreManager.kt` (`RestoreFailures`), `l10n/AppLanguage.kt` |
+| Exportierte Schemas | `app/schemas/com.sync2pc.app.data.AppDatabase/1.json … 12.json` |
+| Einstellungen ausserhalb der DB | `data/GlobalSettings.kt`, `data/ProfileState.kt`, `mirror/MirrorGuard.kt` (`GuardStore`), `mirror/TrashPurge.kt` (`PurgeStore`), `mirror/RestoreManager.kt` (`RestoreFailures`), `l10n/AppLanguage.kt`, `sync/Problems.kt`, `sync/KnownNets.kt`, `smb/EncryptionAuto.kt`, `smb/EncryptionStatus.kt`, `smb/SessionGuard.kt` (`SigningStatus`), `mirror/TransferIntegrity.kt`, `mirror/PcTrashNameMemory.kt`, `ui/Permissions.kt` (`BatteryTip`), `ui/ProtectCards.kt`, `ui/PermissionRows.kt` |
 | Sicherung | `backup/BackupCodec.kt`, `backup/BackupManager.kt` |
 | Tests | `app/src/test/…`, `app/src/androidTest/…/MigrationTest.kt` |
 
@@ -30,15 +30,24 @@ Quellen (alle relativ zum Repository):
 
 | Speicher | Zweck | Abschnitt |
 |---|---|---|
-| SharedPreferences `global` (`GlobalSettings`) | profilübergreifende Einstellungen, Pausen, Update-Zustand | 11 |
+| SharedPreferences `global` (`GlobalSettings`) | profilübergreifende Einstellungen, Pausen | 11 |
 | SharedPreferences `guard` (`GuardStore`) | offene Schutzbremsen, Einmal-Freigaben, Stichproben-Vormerkung | 11 |
 | SharedPreferences `purge` (`PurgeStore`) | vorgemerktes Leeren des PC-Papierkorbs | 11 |
 | SharedPreferences `restore` (`RestoreFailures`) | fehlgeschlagene Wiederherstellungen; seit 0.11.8 zusätzlich Schlüssel `attempts` (Fehlversuche, Format `restoreId:n`, nicht in der Sicherung) | 11 |
 | SharedPreferences `lang` (`AppLanguage`) | Sprachwahl | 11 |
-| SharedPreferences `enc_status` (`smb/EncryptionStatus.kt`) | tatsächlicher Verschlüsselungszustand der letzten Anmeldung je Profil (Symbol auf der Profilkarte, 0.16.20) | – |
-| SharedPreferences `trashname` (`mirror/PcTrashNameMemory.kt`) | Merker «PC lehnt `@LeoSync-Bin` ab» je Profil und PC-Ziel, 7 Tage (0.16.34); rein lokal, wird beim Löschen eines Profils oder beim Import nicht bereinigt | – |
+| SharedPreferences `enc_status` (`smb/EncryptionStatus.kt`) | tatsächlicher Verschlüsselungszustand der letzten Anmeldung je Profil (Symbol auf der Profilkarte, 0.16.20); Schlüssel `p<id>`/`a<id>` | 11.3 |
+| SharedPreferences `trashname` (`mirror/PcTrashNameMemory.kt`) | Merker «PC lehnt `@LeoSync-Bin` ab» je Profil und PC-Ziel, 7 Tage (0.16.34); rein lokal; seit 0.21.2 beim Löschen eines Profils und beim Import «Ersetzen» zentral bereinigt (`ProfileState.forgetAll`, DEC-300) | 11.3 |
+| SharedPreferences `problems` (`ProblemStore`) | Meldungen je Ursache, je Profil höchstens ein Eintrag; nicht in der Sicherung (DEC-296) | 11.3 |
+| SharedPreferences `known_nets` (`KnownNetStore`) | bekannte Netze je Profil, höchstens 5; Schlüssel u. a. `full<id>` | 11.3 |
+| SharedPreferences `enc_auto` (`EncryptionAuto`) | Merker «Stufe vom Benutzer gewählt» | 11.3 |
+| SharedPreferences `sign_status` (`SigningStatus`) | Signier-Merker, Schlüssel `p<id>` = Fingerabdruck (DEC-292) | 11.3 |
+| SharedPreferences `download_identity` (`TransferIntegrity`) | Identität begonnener Downloads: Schlüssel `<profileId>\|<relPath klein>` = `Grösse\|Zeit`, mit `commit()` geschrieben; seit 0.21.2 werden Identitäten nicht mehr geplanter Pfade nach einem vollständigen Lauf entfernt | 11.3 |
+| SharedPreferences `upload_identity` (`UploadIdentities`, 0.23.6) | Identität begonnener Uploads: Schlüssel `<profilId>\|<Zielpfad klein>` = `<Grösse>\|<Änderungszeit ms>` der Handy-Datei, mit `commit()` geschrieben | 11.3 |
+| SharedPreferences `login_pause` (`LoginPause`, 0.24.6) | Pause nach abgelehnter Anmeldung je PC und Konto; nicht in der Sicherung | 11.3 |
+| SharedPreferences `mirror_hints` | `renameOff\|<id>\|<treeUri>` (Umbenennen-Erkennung abgeschaltet), Einmal-Hinweise «keine Änderungszeit» | 11.3 |
+| SharedPreferences `battery_tip`, `protect_notes`, `perm_requests` | Akku-Tipp-Merker (inkl. «lief ohne Vordergrund»), Einmal-Tipps der Schutzkarten und der Checkliste, `asked_<Berechtigung>` | 11.3 |
 | Android-Keystore (`CredentialCrypto`) | Schlüssel für `profiles.smbPasswordEnc` | 3.1 |
-| Dateisystem (Handy via SAF, PC via SMB) | Papierkorb `.LeoSync-Bin/<Datum>/…`, Temp-Dateien `.s2ptmp`, `.s2pold` | 12 |
+| Dateisystem (Handy via SAF, PC via SMB) | Papierkorb `@LeoSync-Bin/<Datum>/…` (PC-Rückfall `.LeoSync-Bin`), Temp-Dateien `.s2ptmp`, `.s2pold` | 12 |
 
 **Zugriff:** Es gibt **keine Repository-Schicht**. Alle Komponenten greifen direkt über `AppDatabase.get(ctx).dao()` auf das eine Interface `SyncDao` zu (Abschnitt 6).
 
@@ -86,7 +95,7 @@ Konvention: Kotlin `Long`/`Int`/`Boolean` → SQLite `INTEGER`, `String` → `TE
 | `smbDomain` | TEXT | nein | `""` | | SMB-Domäne |
 | `smbPasswordEnc` | TEXT | nein | `""` | | Passwort, mit Android-Keystore verschlüsselt (Base64), `CredentialCrypto` |
 | `sourceFolders` | TEXT | nein | `""` | | PHOTOS: Quellordner (MediaStore `RELATIVE_PATH`), zeilengetrennt |
-| `wifiSsids` | TEXT | nein | `""` | | erlaubte WLAN-Namen, zeilengetrennt |
+| `wifiSsids` | TEXT | nein | `""` | | Altfeld seit 0.19.0, wird ignoriert (früher erlaubte WLAN-Namen, zeilengetrennt); seit 0.24.3 beim Start einmalig geleert (Merker `wifiSsidsCleared`) und nicht mehr in die Sicherung geschrieben |
 | `includeImages` | INTEGER | nein | `true` | | PHOTOS: Bilder einbeziehen |
 | `includeVideos` | INTEGER | nein | `true` | | PHOTOS: Videos einbeziehen |
 | `includeSubfolders` | INTEGER | nein | `true` | | PHOTOS: Unterordner einbeziehen |
@@ -105,10 +114,10 @@ Konvention: Kotlin `Long`/`Int`/`Boolean` → SQLite `INTEGER`, `String` → `TE
 | `massDeletePercent` | INTEGER | nein | `20` | | MIRROR: Schwelle der Schutzbremse in Prozent (v4) |
 | `keepVersions` | INTEGER | nein | `true` | | MIRROR: Versionsschutz – überschriebene Version in den Papierkorb (v5) |
 | `verifyLevel` | INTEGER | nein | `2` | | `VerifyLevel.code` 0–4, Standard MEDIUM (v6) |
-| `pcCheck` | TEXT | nein | `"WIFI"` | | PC-Erkennung (DEC-204): `WIFI` (nur WLAN-Name) / `GUID` (nur PC-Kennung) / `BOTH` (beides). Abgeleitet: `Profile.pcMode()` (`PcCheckMode.parse`, unbekannt oder leer → `WIFI`) (v8, 0.13.0). **Umgesetzt in 0.19.0 (DEC-287, SYNC-20261115-351):** `PcCheckMode.parse` ergibt immer `GUID`, `Profile.pcMode()` immer `GUID`; die Enum-Werte `WIFI`/`BOTH` bleiben nur für alte Sicherungen, der Import speichert sie als `GUID`. Die Spalten `pcCheck` und `wifiSsids` bleiben im Schema (kein Migrationsschritt; `wifiSsids` wird ignoriert, Altzeilen mit `WIFI` behalten den Text). Bekannte Netze liegen nicht in der Datenbank, sondern in SharedPreferences `known_nets` (siehe SYNC-ENGINE.md 6.0) |
+| `pcCheck` | TEXT | nein | `"GUID"` (Entity; der SQL-`DEFAULT` migrierter Datenbanken bleibt `'WIFI'` aus MIGRATION_7_8 und ist wirkungslos) | | PC-Erkennung (DEC-204): `WIFI` (nur WLAN-Name) / `GUID` (nur PC-Kennung) / `BOTH` (beides), **historisch**. Abgeleitet: `Profile.pcMode()` (`PcCheckMode.parse`) (v8, 0.13.0). **Umgesetzt in 0.19.0 (DEC-287, SYNC-20261115-351):** `PcCheckMode.parse` ergibt immer `GUID`, `Profile.pcMode()` immer `GUID`; die Enum-Werte `WIFI`/`BOTH` bleiben nur für alte Sicherungen, der Import speichert sie als `GUID`. Die Spalten `pcCheck` und `wifiSsids` bleiben im Schema (kein Migrationsschritt; `wifiSsids` wird ignoriert, Altzeilen mit `WIFI` behalten den Text). Bekannte Netze liegen nicht in der Datenbank, sondern in SharedPreferences `known_nets` (siehe SYNC-ENGINE.md 6.0) |
 | `pcGuid` | TEXT | nein | `""` | | Gelernte PC-Kennung (SMB-Server-GUID, kleingeschrieben); leer = unbekannt (v8) |
 | `pcGuidHost` | TEXT | nein | `""` | | Host (kleingeschrieben), zu dem `pcGuid` gelernt wurde; die Kennung gilt nur für diesen Host (`PcIdentity.storedFor`) (v8) |
-| `folderLayout` | TEXT | nein | `"MONTH_SUFFIX"` | | Ordnerstruktur auf dem PC, nur Fotoprofile (DEC-209): `MONTH_SUFFIX` (V1 `Jahr\MM[ - Land]`, Standard) / `COUNTRY_FOLDER` (V2 `Jahr\[Land\]MM`) / `COUNTRY_SUBFOLDER` (V3 `Jahr\MM\[Land]`). Abgeleitet: `Profile.layout()` (`FolderLayout.of`, unbekannt oder leer → V1). Die Codes dürfen sich nie ändern. Ab der ersten Synchronisierung gesperrt: `SyncDao.updateProfile` übernimmt dann immer den gespeicherten Wert (`FolderLayoutGuard`) (v9, 0.14.3) |
+| `folderLayout` | TEXT | nein | `"MONTH_SUFFIX"` | | Ordnerstruktur auf dem PC, nur Fotoprofile (DEC-209): `MONTH_SUFFIX` (V1 `Jahr\MM[ - Land]`, Standard) / `COUNTRY_FOLDER` (V2 `Jahr\[Land\]MM`) / `COUNTRY_SUBFOLDER` (V3 `Jahr\MM\[Land]`). Seit 0.21.0 (DEC-299) zusätzlich `MONTH_ONLY` (`Jahr\MM`) / `YEAR_ONLY` (`Jahr`) / `YEAR_COUNTRY_SUFFIX` (`Jahr[ - Land]`) / `YEAR_COUNTRY_SUBFOLDER` (`Jahr\[Land]`) / `FLAT` (`Basis\<RELATIVER_PFAD>\Datei`); DB-Version unverändert, keine Migration. Abgeleitet: `Profile.layout()` (`FolderLayout.of`, unbekannt oder leer → V1). Die Codes dürfen sich nie ändern. Ab der ersten Synchronisierung gesperrt: `SyncDao.updateProfile` übernimmt dann immer den gespeicherten Wert (`FolderLayoutGuard`) (v9, 0.14.3) |
 | `smbEncryption` | TEXT | nein | `"PREFERRED"` | | SMB3-Verschlüsselung (DEC-222): `OFF` (Aus, wie bisher) / `PREFERRED` (Wenn möglich, Standard auch für bestehende Profile; `withEncryptData(true)`) / `REQUIRED` (Erforderlich: nur SMB 3.x, Pflichtprüfung vor `authenticate()`). Enum `SmbEncryption`, Zugriff `Profile.encryption()`; fehlender oder unbekannter Wert in Sicherung = `PREFERRED` (v10, 0.15.0) |
 
 **Indizes:** keine.
@@ -116,8 +125,8 @@ Konvention: Kotlin `Long`/`Int`/`Boolean` → SQLite `INTEGER`, `String` → `TE
 **Abgeleitete Werte (nicht gespeichert, in `Profile`):** `type()`, `dir()` (PHOTOS → immer UPLOAD), `delete()` (MIRROR → immer KEEP), `verify()` (OFF wird zu MEDIUM, sobald `delete() != KEEP`), `mustVerify()`, `conflict()`, `isConfigured()`. Die Enum-Parser (`…of(name)`) fallen bei unbekanntem Wert auf den Standard zurück (kein Absturz bei Altwerten).
 **Besonderheiten:**
 - `deleteMode`, `profileType`, `direction`, `conflictMode` sind als **TEXT mit Enum-Namen** gespeichert, ohne TypeConverter; `verifyLevel` als Zahl. Umbenennen eines Enum-Werts würde bestehende Zeilen auf den Standard zurückfallen lassen.
-- Frisch angelegte Datenbanken haben **kein SQL-`DEFAULT`** (siehe `createSql` in `6.json`); migrierte Datenbanken haben bei den Spalten ab v2 ein `DEFAULT`. Folge: Inserts per Raw-SQL (wie in `MigrationTest`) müssen auf frischen Datenbanken alle Spalten angeben. Room-Zugriffe sind nicht betroffen.
-- Listenfelder (`sourceFolders`, `wifiSsids`, Muster) sind **zeilengetrennte Strings**; `Profile.splitLines/joinLines` trimmen und entfernen Duplikate.
+- Frisch angelegte Datenbanken haben **kein SQL-`DEFAULT`** (siehe `createSql` in `12.json`); migrierte Datenbanken haben bei den Spalten ab v2 ein `DEFAULT`. Folge: Inserts per Raw-SQL (wie in `MigrationTest`) müssen auf frischen Datenbanken alle Spalten angeben. Room-Zugriffe sind nicht betroffen.
+- Listenfelder (`sourceFolders`, Muster; `wifiSsids` ist ungenutzt) sind **zeilengetrennte Strings**; `Profile.splitLines/joinLines` trimmen und entfernen Duplikate.
 
 ### 3.2 `synced_files` – `SyncedFile`
 
@@ -150,8 +159,8 @@ Konvention: Kotlin `Long`/`Int`/`Boolean` → SQLite `INTEGER`, `String` → `TE
 | Feld | Typ | Null | Default | Schlüssel | Bedeutung |
 |---|---|---|---|---|---|
 | `profileId` | INTEGER | nein | – | **PK (1)** | Profil |
-| `groupKey` | TEXT | nein | – | **PK (2)** | `"2026/06/EG"` bzw. `"2026/06/-"` ohne Land (`FolderNames.groupKey`) |
-| `folderName` | TEXT | nein | – | | gewählter Ordnername (bereinigt per `FolderNames.sanitize`) |
+| `groupKey` | TEXT | nein | – | **PK (2)** | `"2026/06/EG"` bzw. `"2026/06/-"` ohne Land (`FolderNames.groupKey`); seit 0.21.0 bei Jahres-Codes Monat `00` = «ganzes Jahr» (`"2026/00/EG"`, `"2026/00/-"`) |
+| `folderName` | TEXT | nein | – | | gewählter Ordnername (bereinigt per `FolderNames.sanitize`); seit 0.21.0 **relativ zur Basis**: bei Jahres-Codes 1 Segment (`YEAR_COUNTRY_SUBFOLDER` mit Land 2 Segmente `Jahr\Land`), bei Monats-Codes wie bisher relativ zum Jahr |
 | `seen` | INTEGER | nein | `false` | | `true`, sobald der Ordner auf dem Share existierte; verschwindet er danach, wird neu gefragt (`TargetResolver`) |
 
 **Indizes:** keine. **Zugriff:** `TargetResolver` (lesen/`seen` setzen/löschen), `DecisionScreen` (Anlage), `BackupManager` (Export/Import, wird mitgesichert).
@@ -165,7 +174,7 @@ Konvention: Kotlin `Long`/`Int`/`Boolean` → SQLite `INTEGER`, `String` → `TE
 | `profileId` | INTEGER | nein | – | **PK (1)** | Profil |
 | `groupKey` | TEXT | nein | – | **PK (2)** | wie `folder_mappings.groupKey` |
 | `year` | INTEGER | nein | – | | Jahr der Gruppe |
-| `month` | INTEGER | nein | – | | Monat der Gruppe |
+| `month` | INTEGER | nein | – | | Monat der Gruppe; seit 0.21.0 `0` bei Jahres-Codes («ganzes Jahr») |
 | `countryIso` | TEXT | ja | – | | Länderkürzel oder `null` |
 | `countryName` | TEXT | ja | – | | Ländername oder `null` |
 | `defaultName` | TEXT | nein | – | | vorgeschlagener Standardordner (z. B. `06 - Ägypten`) |
@@ -226,7 +235,7 @@ Konvention: Kotlin `Long`/`Int`/`Boolean` → SQLite `INTEGER`, `String` → `TE
 | `remoteSize` | INTEGER | nein | – | | Grösse PC |
 | `remoteModified` | INTEGER | nein | – | | Änderungszeit PC |
 | `detectedAt` | INTEGER | nein | – | | Zeitpunkt der Erkennung (ms) |
-| `resolution` | TEXT | **ja** | `null` | | `null` = offen; sonst `ConflictResolution`: `LOCAL`, `REMOTE`, `BOTH` |
+| `resolution` | TEXT | **ja** | `null` | | `null` = offen; sonst `ConflictResolution`: `LOCAL`, `REMOTE`, `BOTH`. Seit 0.23.7 wird die Zeile einer entschiedenen Aktion erst unmittelbar vor der Übertragung der Datei beansprucht (gelöscht) und bei Misserfolg wieder eingetragen (`restoreConflictIfAbsent`); vorher wurde sie vor Phase A gelöscht |
 | `remoteWidth` | INTEGER | **ja** | `NULL` | | seit DB v12 (0.19.5, DEC-291): Breite der PC-Datei in Pixel (nur Bild/Video, `MirrorEngine.probeRemote`); `NULL` = unbekannt |
 | `remoteHeight` | INTEGER | **ja** | `NULL` | | seit DB v12: Höhe der PC-Datei in Pixel; `NULL` = unbekannt |
 | `remoteDurationMs` | INTEGER | **ja** | `NULL` | | seit DB v12: Dauer der PC-Datei in ms (nur Video); `NULL` = unbekannt. Ein Fehlversuch beim Lesen wird als `0` gespeichert und nicht wiederholt |
@@ -242,7 +251,7 @@ Konvention: Kotlin `Long`/`Int`/`Boolean` → SQLite `INTEGER`, `String` → `TE
 | `id` | INTEGER | nein | `0` | **PK**, autoGenerate | Vormerkungs-ID (auch Schlüssel in `RestoreFailures`) |
 | `profileId` | INTEGER | nein | – | | Profil |
 | `side` | TEXT | nein | – | | `"LOCAL"` (Handy) oder `"REMOTE"` (PC) = `Side.name`: wo die alte Version liegt |
-| `trashPath` | TEXT | nein | – | | Pfad der alten Version relativ zum Profilordner (`.LeoSync-Bin/<Datum>/…`) |
+| `trashPath` | TEXT | nein | – | | Pfad der alten Version relativ zum Profilordner (`@LeoSync-Bin/<Datum>/…`) |
 | `origPath` | TEXT | nein | – | | ursprünglicher Pfad relativ zum Profilordner |
 | `requestedAt` | INTEGER | nein | – | | Zeitpunkt der Vormerkung (ms) |
 
@@ -457,7 +466,7 @@ erDiagram
 
 Alle Linien im Diagramm sind **keine** DB-Constraints (kein FK); das Diagramm zeigt nur, welche Spalten inhaltlich aufeinander verweisen.
 
-**Wer pflegt die „Kaskade“?** Da nichts kaskadiert, löschen `PendingProfileDelete.delete` und `BackupManager.import(replace=true)` die Kind-Tabellen von Hand (Abschnitt 9, Regel I-6).
+**Wer pflegt die „Kaskade“?** Da nichts kaskadiert, löschen `PendingProfileDelete.delete` und `BackupManager.import(replace=true)` die Kind-Tabellen von Hand (Abschnitt 9, Regel I-6). Seit 0.24.1 geschieht das in **einer Datenbank-Transaktion** (alles oder nichts): `SyncDao.deleteProfileCompletely` und `resetSyncState` sind `@Transaction`; Merker ausserhalb der DB (`ProfileState.forgetAll`) werden erst nach erfolgreicher Transaktion entfernt, beim Import gesammelt und erst nach erfolgreichem Abschluss angewendet (ein fehlgeschlagener Import hinterlässt keine veränderte Schutzbremse).
 
 ---
 
@@ -491,6 +500,8 @@ Alle Linien im Diagramm sind **keine** DB-Constraints (kein FK); das Diagramm ze
 | `mirrorStates(profileId)` | `MirrorEngine`, `FolderFreer`, `MirrorGuard`, `RestoreManager` | Laden des Ausgangszustands S |
 | `upsertMirrorState` / `deleteMirrorState` | `MirrorEngine.record`/`executeAdmin`/`executeTransfer` | Fortschreiben bzw. Vergessen von S |
 | `conflicts(profileId)` / `upsertConflict` / `deleteConflict` | `MirrorEngine` | Konflikte laden, anlegen, entfernen |
+| `restoreConflictIfAbsent` (seit 0.23.7) | `MirrorEngine.restoreClaim` | trägt eine beanspruchte, aber nicht übertragene Konfliktentscheidung wieder ein (`INSERT … IGNORE`, kein Schema) |
+| `learnPcGuidIfEmpty` (seit 0.24.5) | `RoomPcStore.learn` | schreibt die PC-Kennung bei Profilen desselben Hosts nur, wo sie noch leer ist (Lernen einmal je Host) |
 | `undoResolution(profileId, relPath, expected)` / `deleteConflictIf(profileId, relPath, expected)` (seit 0.16.0, DEC-232) | `ConflictScreen` / `MirrorEngine` | bedingtes Rückgängigmachen (`resolution = NULL`) bzw. Löschen (`… AND resolution = :expected`); Rückgabe = Anzahl Zeilen, 0 = Entscheidung inzwischen geändert |
 | `pendingDeferredFlow` (seit 0.16.1) | `HomeScreen` / `HomeStatus` | Summe `sync_runs.deferred` aus dem jeweils letzten echten (`dryRun = 0`), erfolgreichen Lauf je aktivem Profil |
 | `pendingRestores(profileId)` | `MirrorEngine`, `TrashCleaner`, `RestoreManager` | auszuführende Wiederherstellungen, Schutz vor Papierkorb-Leeren |
@@ -575,7 +586,7 @@ Der Abgleich je Datei vergleicht **L** (Handy jetzt), **R** (PC jetzt) und **S**
 | Gelöscht | S vorhanden, eine Seite fehlt | je nach Richtung/`propagateDeletes` → Papierkorb der Gegenseite, Wiederherstellen oder S verwerfen (`DROP`) |
 | Konflikt | beide Seiten geändert, Inhalt verschieden, Richtung BOTH | `ConflictMode.ASK` → `mirror_conflicts`; `NEWER` → neuere Änderungszeit gewinnt |
 | Hash | nicht gespeichert | live berechnet (`PartialHash.thorough`: ≤ 32 MB ganze Datei, darüber 32 Stichproben) – nur beim Erstabgleich, bei beidseitiger Änderung oder wenn nur der Zeitstempel verschoben scheint |
-| Papierkorb | Dateisystem (`.LeoSync-Bin/<Datum>/…`), Frist `trashRetentionDays` | nicht in der DB; nur `pending_restores` verweist darauf |
+| Papierkorb | Dateisystem (`@LeoSync-Bin/<Datum>/…`), Frist `trashRetentionDays` | nicht in der DB; nur `pending_restores` verweist darauf |
 | Fehlerzustand | `sync_runs.status/failed/message`, `log_entries` | Datei-Fehler → `PARTIAL`; Netzfehler → `INTERRUPTED`; sonstige → `FAILED` |
 | Profilzuordnung | `profileId` in allen Zeilen | |
 
@@ -685,8 +696,8 @@ Die Zeile selbst hat kein Statusfeld; der Zustand ergibt sich aus (S vorhanden?)
 
 | Zustand | Typ / Ort | Werte |
 |---|---|---|
-| `GuardKind` | Enum, SharedPreferences `guard` (`block_<id>`) | `REMOTE_MISSING`, `LOCAL_MISSING`, `MASS_DELETE`, `CHECK_FOLDER` |
-| `MirrorGuard.Choice` | Enum, nur transient | `DELETE_ANYWAY`, `KEEP_FILES`, `ACCEPT_FOLDER`, `RESET_AS_NEW` |
+| `GuardKind` | Enum, SharedPreferences `guard` (`block_<id>`) | `REMOTE_MISSING`, `LOCAL_MISSING`, `MASS_DELETE`, `MASS_CHANGE` (0.24.0), `CHECK_FOLDER` (auch `VOLUME_CHANGED`, 0.19.1) |
+| `MirrorGuard.Choice` | Enum, nur transient | `DELETE_ANYWAY`, `KEEP_FILES`, `ACCEPT_FOLDER`, `RESET_AS_NEW`, `CHANGE_ANYWAY` (0.24.0) |
 | `Side` | Enum | `LOCAL`, `REMOTE` (auch als String in `pending_restores.side`) |
 | `VerifyLevel` | Enum/Spalte | siehe 4.2 |
 | `awaitingFirstStart` | Menge von Profil-IDs in `global` | Profil ohne ersten manuellen Start → keine automatischen Läufe (DEC-103/DEC-135) |
@@ -724,9 +735,9 @@ Legende: **DB** = von SQLite/Room erzwungen · **App** = durch Anwendungscode ab
 | I-17 | Profilnamen getrimmt | Anzeige/Verlauf | **App** (`ProfileScreen.save`, `BackupCodec`) + einmalig `MIGRATION_5_6` | Nur Anzeige |
 | I-18 | `verifyUpload` spiegelt `mustVerify()` | Altfeld konsistent halten (Rückwärtskompatibilität der Sicherung) | **App** (`ProfileScreen.save`) | Nur Alt-Lesepfade betroffen |
 | I-19 | Doppelte/verschachtelte Profile warnen bzw. blockieren | Zwei Profile würden dieselben Dateien verwalten | **App** (`ProfileOverlap`, `ProfileScreen`, `BackupManager.import`); IDENTICAL blockiert, PARTIAL warnt | Konkurrierende Läufe auf denselben Dateien |
-| I-20 | Nur ein echter Lauf gleichzeitig (Fotos und Ordner) | Gemeinsamer Zustand (DB, Dateien) | **App**: `SyncWorker` companion-`Mutex` (`tryLock`; zweiter Aufruf kehrt sofort mit Erfolg zurück), `MirrorLock.mutex` (Ordner-Lauf ↔ Eingriffe von Hand) | Race Conditions |
+| I-20 | Nur ein echter Lauf gleichzeitig (Fotos und Ordner) | Gemeinsamer Zustand (DB, Dateien) | **App**: `SyncGate` (`tryAcquireOrDefer`/`tryAcquire`; ein zweiter Aufruf wird zum Nachlauf vorgemerkt), `MirrorLock.mutex` (Ordner-Lauf ↔ Eingriffe von Hand) | Race Conditions |
 | I-21 | Kein `fallbackToDestructiveMigration` | Update darf nie still Daten löschen | **App** (`AppDatabase`-Builder) | – (Fehlende Migration → Absturz statt Löschung) |
-| I-22 | Schema und Entities übereinstimmend (Identity-Hash) | Room prüft beim Öffnen | **DB/Room** (Identity-Hash, `6.json`) | App-Start-Absturz bei Abweichung |
+| I-22 | Schema und Entities übereinstimmend (Identity-Hash) | Room prüft beim Öffnen | **DB/Room** (Identity-Hash, `12.json`) | App-Start-Absturz bei Abweichung |
 | I-23 | `mirror_state.relPath` kleingeschrieben, `mirror_conflicts.relPath` in Originalschreibweise | Windows-/SAF-Namen sind nicht case-sensitiv | **Fachlich/App** (Konvention im Code, `lowercase()` an allen Zugriffen) ⚠ nicht per Collation erzwungen | Duplikat-Schlüssel bei abweichender Schreibweise |
 | I-24 | Zeitstempel-Quelle beim Vergleich nur aus der Ordnerliste (nicht `stat()`) | SAF-Anbieter liefern je nach Abfrage andere Zeiten (DEC-137) | **App** (`download` liest `tree.find`, `record(key, ls, r)`) | Datei wird beim nächsten Lauf als geändert erkannt |
 
@@ -743,7 +754,7 @@ Legende: **DB** = von SQLite/Room erzwungen · **App** = durch Anwendungscode ab
 
 ## 10. Migrationen und Versionshistorie
 
-**Aktuelle Version:** 10 (DEC-222). Schemas 1–10 liegen vor (`app/schemas/…/1.json … 10.json`). **Migrationen 1→2, 2→3, 3→4, 4→5, 5→6, 6→7, 7→8, 8→9, 9→10** sind registriert (`addMigrations` in `AppDatabase.get`). **Destruktive Migrationen: keine** (`fallbackToDestructiveMigration` wird nicht aufgerufen; Kommentar und DEC-084). Alle Migrationen sind rein additiv (`ALTER TABLE … ADD COLUMN`, `CREATE TABLE IF NOT EXISTS`) bzw. enthalten `UPDATE`-Datenkonvertierung.
+**Aktuelle Version:** 12 (0.19.5). Schemas 1–12 liegen vor (`app/schemas/…/1.json … 12.json`). **Migrationen 1→2, 2→3, 3→4, 4→5, 5→6, 6→7, 7→8, 8→9, 9→10, 10→11, 11→12** sind registriert (`addMigrations` in `AppDatabase.get`). **Destruktive Migrationen: keine** (`fallbackToDestructiveMigration` wird nicht aufgerufen; Kommentar und DEC-084). Alle Migrationen sind rein additiv (`ALTER TABLE … ADD COLUMN`, `CREATE TABLE IF NOT EXISTS`) bzw. enthalten `UPDATE`-Datenkonvertierung.
 
 | Von → Nach | App-Version | Änderungen am Schema | Datenkonvertierung | Hinweise für bestehende Installationen |
 |---|---|---|---|---|
@@ -757,8 +768,8 @@ Legende: **DB** = von SQLite/Room erzwungen · **App** = durch Anwendungscode ab
 | **7 → 8** | 0.13.0 | `profiles` + `pcCheck TEXT NOT NULL DEFAULT 'WIFI'`, `pcGuid TEXT NOT NULL DEFAULT ''`, `pcGuidHost TEXT NOT NULL DEFAULT ''` | keine | Bestehende Profile bleiben bei der WLAN-Prüfung (DEC-204) |
 | **8 → 9** | 0.14.3 | `profiles.folderLayout TEXT NOT NULL DEFAULT 'MONTH_SUFFIX'` | keine | Bestehende Profile behalten Struktur V1, Verhalten unverändert (DEC-209, DEC-084); Migration am Emulator mit echten Daten (0.13.14 → 0.14.3) erfolgreich (QA SYNC-20261109-088) |
 | **9 → 10** | 0.15.0 | `profiles.smbEncryption TEXT NOT NULL DEFAULT 'PREFERRED'` | keine | Bestehende Profile erhalten «Wenn möglich» (DEC-222); Schema `10.json`; `MigrationTest` 9→10 ergänzt, laut Development (SYNC-20261111-142 bis -144) **nicht ausgeführt** |
+| **10 → 11** | 0.16.0 | `sync_runs.deferred INTEGER NOT NULL DEFAULT 0` | keine | Bestehende Läufe haben `0` (DEC-238); `MigrationTest` 10→11 geschrieben, laut Development (SYNC-20261111-173) **nicht ausgeführt** (nur als androidTest); Schema `11.json` vorhanden |
 | **11 → 12** | 0.19.5 | `mirror_conflicts` + `remoteWidth INTEGER`, `remoteHeight INTEGER`, `remoteDurationMs INTEGER` (alle nullbar, kein DEFAULT) | keine | `MIGRATION_11_12` nur `ADD COLUMN`; Schema `12.json`; `MigrationTest` ergänzt (androidTest), laut Development kompiliert, nicht ausgeführt (SYNC-20261115-367) |
-| **10 → 11** | 0.16.0 | `sync_runs.deferred INTEGER NOT NULL DEFAULT 0` | keine | Bestehende Läufe haben `0` (DEC-238); `MigrationTest` 10→11 geschrieben, laut Development (SYNC-20261111-173) **nicht ausgeführt** (nur als androidTest); Schema `11.json` entsteht beim nächsten Build |
 
 Versionsangaben aus den KDoc-Kommentaren der Migrationen und DEC-084/-172; die Zuordnung `1.json`-Inhalt zu „0.0.x“ ist aus dem Quellcode **nicht** belegt (Git-Historie liegt nicht vor; das Projekt ist kein Git-Repository). **Dies ist eine offene Frage.**
 
@@ -766,7 +777,7 @@ Versionsangaben aus den KDoc-Kommentaren der Migrationen und DEC-084/-172; die Z
 - **Durchgehende Regel (DEC-084):** neue Spalten per `ALTER TABLE … DEFAULT …`, Entity bekommt denselben Kotlin-Default, **kein** `@ColumnInfo(defaultValue)`. Folge: Migrierte DBs haben SQL-DEFAULTs, frische nicht (Abschnitt 3.1).
 - **Fehlende Migrationen = Absturz**, nicht stilles Löschen. Eine Schemaänderung ohne Migration bricht Bestandsinstallationen.
 - **Sicherung/Import** ist die einzige Brücke bei Paket-/DB-Wechsel (DEC-110), Format `leosync-backup` Version 1 (Abschnitt 11).
-- `MigrationTest` (instrumentiert, `app/src/androidTest/…`) enthält die Kette 1→neueste sowie `verifyLevelFromVersion5`, `runCodesFromVersion6`, `pcCheckFromVersion7` und `folderLayoutFromVersion8`; die Zwischenstufen 2→3, 3→4, 4→5 laufen nur als Teil der Kette (Abschnitt 14). Der Testlauf von 8→9 wurde laut QA -088 nicht ausgeführt; 9→10 (0.15.0) ist ergänzt und laut Development ebenfalls nicht ausgeführt.
+- `MigrationTest` (instrumentiert, `app/src/androidTest/…`) enthält 9 Tests (Quelltext-Zählung Architecture 0.21.1, nicht ausgeführt): `dataTablesSurviveTheWholeChain` (Kette 1→12 mit Daten), `fromVersion1ToLatest` (validiert gegen 12), `verifyLevelFromVersion5`, `runCodesFromVersion6`, `pcCheckFromVersion7`, `folderLayoutFromVersion8`, `smbEncryptionFromVersion9`, `deferredFromVersion10`, `conflictResolutionFromVersion11`; die Zwischenstufen 2→3, 3→4, 4→5 laufen nur als Teil der Kette (Abschnitt 14). Der Ausführungsstand steht nur in den QA-Berichten (8→9: laut QA -088 nicht ausgeführt, 9→10 bis 11→12 laut Development nicht ausgeführt).
 
 ```mermaid
 timeline
@@ -805,21 +816,34 @@ timeline
 
 ### 11.2 Sicherungsformat (JSON, `BackupCodec`)
 
-Format `leosync-backup`, `VERSION = 1`. Inhalt: `settings`, `profiles` (+ optional verschlüsseltes Passwort), `folderMappings`, `syncedFiles`, `mirrorState`. Optional AES-256-GCM mit PBKDF2-HMAC-SHA256 (210 000 Iterationen) und Prüfwert. Rückwärtskompatibilität: `verifyLevel` fehlt in alten Sicherungen → aus `verifyUpload`; `folderLayout` ist optional (fehlt → V1, DEC-209). Ein vorhandener, aber unbekannter `folderLayout`-Code lässt das Profil **nicht** importieren (`FolderLayout.parse` streng, kein stilles Zurückfallen auf V1); „Ersetzen“ bricht dann ab, bevor etwas gelöscht wird. Zuordnungspfade (`folderMappings`) werden beim Lesen bereinigt (kein `..`, höchstens 2 Segmente). Beim Einlesen werden fehlende Felder mit den `Profile`-Defaults belegt (`optString/optBoolean`).
+Format `leosync-backup`, `VERSION = 1`; **seit 0.24.2 (DEC-304)** entsteht mit Export-Passwort **Format 2** (Felder `payload`, `crypto`, `mac`; ohne Passwort flach). `mac` = HMAC-SHA256 über `leosync-backup/2` + LF + `payload`; MAC-Schlüssel = HMAC(k, `leosync-backup-mac-v2`) mit k = PBKDF2-Schlüssel; die gespeicherten Passwörter und der Prüfwert sind über AAD `leosync-backup/2` an das Format gebunden. Der Import prüft Prüfsumme und Parameter **vor** dem Schreiben (`backup_err_tampered`, `backup_err_iterations`); `MAX_ITERATIONS` 5 000 000, seit 0.24.5 1 000 000. Format 1 bleibt lesbar (ohne Prüfsumme), ältere App-Versionen erkennen Format 2 nicht. Inhalt: `settings`, `profiles` (+ optional verschlüsseltes Passwort), `folderMappings`, `syncedFiles`, `mirrorState`. Optional AES-256-GCM mit PBKDF2-HMAC-SHA256 (210 000 Iterationen) und Prüfwert. Rückwärtskompatibilität: `verifyLevel` fehlt in alten Sicherungen → aus `verifyUpload`; `folderLayout` ist optional (fehlt → V1, DEC-209). Ein vorhandener, aber unbekannter `folderLayout`-Code lässt das Profil **nicht** importieren (`FolderLayout.parse` streng, kein stilles Zurückfallen auf V1); „Ersetzen“ bricht dann ab, bevor etwas gelöscht wird. Zuordnungspfade (`folderMappings`) werden beim Lesen bereinigt (kein `..`, höchstens 2 Segmente). Beim Einlesen werden fehlende Felder mit den `Profile`-Defaults belegt (`optString/optBoolean`).
 
-**In der Sicherung enthalten:** `profiles` (seit 0.15.0 inkl. `smbEncryption` als Name; fehlend = `PREFERRED`, vorhandener unbekannter Wert = `REQUIRED` seit 0.16.0, DEC-234), `folder_mappings`, `synced_files` (ohne `deleteState`), `mirror_state` (die beiden Sync-Stände nur mit Option „Sync-Status“), exportierbare `GlobalSettings`.
-**Nicht enthalten:** `pending_decisions`, `media_info`, `mirror_conflicts`, `pending_restores`, `sync_runs`, `log_entries`, `guard`, `purge`, `restore`, `lang`, Gerätezustand (Pause, Update-Zustand, `deviceId`, `awaitingFirstStart`).
-**Import:** neue Profil-IDs; `profileId` der Kindzeilen wird umgeschrieben; Ordner-Profile erhalten `awaitingFirstStart` und – bei importiertem Sync-Stand – eine Stichproben-Vormerkung (`guard`).
+**In der Sicherung enthalten:** `profiles` (SMB-Passwörter nur mit Export-Passwort, verschlüsselt; ohne Export-Passwort keine, 0.19.11; `pcCheck` `WIFI`/`BOTH` wird als `GUID` gelesen, `wifiSsids` seit 0.24.3 nicht mehr geschrieben und beim Import ignoriert (0.19.0: ignoriert); `pcGuid`/`pcGuidHost` nur bei bestätigter Datei (Format 2, Export-Passwort geprüft, `ParsedBackup.verified`), sonst leer, `pcCheck` bleibt (0.24.5, DEC-305); ein Fotos-Profil mit Bildern und Videos aus wird beide an, `normalizedMedia`, 0.19.9; seit 0.15.0 inkl. `smbEncryption` als Name; fehlend = `PREFERRED`, vorhandener unbekannter Wert = `REQUIRED` seit 0.16.0, DEC-234), `folder_mappings`, `synced_files` (ohne `deleteState`), `mirror_state` (die beiden Sync-Stände nur mit Option „Sync-Status“), exportierbare `GlobalSettings` (u. a. `folderCheckMinutes`).
+**Nicht enthalten:** `pending_decisions`, `media_info`, `mirror_conflicts`, `pending_restores`, `sync_runs`, `log_entries`, `guard`, `purge`, `restore`, `lang`, `problems`, `known_nets`, `enc_auto`, `enc_status`, `sign_status`, `download_identity`, `mirror_hints`, `trashname`, `battery_tip`, `protect_notes`, `perm_requests`, `colorMode`, Gerätezustand (Pause, `deviceId`, `awaitingFirstStart`). Das Heimatland steht nur in der Sicherung, wenn es festgelegt ist («leer» ausdrücklich); beim Import behält ein fehlender Schlüssel den aktuellen Wert (0.23.0, DEC-302).
+**Import (0.24.5):** Ist die Datei nicht bestätigt, bleiben die PC-Kennungen leer; die Vorschau zeigt je Profil PC, Freigabe und Benutzer, das Ergebnis nennt die Profile, deren PC im Profil bestätigt werden muss (`ImportResult.confirmPc`). **Export (0.24.3):** `ExportResult.unreadablePasswords` meldet Profile, deren Passwort nicht lesbar ist. **Import:** neue Profil-IDs; `profileId` der Kindzeilen wird umgeschrieben; Ordner-Profile erhalten `awaitingFirstStart` und – bei importiertem Sync-Stand – eine Stichproben-Vormerkung (`guard`).
 
 ### 11.3 SharedPreferences (kein Schema, nicht in der DB)
 
 | Datei | Schlüssel (Auswahl) | Inhalt |
 |---|---|---|
-| `global` (`GlobalSettings`) | `autoSyncOnWifi`, `syncOnNewMedia`, `onlyWhileCharging`, `minFileAgeMinutes`, `homeCountryIso`, `parallelUploads` (1–4), `notifySummary/Update/Hints`, `autoUpdateCheck`, `update*`, `shareRetryAt`, `deferredStart` (Nachlauf-Merker, 0.15.0, DEC-221; mit `commit()` geschrieben; Schreibfehler seit 0.16.0 nur im Diagnose-Log, DEC-236), `lastSkipFollowUpAt` (Zeitstempel des letzten Folgelaufs nach übersprungenen Dateien, 0.16.0, DEC-238), `encNotified` (Menge der Profile, für die «Verschlüsselung nicht verfügbar» schon gemeldet wurde, 0.16.0, DEC-237), `shareUnreachable`, `resumeOnWifi`, `resumeSince`, `remotePollMinutes`, `folderCheckMinutes` (seit 0.17.0, DEC-272: globales Prüfintervall der Ordner-Profile in Minuten, 15 bis 1440, Standard 60; in Export/Import und Sicherung enthalten), `folderProfilesActive`, `lastSkipInfo/At`, `awaitingFirstStart` (Menge), `previewLimit`, `logFilterErrors/Transfers`, `pausedUntil`, `manualOnly`, `staleWarn*`, `staleBaseline`, `freeSpaceMonths`, `freeSpaceKeepFavorites`, `deviceId`, `lastWifiTriggerAt`, `pullTipDone`, `syncOffWifi` (Bool, Standard aus, seit 0.11.5, DEC-126) | Anwendungseinstellungen und Gerätezustand. `exportable()`/`importFrom` begrenzen, was gesichert wird (14 Schlüssel, ab 0.11.5 zusätzlich `syncOffWifi`; ältere Sicherungen ohne den Schlüssel bleiben gültig – laut Development, Anzahl nicht nachgezählt) |
-| `guard` (`GuardStore`) | `block_<profileId>` = `"<Kind>;<count>;<total>;<folder>"`; `check_<profileId>` = `"LOCAL,REMOTE"`; `allowDelete_<id>`, `keepFiles_<id>` (Booleans, einmalig verbraucht) | offene Schutzbremse, Stichproben-Vormerkung, Einmal-Freigaben |
+| `global` (`GlobalSettings`) | `autoSyncOnWifi`, `syncOnNewMedia`, `onlyWhileCharging`, `minFileAgeMinutes`, `homeCountryIso` (`String?`, 0.23.0, DEC-302: Schlüssel fehlt = nicht festgelegt, leer = «Kein Heimatland», `XX` = Land; bestehende Installationen bekommen CH festgeschrieben; mit `commit()`), `colorMode` (Farbmodus «Systemfarben», 0.22.0, DEC-301; nicht in der Sicherung), `parallelUploads` (1–4), `notifySummary/Hints`, `shareRetryAt`, `deferredStart` (Nachlauf-Merker, 0.15.0, DEC-221; mit `commit()` geschrieben; Schreibfehler seit 0.16.0 nur im Diagnose-Log, DEC-236), `lastSkipFollowUpAt` (Zeitstempel des letzten Folgelaufs nach übersprungenen Dateien, 0.16.0, DEC-238), `folderFollowUpIdleUntil` (Folgelauf-Bremse 6 h, 0.17.5), `lastSkipManual`, `pcNotified` (analog `encNotified` für die PC-Kennung), `encNotified` (Menge der Profile, für die «Verschlüsselung nicht verfügbar» schon gemeldet wurde, 0.16.0, DEC-237), `shareUnreachable`, `resumeOnWifi`, `resumeSince`, `remotePollMinutes`, `folderCheckMinutes` (seit 0.17.0, DEC-272: globales Prüfintervall der Ordner-Profile in Minuten, 15 bis 1440, Standard 60; in Export/Import und Sicherung enthalten), `folderProfilesActive`, `lastSkipInfo/At`, `awaitingFirstStart` (Menge), `previewLimit`, `logFilterErrors/Transfers`, `pausedUntil`, `manualOnly`, `staleWarn*` (inkl. `lastStaleWarnAt`), `staleBaseline`, `freeSpaceMonths`, `freeSpaceKeepFavorites`, `deviceId`, `lastWifiTriggerAt`, `pullTipDone`, `syncOffWifi` (Bool, Standard aus, seit 0.11.5, DEC-126) | Anwendungseinstellungen und Gerätezustand. `exportable()`/`importFrom` begrenzen, was gesichert wird (14 Schlüssel, ab 0.11.5 zusätzlich `syncOffWifi`; ältere Sicherungen ohne den Schlüssel bleiben gültig – laut Development, Anzahl nicht nachgezählt) |
+| `guard` (`GuardStore`) | `block_<profileId>` = `"<Kind>;<count>;<total>;<folder>"`; `check_<profileId>` = `"LOCAL,REMOTE"`; `allowDelete_<id>`, `keepFiles_<id>`, `allowChange_<id>` (Booleans, einmalig verbraucht; `allowChange` seit 0.24.0 für `MASS_CHANGE`, DEC-303); Format `block_`: bei `MASS_CHANGE` ist der Rest `SEITE,Papierkorb(1/0)`; `volume_<id>` = `"<Fingerabdruck>;<Sekunden>"` (Laufwerkskennung, DEC-284), `volumeId_<id>` = `"<Fingerabdruck>;<Seriennummer hex>/<Erstellungssekunden>"` (seit 0.24.8, DEC-307: Seriennummer und Erstellungszeit des Datenträgers am Basisordner; mit `commit()` geschrieben, nicht in der Sicherung, in `forget` entfernt) und `volumeAccept_<id>` (Einmal-Freigabe) | offene Schutzbremse, Stichproben-Vormerkung, Einmal-Freigaben |
 | `purge` (`PurgeStore`) | `rules_<profileId>` (Menge kodierter `PurgeRule`), `files_<profileId>` (Menge Pfade) | vorgemerktes PC-Leeren |
 | `restore` (`RestoreFailures`) | `failed` = Menge `"<profileId>:<restoreId>"` | fehlgeschlagene Wiederherstellungen |
 | `lang` (`AppLanguage`) | `KEY` | Sprachtag |
+| `problems` (`ProblemStore`) | je Profil ein Eintrag | Meldungen je Ursache (DEC-296); nicht in der Sicherung |
+| `known_nets` (`KnownNetStore`) | u. a. `full<id>`; höchstens 5 Netze je Profil | bekannte Netze, nur Aufwandssteuerung (DEC-287) |
+| `enc_auto` (`EncryptionAuto`) | Profil-ID | Merker «Stufe vom Benutzer gewählt» |
+| `enc_status` (`EncryptionStatus`) | `p<id>` / `a<id>` | tatsächlicher Verschlüsselungszustand der letzten Anmeldung |
+| `sign_status` (`SigningStatus`) | `p<id>` = Fingerabdruck | Signier-Merker (DEC-292) |
+| `download_identity` (`TransferIntegrity`) | `<profileId>\|<relPath klein>` = `Grösse\|Zeit` | Identität begonnener Downloads für das Fortsetzen; mit `commit()` geschrieben; nicht geplante Pfade werden nach einem vollständigen Lauf entfernt (0.21.2) |
+| `upload_identity` (`UploadIdentities`) | `<profilId>\|<Zielpfad klein>` = `<Grösse>\|<Änderungszeit ms>` | Identität der Handy-Datei beim Start eines Uploads; Fortsetzen nur bei gleicher Identität; mit `commit()` geschrieben, aufgeräumt über `ProfileState.forgetAll` (0.23.6) |
+| `login_pause` (`LoginPause`) | SHA-256 von PC\|Benutzer\|Domäne = Zeitpunkt des letzten Fehlversuchs | Pause nach abgelehnter Anmeldung, 24 h (0.24.6, DEC-306); gilt je PC und Konto, nicht je Profil; nicht in der Sicherung |
+| `mirror_hints` | `renameOff\|<id>\|<treeUri>` | Umbenennen-Erkennung je Profil abgeschaltet; Einmal-Hinweise «keine Änderungszeit» |
+| `trashname` (`PcTrashNameMemory`) | je Profil und PC-Ziel | Merker «PC lehnt `@LeoSync-Bin` ab», 7 Tage |
+| `battery_tip` | Merker | Akku-Tipp (inkl. «lief ohne Vordergrund») |
+| `protect_notes` | Merker | Einmal-Tipps der Schutzkarten (die Checkliste nach dem Import entfiel mit 0.24.3) |
+| `perm_requests` | `asked_<Berechtigung>` | Merker, welche Berechtigung schon angefragt wurde |
 
 Die SharedPreferences gehen bei Neuinstallation verloren und werden nur teilweise gesichert (`ARCHITECTURE.md` Regel 13, DECISIONS Risiko 17/25).
 
@@ -841,7 +865,7 @@ Die SharedPreferences gehen bei Neuinstallation verloren und werden nur teilweis
 
 1. **Erstabgleich:** S fehlt → Datei existiert nur auf einer Seite → Übertragung gemäss Richtung; auf beiden Seiten → Hash-Vergleich → `RECORD` oder Konflikt/Richtung.
 2. **Übertragen:** erfolgreicher Upload/Download → `record()` schreibt S mit **aktuellen** Werten beider Seiten.
-3. **Folgeläufe:** keine Änderung → keine DB-Aktion. Eine Seite geändert → Übertragung (Versionsschutz: alte Version in `.LeoSync-Bin`), neues S.
+3. **Folgeläufe:** keine Änderung → keine DB-Aktion. Eine Seite geändert → Übertragung (Versionsschutz: alte Version in `@LeoSync-Bin`), neues S.
 4. **Löschung erkannt:** Papierkorb der Gegenseite (`TRASH_*`) und `deleteMirrorState`; oder `DROP` bei Handy/PC-gelöscht ohne Übernahme.
 5. **Wiederherstellen:** `pending_restores` → nächster Sync führt aus (aktuelle Version in den Papierkorb, alte zurück, S neu setzen, Konflikt und Vormerkung löschen).
 6. **Ende:** Zeilen verschwinden mit `clearMirrorState` (Profil löschen, Reset, `RESET_AS_NEW`).
@@ -850,7 +874,7 @@ Die SharedPreferences gehen bei Neuinstallation verloren und werden nur teilweis
 
 ### 12.3 Papierkorb (Dateisystem)
 
-Verschieben in `.LeoSync-Bin/<yyyy-MM-dd>/<relativer Pfad>` (alte Namen `.LeoSync-Papierkorb`, `.Sync2PC-Papierkorb` werden weiter erkannt, `MirrorEngine.TRASH_DIRS`). Gleiche Namen erhalten `name (HH-mm-ss).ext`. Endgültiges Löschen: Frist `trashRetentionDays` (0 = nie), von Hand (`TrashCleaner`), vorgemerkt (`PurgeStore`). Vormerkungen (`pending_restores`) sind geschützt. Der Papierkorb ist **nicht in der Datenbank** abgebildet.
+Verschieben in `@LeoSync-Bin/<yyyy-MM-dd>/<relativer Pfad>` (seit 0.16.33, DEC-260; alte Namen `.LeoSync-Bin`, `.LeoSync-Papierkorb`, `.Sync2PC-Papierkorb` werden weiter erkannt, `MirrorEngine.TRASH_DIRS`; PC-Rückfall `.LeoSync-Bin` mit Merker `trashname`). Gleiche Namen erhalten `name (HH-mm-ss).ext`. Endgültiges Löschen: Frist `trashRetentionDays` (0 = nie), von Hand (`TrashCleaner`), vorgemerkt (`PurgeStore`). Vormerkungen (`pending_restores`) sind geschützt. Der Papierkorb ist **nicht in der Datenbank** abgebildet.
 
 ### 12.4 Lauf (`sync_runs`, `log_entries`)
 
@@ -858,7 +882,7 @@ Verschieben in `.LeoSync-Bin/<yyyy-MM-dd>/<relativer Pfad>` (alte Namen `.LeoSyn
 
 ### 12.5 Profil
 
-Anlage (`insertProfile`, ggf. `awaitingFirstStart`) → Bearbeiten (`updateProfile`) → Löschen: zuerst nur **vorgemerkt** (`PendingProfileDelete`, 15 s, nur im Speicher; bei App-Ende bleibt das Profil erhalten), dann `PendingProfileDelete.delete` löscht alle Kind-Tabellen von Hand und die SharedPreferences-Zustände (Abschnitt 9, I-6).
+Anlage (`insertProfile`, ggf. `awaitingFirstStart`) → Bearbeiten (`updateProfile`) → Löschen: zuerst nur **vorgemerkt** (`PendingProfileDelete`, 15 s, nur im Speicher; bei App-Ende bleibt das Profil erhalten), dann `PendingProfileDelete.delete` löscht alle Kind-Tabellen von Hand und die SharedPreferences-Zustände (Abschnitt 9, I-6). Der Import «Ersetzen» tut dasselbe. Seit 0.21.2 entfernt `ProfileState.forgetAll` zentral alle profilbezogenen Merker (`GuardStore` inkl. `volume_*` und `volumeId_*`, `ProblemStore`, `EncryptionAuto` inkl. `SigningStatus`, `EncryptionStatus`, `KnownNetStore`, `PurgeStore`, `RestoreFailures`, `download_identity`, `mirror_hints`, `trashname`; DEC-300); Identitäten nicht mehr geplanter Pfade räumt `tidyUp` nach einem vollständigen Lauf auf. Vor 0.21.2 blieben `download_identity`, `mirror_hints` und `trashname` zurück – ohne Wirkung, weil Profil-IDs per `AUTOINCREMENT` nie wiederverwendet werden.
 
 ---
 
@@ -866,7 +890,7 @@ Anlage (`insertProfile`, ggf. `awaitingFirstStart`) → Bearbeiten (`updateProfi
 
 **Implementiert:**
 - Room-Zugriffe sind `suspend` bzw. `Flow` (Room dispatcht auf eigene Threads). Die UI nutzt `Dispatchers.IO` für Schreibzugriffe.
-- **Ein Lauf zur Zeit:** `SyncWorker` (companion-`Mutex`, `tryLock`) schützt Foto- und Ordnerlauf; `MirrorEngine.run` zusätzlich `MirrorLock.mutex` (auch von `FolderFreer`/`TrashCleaner` genutzt), Simulationen (`dryRun`) laufen ohne Sperre.
+- **Ein Lauf zur Zeit:** `SyncGate` (`tryAcquireOrDefer`, Nachlauf-Merker `deferredStart`) schützt Foto- und Ordnerlauf; `MirrorEngine.run` zusätzlich `MirrorLock.mutex` (auch von `FolderFreer`/`TrashCleaner` genutzt), Simulationen (`dryRun`) laufen ohne Sperre.
 - **Parallele Übertragungen** (`parallelUploads`, 1–4) schreiben aus mehreren Coroutines in `synced_files` bzw. `mirror_state` (`upsert…` pro Datei, jeder Worker eigene SMB-Verbindung). Zähler sind Atomics; Namensvergabe unter `nameLock`-Mutex (nur Foto-Engine).
 - **Einzelne, atomare DAO-Operationen** (Room führt jede `@Insert/@Update/@Query` als eigene Transaktion aus). Mehrere DAO-Aufrufe hintereinander sind **nicht** atomar.
 - **Transaktion:** nur `BackupManager.import` (`db.withTransaction`); innerhalb werden aber auch SharedPreferences geändert (nicht transaktional) – ein Rollback der DB-Transaktion macht diese nicht rückgängig ⚠.
@@ -876,7 +900,7 @@ Anlage (`insertProfile`, ggf. `awaitingFirstStart`) → Bearbeiten (`updateProfi
 **Risiken / Einschränkungen (nicht gelöst):**
 1. Kein Mehrprozess-Schutz; die Sperren sind prozessweit (DEC-Risiko 29).
 2. Kein atomares „Datei + DB“. Reihenfolge ist die einzige Absicherung (I-8).
-3. `closeDanglingRuns` liefe falsch, wenn gleichzeitig ein Lauf aktiv wäre; Absicherung nur über den Aufrufer (`SyncWorker` unter Mutex).
+3. `closeDanglingRuns` liefe falsch, wenn gleichzeitig ein Lauf aktiv wäre; Absicherung nur über den Aufrufer (`SyncWorker` unter `SyncGate`).
 4. Lesende Flows (`openConflictsFlow` …) können während eines Laufs Zwischenstände sehen.
 5. Die Zähler `uploaded/skipped/failed` sind nach hartem Kill falsch/0.
 
@@ -890,7 +914,9 @@ Ausgewertet wurde **nur der vorhandene Testcode**; es wurden **keine Tests ausge
 
 | Test | Typ | Datenmodellbezug |
 |---|---|---|
-| `androidTest/…/MigrationTest` (3 Tests) | instrumentiert (Gerät/Emulator) | `fromVersion1ToLatest` (alle 6 Migrationen, `MigrationTestHelper.runMigrationsAndValidate(…, 7, true, …)`, Prüfung von Defaults und Trim); `verifyLevelFromVersion5` (Konvertierung 5→6); `runCodesFromVersion6` (6→7: Kennungsspalten `NULL`, Texte erhalten); nicht ausgeführt (Gerät nötig) |
+| `androidTest/…/MigrationTest` (9 Tests) | instrumentiert (Gerät/Emulator) | `dataTablesSurviveTheWholeChain` (Kette 1→12 mit Daten), `fromVersion1ToLatest` (validiert gegen 12), `verifyLevelFromVersion5`, `runCodesFromVersion6`, `pcCheckFromVersion7`, `folderLayoutFromVersion8`, `smbEncryptionFromVersion9`, `deferredFromVersion10`, `conflictResolutionFromVersion11`; Ausführungsstand nur aus QA-Berichten (Gerät nötig) |
+| `androidTest/…/ConflictDaoTest` (6), `PcGuidDaoTest` (6), `EncryptionStatusForgetTest` (1) | instrumentiert, In-Memory-Room | DAO der Konflikte, PC-Kennung-Abfragen, Vergessen des Verschlüsselungsstatus |
+| `MirrorPlannerTest`, `MirrorPlannerInvariantTest`, `TransferIntegrityTest`, `VolumeCheckTest`, `ProblemsTest` | Unit | Entscheidungstabelle und Fortschreibung von S auf Planerebene, Übertragungsintegrität, Laufwerkskennung, Meldungen je Ursache; `TempCleanupTest`, `ProfileKeysTest` (0.21.2), `HomeCountryTest` (0.23.0), `ColorModeTest`/`PaletteContrastTest` (0.22.0) laut Development |
 | `MsgTest` (11) | Unit | Kennung (`Msg`): JSON-Form, Rendern in der aktiven Sprache, Rückfalltext, `isIdle` über Schlüssel (`RunSummary.NOT_IDLE_KEYS`) |
 | `BackupCodecTest` (8) | Unit | Sicherungsformat, Passwort/Verschlüsselung, Altformate |
 | `MirrorGuardTest` (15) | Unit | Schwellen der Schutzbremse, Stichprobe (`GuardPolicy`) |
@@ -908,13 +934,13 @@ Ausgewertet wurde **nur der vorhandene Testcode**; es wurden **keine Tests ausge
 | Kategorie | Vorhanden | Bemerkung |
 |---|---|---|
 | Entity-Tests | indirekt (`VerifyLevelTest`, `ProfileOverlapTest`) | keine eigenen Entity-/Enum-Parser-Tests (`DeleteMode.of` usw.) |
-| DAO-Tests | **keine** | keine Room-In-Memory-Tests der Abfragen |
+| DAO-Tests | `ConflictDaoTest`, `PcGuidDaoTest` (androidTest, In-Memory-Room) | übrige Abfragen ohne eigene Tests |
 | Datenbanktests | **keine** ausser `MigrationTest` | |
-| Migrationstests | `MigrationTest` (nur instrumentiert; DEC-113/-180: vom Builder nicht ausgeführt) | Einzelmigrationen 2→3, 3→4, 4→5 nur als Kette 1→7 |
+| Migrationstests | `MigrationTest` (nur instrumentiert; DEC-113/-180: vom Builder nicht ausgeführt) | Einzelmigrationen 2→3, 3→4, 4→5 nur als Kette 1→12 |
 | Integritätsbedingungen | nur für Teile der App-Logik (Schutzbremse, Papierkorb) | keine PK-/REPLACE-Tests |
 | Statusübergänge | **keine** für `DeleteState`/`RunStatus` | `DeletionManager` (Android-abhängig) nicht getestet |
 | Duplikaterkennung | Profile (`ProfileOverlapTest`), Ordnernamen (`FolderNamesTest`) | Datei-Duplikaterkennung der Engine (`SyncEngine.transfer`) nicht automatisiert getestet |
-| Sync-Daten (3-Wege-Abgleich) | **keine** direkten Tests von `MirrorEngine.plan` | Engine ist an `Context`/SMB/SAF gebunden |
+| Sync-Daten (3-Wege-Abgleich) | Planerebene getestet über `MirrorPlannerTest`/`MirrorPlannerInvariantTest`; die Ausführung (`runInner`, `executeTransfer`) ist an `Context`/SMB/SAF gebunden und nicht direkt getestet | Engine ist an `Context`/SMB/SAF gebunden |
 
 **Nicht ausreichend getestete Datenmodell-Bereiche (Auszug):**
 1. `MirrorEngine.plan` (Entscheidungstabelle × Richtung × `propagateDeletes` × `ConflictMode`) und Fortschreibung von `mirror_state`.
@@ -933,7 +959,7 @@ Ausgewertet wurde **nur der vorhandene Testcode**; es wurden **keine Tests ausge
 | R-1 | **Neue Spalte = neue Migration.** `DB-Version` in `@Database` erhöhen, `MIGRATION_n_n+1` mit `ALTER TABLE … DEFAULT …`, Entity-Default gleich, **kein** `@ColumnInfo(defaultValue)`, exportiertes Schema (`n+1.json`) committen, `AppDatabase.get` um die Migration ergänzen, `MigrationTest` erweitern. | DEC-084, DEC-172 |
 | R-2 | **Nie `fallbackToDestructiveMigration()`**; fehlende Migration muss auffallen. | DEC-003, DEC-084 |
 | R-3 | **Datenbankname `sync2pc.db`, Paket-ID, Keystore-Alias nicht ändern** (Datenverlust bzw. neue App). Paketwechsel nur mit Export/Import. | DEC-007, DEC-110, Risiko 6/23 |
-| R-4 | **Neue Tabelle mit `profileId`** → in `PendingProfileDelete.delete` **und** `BackupManager.import(replace)` die Löschung ergänzen; Sicherungsformat nur rückwärtskompatibel erweitern (`BackupCodec.VERSION`). | DEC-089, DEC-196 |
+| R-4 | **Neue Tabelle mit `profileId`** → in `PendingProfileDelete.delete` **und** `BackupManager.import(replace)` die Löschung ergänzen (seit 0.21.2 zentral über `ProfileState.forgetAll`, auch die Prefs-Stores `guard`, `problems`, `enc_auto`/`sign_status`, `enc_status`, `known_nets`, `purge`, `restore`, `download_identity`, `mirror_hints`, `trashname`); Sicherungsformat nur rückwärtskompatibel erweitern (`BackupCodec.VERSION`). | DEC-089, DEC-196 |
 | R-5 | **`sourceKey`, `relPath`, `groupKey`-Format nicht ändern** (Schlüssel in DB, Sicherung, Sync-Entscheidungen). `mirror_state.relPath` bleibt kleingeschrieben, `/`-getrennt. | DEC-035, DEC-019 |
 | R-6 | **Sync-Metadaten vollständig erhalten:** Beim Fortschreiben von `mirror_state` immer beide Seiten (Grösse + Zeit) und aus der **Ordnerliste** gelesene Werte verwenden (`stat()`/`children()` nie mischen). | DEC-137 |
 | R-7 | **Reihenfolge S/Datei:** Vor dem Überschreiben/Ersetzen `deleteMirrorState`, danach übertragen, danach `record`. Nicht umkehren. | DEC-035, DEC-133 |
@@ -941,10 +967,10 @@ Ausgewertet wurde **nur der vorhandene Testcode**; es wurden **keine Tests ausge
 | R-9 | **`DeleteState`-Werte nicht umnummerieren** (in SQL-Abfragen fest als `IN (2, 4)` bzw. `IN (1, 2, 4)` verdrahtet). | DEC-025 |
 | R-10 | **`RunStatus`-Texte nicht ändern** (SQL-Abfragen mit `'OK'`, `'PARTIAL'`, `'RUNNING'`). | DEC-179 |
 | R-11 | **Enum-Namen (`DeleteMode`, `ProfileType`, `SyncDirection`, `ConflictMode`) nicht umbenennen** – gespeichert als Text. | DEC-084 |
-| R-12 | **Teil-Prüfsumme „Wenig“ identisch zum PC-Import-Skript** (`tools/LeoSyncImport.cs`) halten. | DEC-021, DEC-171 |
+| R-12 | *(entfallen: Das PC-Import-Skript `tools/LeoSyncImport.cs` wird nicht mehr gepflegt, DEC-068; Nummer bleibt stabil.)* | DEC-021, DEC-171 |
 | R-13 | **Löschfreigabe nie lockern:** nur verifiziert, alle abdeckenden Profile, Datei unverändert. | DEC-024, DEC-025, DEC-091 |
 | R-14 | **Schutzbremse** (Schwellen, Stichprobe) vor jedem Löschlauf beibehalten; Zustand liegt in `guard`, nicht in der DB. | DEC-127, DEC-128, DEC-129 |
-| R-15 | **Zustände ausserhalb der DB** (`global`, `guard`, `purge`, `restore`) gehen bei Neuinstallation verloren – neue dauerhafte Daten bevorzugt in Room, wenn sie gesichert werden müssen; ohne Migration nur in `GlobalSettings`. | DEC-084, Risiko 17/25 |
+| R-15 | **Zustände ausserhalb der DB** (`global` und die Stores aus 11.3: `guard`, `purge`, `restore`, `problems`, `known_nets`, `enc_auto`, `enc_status`, `sign_status`, `download_identity`, `mirror_hints`, `trashname`, `battery_tip`, `protect_notes`, `perm_requests`) gehen bei Neuinstallation verloren – neue dauerhafte Daten bevorzugt in Room, wenn sie gesichert werden müssen; ohne Migration nur in `GlobalSettings`. | DEC-084, Risiko 17/25 |
 | R-16 | **DAO anpassen, wo Spalten benutzt werden:** `statRows`, `closeDanglingRuns`, `BackupCodec` (profileToJson/parse) und `Diagnostics` nennen Spalten explizit. | – |
 | R-17 | **Zeitstempel-Einheit prüfen:** Sekunden (`synced_files`, `media_info`) vs. Millisekunden (alles andere). | – |
 | R-18 | **Kein Verhaltensfeld neu auswerten ohne Anpassung von `Profile.dir()/delete()/verify()`**, die Profiltyp-Regeln kapseln. | DEC-033, DEC-034 |
@@ -976,8 +1002,8 @@ Ausgewertet wurde **nur der vorhandene Testcode**; es wurden **keine Tests ausge
 
 **Geplant / nicht umgesetzt (Quelle DECISIONS.md, Abschnitt A):**
 - ~~Verlauf mit Kennungen statt fertiger Texte (DEC-159)~~ – umgesetzt in 0.12.0/0.12.1, siehe Abschnitt 3.11.
-- Versionsplan: 0.12.0 ist laut Inhaber (2026-11-09) durch den Verlauf mit Kennungen belegt; die Nummer für den Play Store ist nicht entschieden. 0.13.0 PC-Erkennung (DEC-188).
-- ~~DB v8 mit `pcCheck`, `pcGuid`, `pcGuidHost` (DEC-204)~~ – im Code umgesetzt (0.13.0, DB v8, `MIGRATION_7_8` nur `ADD COLUMN`, Schema `8.json` vorhanden), APK 0.13.0 in `releases\` vorhanden, Migration am Emulator mit echten Daten geprüft (0.13.14 → 0.14.3, `docs/TESTING.md` §4.3), `MigrationTest.pcCheckFromVersion7` nicht ausgeführt (Stand 2026-11-09, Development SYNC-20261109-047). Felder: Abschnitt 3.1. **Sicherung:** die drei Felder stehen im Profil-JSON, `BackupCodec.VERSION` bleibt 1; fehlende oder unbekannte Werte → `WIFI` und leer (alte Sicherung), Host und Kennung werden beim Einlesen normalisiert (Kleinbuchstaben; ungültige Kennung wie die Null-UUID → leer). `Diagnostics` nennt Modus sowie pseudonymisierte Kennung und Host.
-- **Beschlossen, Umsetzung offen (Entscheidung Inhaber 2026-11-09, Architecture SYNC-20261109-058, Umsetzung in SYNC-20261109-055 Punkt 6):** keine Schemaänderung; es ändert sich nur, wann die Kennung gelernt wird (siehe DEC-205). Bis zur Umsetzung gilt das beschriebene Verhalten nach DEC-204.
+- *Historisch:* Versionsplan 0.12.0/0.13.0 (2026-11-09); die Auslieferung läuft seit 0.19.0 nur noch über Google Play (DEC-286).
+- ~~DB v8 mit `pcCheck`, `pcGuid`, `pcGuidHost` (DEC-204)~~ – im Code umgesetzt (0.13.0, DB v8, `MIGRATION_7_8` nur `ADD COLUMN`, Schema `8.json` vorhanden), APK 0.13.0 in `releases\` vorhanden, Migration am Emulator mit echten Daten geprüft (0.13.14 → 0.14.3, `docs/TESTING.md` §4.3), `MigrationTest.pcCheckFromVersion7` nicht ausgeführt (Stand 2026-11-09, Development SYNC-20261109-047). Felder: Abschnitt 3.1. **Sicherung:** die drei Felder stehen im Profil-JSON, `BackupCodec.VERSION` bleibt 1; fehlende oder unbekannte Werte → `GUID` und leer (alte Sicherung; seit 0.19.0 liest `PcCheckMode.parse` immer `GUID`), Host und Kennung werden beim Einlesen normalisiert (Kleinbuchstaben; ungültige Kennung wie die Null-UUID → leer). `Diagnostics` nennt Modus sowie pseudonymisierte Kennung und Host.
+- ~~Lernen der PC-Kennung nur beim Speichern und in «Verbindung testen» (DEC-205)~~ – umgesetzt in 0.13.1; keine Schemaänderung.
 
-**Nicht mehr verwendet:** `profiles.verifyUpload` (nur noch gespiegelt), `profiles.remoteSubfolder` (wird beim Öffnen in `smbPath` überführt, aber weiter ausgewertet), Updater-Schlüssel `updateRepo` (`GlobalSettings.importFrom` ignoriert ihn seit 0.4.0). Papierkorb-Namen `.LeoSync-Papierkorb`, `.Sync2PC-Papierkorb` sind historisch, werden aber weiter erkannt.
+**Nicht mehr verwendet:** `profiles.wifiSsids` (seit 0.19.0 ohne Funktion, seit 0.24.3 geleert und nicht mehr gesichert), `profiles.verifyUpload` (nur noch gespiegelt), `profiles.remoteSubfolder` (wird beim Öffnen in `smbPath` überführt, aber weiter ausgewertet), Updater-Schlüssel `updateRepo` (`GlobalSettings.importFrom` ignoriert ihn seit 0.4.0). Papierkorb-Namen `.LeoSync-Papierkorb`, `.Sync2PC-Papierkorb` sind historisch, werden aber weiter erkannt.

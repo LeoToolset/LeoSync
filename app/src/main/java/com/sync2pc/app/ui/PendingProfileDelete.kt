@@ -3,9 +3,8 @@ package com.sync2pc.app.ui
 import android.content.Context
 import com.sync2pc.app.data.AppDatabase
 import com.sync2pc.app.data.GlobalSettings
-import com.sync2pc.app.mirror.GuardStore
-import com.sync2pc.app.mirror.PurgeStore
-import com.sync2pc.app.mirror.RestoreFailures
+import com.sync2pc.app.data.ProfileState
+import com.sync2pc.app.sync.ExclusiveRun
 import com.sync2pc.app.sync.SyncScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +25,13 @@ object PendingProfileDelete {
 
     const val FALLBACK_MS = 15_000L
     val pending = MutableStateFlow<Pending?>(null)
+
+    /** Endgültiges Löschen aufgeschoben, weil ein Sync läuft (SYNC-20261120-501): bleibt ausgeblendet, kein neuer Lauf nimmt es auf */
+    val deferred = MutableStateFlow<Set<Long>>(emptySet())
+    private const val RETRY_MS = 3_000L
+
+    /** Alle ausgeblendeten Profile: in der Rückgängig-Frist oder mit aufgeschobenem Löschen */
+    fun hiddenIds(): Set<Long> = deferred.value + setOfNotNull(pending.value?.id)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var job: Job? = null
 
@@ -52,19 +58,27 @@ object PendingProfileDelete {
     }
 
     /** Profil samt Sync-Stand und Vormerkungen löschen (bis 0.10.x direkt in ProfileScreen) */
-    suspend fun delete(ctx: Context, profileId: Long) = withContext(Dispatchers.IO) {
-        val dao = AppDatabase.get(ctx).dao()
-        dao.clearSynced(profileId); dao.clearMappings(profileId)
-        dao.clearDecisions(profileId); dao.clearMirrorState(profileId)
-        dao.clearConflicts(profileId); dao.deleteProfileRow(profileId); dao.clearRestores(profileId)
-        GuardStore(ctx).forget(profileId)
-        com.sync2pc.app.sync.ProblemStore(ctx).clear(profileId)
-        com.sync2pc.app.smb.EncryptionAuto.forget(ctx, profileId)
-        com.sync2pc.app.smb.EncryptionStatus.forget(profileId)
-        com.sync2pc.app.sync.KnownNetStore.forget(ctx, profileId)
-        PurgeStore(ctx).forget(profileId)
-        RestoreFailures(ctx).forget(profileId)
-        GlobalSettings(ctx).setAwaitingFirstStart(profileId, false)
-        SyncScheduler.updateRemotePoll(ctx, dao.profiles())
+    suspend fun delete(ctx: Context, profileId: Long): Unit = withContext(Dispatchers.IO) {
+        val app = ctx.applicationContext
+        val dao = AppDatabase.get(app).dao()
+        // SYNC-20261120-501: nie neben einem laufenden Sync und ohne dass währenddessen ein neuer Lauf startet (Sperre gehalten)
+        val outcome = ExclusiveRun.run(SyncScheduler.gate(app), { SyncScheduler.enqueueDeferred(app, it) }) {
+            // Alle DB-Schritte in EINER Transaktion; die Merker erst danach
+            dao.deleteProfileCompletely(profileId)
+            // Alle profilbezogenen Merker ausserhalb der DB (SYNC-20261120-475): eine zentrale Liste
+            ProfileState.forgetAll(app, profileId)
+            GlobalSettings(app).setAwaitingFirstStart(profileId, false)
+        }
+        when (outcome) {
+            is ExclusiveRun.Outcome.Busy -> {
+                // Lauf aktiv: Profil bleibt ausgeblendet und vorgemerkt, endgültig gelöscht wird nach dem Lauf
+                deferred.value = deferred.value + profileId
+                scope.launch { delay(RETRY_MS); delete(app, profileId) }
+            }
+            is ExclusiveRun.Outcome.Done -> {
+                deferred.value = deferred.value - profileId
+                SyncScheduler.updateRemotePoll(app, dao.profiles())
+            }
+        }
     }
 }

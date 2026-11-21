@@ -82,11 +82,72 @@ enum class FolderLayout(val code: String, @StringRes private val labelRes: Int) 
     /** V2: Jahr\[Land\]MM */
     COUNTRY_FOLDER("COUNTRY_FOLDER", R.string.folder_layout_country_folder),
     /** V3: Jahr\MM\[Land] */
-    COUNTRY_SUBFOLDER("COUNTRY_SUBFOLDER", R.string.folder_layout_country_subfolder);
+    COUNTRY_SUBFOLDER("COUNTRY_SUBFOLDER", R.string.folder_layout_country_subfolder),
+    // ---- seit 0.21.0 (SYNC-20261117-454, Konzept -450): ohne neues Feld und ohne Migration ----
+    /** Jahr\MM (Familie Monat ohne Land; verhält sich wie V1 ohne Land) */
+    MONTH_ONLY("MONTH_ONLY", R.string.folder_layout_month_only),
+    /** Jahr (Familie Jahr ohne Land) */
+    YEAR_ONLY("YEAR_ONLY", R.string.folder_layout_year_only),
+    /** Jahr[ - Land] */
+    YEAR_COUNTRY_SUFFIX("YEAR_COUNTRY_SUFFIX", R.string.folder_layout_year_country_suffix),
+    /** Jahr\[Land] */
+    YEAR_COUNTRY_SUBFOLDER("YEAR_COUNTRY_SUBFOLDER", R.string.folder_layout_year_country_subfolder),
+    /** Struktur des Handys beibehalten: Basis\<RELATIVE_PATH>\Datei, ohne Datums- und Länderanalyse */
+    FLAT("FLAT", R.string.folder_layout_flat);
 
     val label: String get() = str(labelRes)
 
+    /** Familie in der Auswahl (Schalter «Nach Land sortieren» wählt innerhalb der Familie) */
+    enum class Family { MONTH, YEAR, FLAT }
+
+    /** Ebene der Ordner-Rückfrage bei umbenannten Ordnern */
+    enum class DecisionLevel { MONTH, YEAR, NONE }
+
+    val family: Family get() = when (this) {
+        MONTH_SUFFIX, COUNTRY_FOLDER, COUNTRY_SUBFOLDER, MONTH_ONLY -> Family.MONTH
+        YEAR_ONLY, YEAR_COUNTRY_SUFFIX, YEAR_COUNTRY_SUBFOLDER -> Family.YEAR
+        FLAT -> Family.FLAT
+    }
+
+    /** Legt die Struktur Länderordner bzw. -namen an (Ausland mit bekanntem Standort)? */
+    val withCountry: Boolean get() = when (this) {
+        MONTH_SUFFIX, COUNTRY_FOLDER, COUNTRY_SUBFOLDER, YEAR_COUNTRY_SUFFIX, YEAR_COUNTRY_SUBFOLDER -> true
+        MONTH_ONLY, YEAR_ONLY, FLAT -> false
+    }
+
+    /** Braucht die Struktur Datum (EXIF/Aufnahmedatum) der Datei? FLAT nicht (MediaAnalyzer wird nicht aufgerufen). */
+    val analysesDate: Boolean get() = this != FLAT
+
+    val decisionLevel: DecisionLevel get() = when (family) {
+        Family.MONTH -> DecisionLevel.MONTH
+        Family.YEAR -> DecisionLevel.YEAR
+        Family.FLAT -> DecisionLevel.NONE
+    }
+
+    /**
+     * Vor der Wahl «Standort in Fotos» erfragen (DEC-289)? Nur Strukturen mit Land; V1 bleibt wie bisher ausgenommen
+     * (Standard, Land nur im Ordnernamen; SYNC-20261115-354).
+     */
+    val asksLocation: Boolean get() = withCountry && this != MONTH_SUFFIX
+
+    /**
+     * Schalter «Nach Land sortieren» (Konzept -450 Punkt 2): Zuordnung zwischen Codes, keine eigene Speicherung.
+     * [preferred] = zuletzt gewählte Variante der Familie mit Land (wird verwendet, wenn sie zur Familie passt).
+     * FLAT bleibt FLAT (Schalter nicht anwendbar).
+     */
+    fun switchCountry(on: Boolean, preferred: FolderLayout? = null): FolderLayout {
+        if (this == FLAT || on == withCountry) return this
+        if (!on) return if (family == Family.MONTH) MONTH_ONLY else YEAR_ONLY
+        if (preferred != null && preferred.family == family && preferred.withCountry) return preferred
+        return if (family == Family.MONTH) MONTH_SUFFIX else YEAR_COUNTRY_SUFFIX
+    }
+
     companion object {
+        /** Einträge der Auswahl je Schalterstellung, Reihenfolge Monat, Jahr, Struktur beibehalten (UX -451 Abschnitt 2) */
+        fun choices(countryOn: Boolean): List<FolderLayout> =
+            if (countryOn) listOf(MONTH_SUFFIX, COUNTRY_FOLDER, COUNTRY_SUBFOLDER, YEAR_COUNTRY_SUFFIX, YEAR_COUNTRY_SUBFOLDER, FLAT)
+            else listOf(MONTH_ONLY, YEAR_ONLY, FLAT)
+
         /** Für DB-Werte: unbekannt/leer = V1 (nur beim Lesen aus der DB; Sicherungen siehe [parse]) */
         fun of(code: String?): FolderLayout = parse(code) ?: MONTH_SUFFIX
 
@@ -121,7 +182,7 @@ data class Profile(
     val smbPasswordEnc: String = "",
     /** Relative Pfade (MediaStore RELATIVE_PATH), zeilengetrennt, z. B. "DCIM/Camera/" */
     val sourceFolders: String = "",
-    /** Erlaubte WLAN-Namen, zeilengetrennt */
+    /** Altfeld (seit 0.19.0 ohne Funktion, wird geleert und nicht mehr gesichert); die Spalte bleibt bestehen */
     val wifiSsids: String = "",
     val includeImages: Boolean = true,
     val includeVideos: Boolean = true,
@@ -139,9 +200,9 @@ data class Profile(
     /** Löschungen auf die Gegenseite übernehmen (in deren .LeoSync-Papierkorb) */
     val propagateDeletes: Boolean = false,
     val conflictMode: String = ConflictMode.ASK.name,
-    /** Whitelist (Muster wie *.pdf), zeilen-/kommagetrennt; leer = alles */
+    /** Einschlussmuster (wie *.pdf), zeilen-/kommagetrennt; leer = alles */
     val includePatterns: String = "",
-    /** Blacklist (Muster wie Thumbs.db, *.tmp) */
+    /** Ausschlussmuster (wie Thumbs.db, *.tmp) */
     val excludePatterns: String = "",
     /** Wie oft auf Änderungen geprüft wird, solange im WLAN (Minuten, nur MIRROR) */
     val remotePollMinutes: Int = 60,
@@ -174,7 +235,6 @@ data class Profile(
     fun encryption(): SmbEncryption = SmbEncryption.parse(smbEncryption)
     fun layout(): FolderLayout = FolderLayout.of(folderLayout)
     fun folders(): List<String> = splitLines(sourceFolders)
-    fun ssids(): List<String> = splitLines(wifiSsids)
     /** Erkennungsart: seit 0.19.0 immer GUID */
     fun pcMode(): com.sync2pc.app.sync.PcCheckMode = com.sync2pc.app.sync.PcCheckMode.parse(pcCheck)
     fun delete(): DeleteMode = if (type() == ProfileType.PHOTOS) DeleteMode.of(deleteMode) else DeleteMode.KEEP

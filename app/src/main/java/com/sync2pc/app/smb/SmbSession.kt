@@ -179,13 +179,20 @@ class SmbSession private constructor(
          */
         @Volatile var pcStore: PcStore? = null
 
+        /**
+         * Pause nach einer Fehlanmeldung (SYNC-20261120-517), wird in [com.sync2pc.app.App] gesetzt. Wirkt zentral in [PcLogin.connect]:
+         * jeder automatische Zugriff ([PcAccess.AUTO], Standard von [open]) für einen pausierten PC und ein pausiertes Konto wirft
+         * [SmbLoginPausedException], ohne zu verbinden. Ohne Wert (Tests) keine Pause.
+         */
+        @Volatile var loginPause: com.sync2pc.app.sync.LoginPause? = null
+
         /** smbj-Verbindung hinter der Schnittstelle von [PcLogin] (Aushandlung hier, Anmeldung erst in [authenticate]) */
         private class SmbLink(
             private val client: SMBClient, private val connection: Connection, private val profile: Profile,
             private val guard: SessionGuard? = null,
         ) : PcLink<Session> {
             override fun serverGuid(): String? = connection.getConnectionContext().getServerGuid()?.toString()
-            // smbj 0.13.0: Dialekt SMB 3.x und ConnectionContext.supportsEncryption() (3.1.1: Verfahren ausgehandelt;
+            // smbj 0.14.0: Dialekt SMB 3.x und ConnectionContext.supportsEncryption() (3.1.1: Verfahren ausgehandelt;
             // 3.0/3.0.2: Client-Fähigkeit [nur mit withEncryptData(true)] und Server-Fähigkeit)
             override fun encryptionAvailable(): Boolean = try {
                 val cc = connection.getConnectionContext()
@@ -290,7 +297,7 @@ class SmbSession private constructor(
             onChangedGuid: ((host: String, oldGuid: String, newGuid: String) -> Boolean)?,
             authenticate: Boolean, seen: PcSeen? = null,
         ): PcChecked<Session> = PcLogin.connect(
-            profile, host, SmbTransport(config, profile), pcStore, access, learn, learnNetOk, onChangedGuid, authenticate, seen,
+            profile, host, SmbTransport(config, profile), pcStore, access, learn, learnNetOk, onChangedGuid, authenticate, seen, loginPause,
         )
 
         /**
@@ -466,11 +473,36 @@ class SmbSession private constructor(
 
     /**
      * Kennzeichen des Laufwerks hinter der Freigabe (B12, SYNC-20261114-341, Variante B): Erstellungszeit des Freigabe-Stamms in
-     * Sekunden. smbj 0.13.0 bietet die Volume-Seriennummer nicht öffentlich an. Null = keine Aussage (Abfrage scheitert, Wert fehlt oder
+     * Sekunden (altes Kennzeichen, bleibt bestehen). Null = keine Aussage (Abfrage scheitert, Wert fehlt oder
      * unsinnig): dann nie blockieren und nichts merken. Kein Schutz gegen gezielte Angreifer (faelschbar).
      */
     fun volumeStamp(): Long? = try {
         com.sync2pc.app.mirror.VolumeStamp.fromMillis(share.getFileInformation("").basicInformation.creationTime?.toEpochMillis())
+    } catch (e: Exception) { null }
+
+    /**
+     * Zweites Kennzeichen (SYNC-20261120-522): Seriennummer und Erstellungszeit des Datenträgers (FileFsVolumeInformation), abgefragt am
+     * Basisordner des Profils (so wird auch ein im Unterordner eingehängter Datenträger erkannt), sonst am Freigabe-Stamm. Null = keine
+     * Aussage (Abfrage scheitert, Seriennummer 0, Zeit fehlend oder vor 1980): dann nie blockieren. Die Kennung trägt die Ebene
+     * («b:» Basisordner, «r:» Stamm; SYNC-20261120-531): Manche Server liefern die Erstellungszeit des abgefragten Verzeichnisses, dann
+     * unterscheiden sich Stamm und Basisordner, ohne dass das Laufwerk gewechselt hat (Basisordner entsteht erst im ersten Lauf).
+     */
+    fun volumeId(): String? = try {
+        val base = path()
+        val dir = if (base.isNotEmpty() && share.folderExists(base)) base else ""
+        val info = share.openDirectory(
+            dir, EnumSet.of(AccessMask.FILE_READ_ATTRIBUTES), null, SMB2ShareAccess.ALL, SMB2CreateDisposition.FILE_OPEN, null
+        ).use { d ->
+            val out = share.queryInfo(
+                d.fileId, com.hierynomus.mssmb2.messages.SMB2QueryInfoRequest.SMB2QueryInfoType.SMB2_0_INFO_FILESYSTEM, null, null,
+                com.hierynomus.msfscc.FileSystemInformationClass.FileFsVolumeInformation
+            ).outputBuffer
+            com.hierynomus.msfscc.fileinformation.VolumeInfo.parseFileFsVolumeInformation(
+                com.hierynomus.protocol.commons.buffer.Buffer.PlainBuffer(out, com.hierynomus.protocol.commons.buffer.Endian.LE)
+            )
+        }
+        com.sync2pc.app.mirror.VolumeStamp.volumeId(info.volumeSerialNumber, info.volumeCreationTime?.toEpochMillis())
+            ?.let { com.sync2pc.app.mirror.VolumeStamp.withLevel(it, fromBase = dir.isNotEmpty()) }
     } catch (e: Exception) { null }
 
     /** Grösse und Änderungszeit einer Datei, null wenn nicht vorhanden */
@@ -634,14 +666,14 @@ class SmbSession private constructor(
 
     /**
      * Lädt eine Datei hoch: zuerst in "<name>.s2ptmp", danach Umbenennung.
-     * Eine angefangene Temp-Datei wird nur fortgesetzt, wenn sie zur aktuellen Version passt (seit 0.4.1:
-     * kleiner als die Datei und die Datei seit dem letzten Schreiben der Temp-Datei nicht geändert, siehe
-     * [com.sync2pc.app.mirror.TransferPlan.resumeOffset]). Nach einem Fortsetzen wird die Temp-Datei vor dem
+     * Eine angefangene Temp-Datei wird nur fortgesetzt, wenn [mayResume] es erlaubt (seit SYNC-20261120-498: gespeicherte
+     * Identität der Quelldatei vom Neubeginn gleich der aktuellen, Temp-Datei kleiner als die Quelle; kein Uhrenvergleich, siehe
+     * [com.sync2pc.app.mirror.TransferIntegrity.mayResume]). Nach einem Fortsetzen wird die Temp-Datei vor dem
      * Umbenennen mit [expectedHash] (Teil-Hash) geprüft; passt er nicht, wird sie verworfen.
      * @param openInput liefert einen Stream ab dem gegebenen Offset
      * @param onProgress Bytes dieser Datei bisher
      * @param checkCancel wirft eine Exception, wenn abgebrochen werden soll
-     * @param modifiedMillis ursprüngliches Änderungsdatum, wird auf der Zieldatei gesetzt und für das Fortsetzen geprüft
+     * @param modifiedMillis ursprüngliches Änderungsdatum, wird auf der Zieldatei gesetzt (kein Teil der Fortsetzen-Entscheidung mehr)
      * @param sourceChanged Prüfung kurz vor dem Umbenennen: Hat sich die Quelle geändert, wird die Temp-Datei gelöscht und
      *   [com.sync2pc.app.mirror.SourceChangedException] geworfen (SYNC-20261111-202)
      * @return Stelle, ab der fortgesetzt wurde (0 = neu)
@@ -661,15 +693,25 @@ class SmbSession private constructor(
         sourceChanged: (() -> Boolean)? = null,
         /** false = die Zieldatei auf dem PC hat sich seit dem Einlesen geändert (Ordner-Spiegelung, -333); null = keine Prüfung */
         targetUnchanged: (() -> Boolean)? = null,
+        /** true = die vorhandene Teildatei dieser Grösse darf fortgesetzt werden (gespeicherte Identität der Quelldatei stimmt, -498); null = nie */
+        mayResume: ((tmpSize: Long) -> Boolean)? = null,
+        /** läuft vor jedem Neubeginn, vor dem Anlegen der Teildatei: Identität der Quelldatei dauerhaft speichern; wirft bei Misserfolg */
+        onFresh: (() -> Unit)? = null,
     ): Long {
         val tempPath = finalPath + TEMP_SUFFIX
         val tmp = stat(tempPath)
-        var offset = if (tmp == null) 0L else com.sync2pc.app.mirror.TransferPlan.resumeOffset(
-            tmp.size, tmp.modified, size, modifiedMillis ?: 0L
-        )
-        // Ohne Prüfmöglichkeit nie fortsetzen (sonst könnte eine Mischung aus zwei Versionen entstehen)
-        if (expectedHash == null) offset = 0L
+        // Fortsetzen nur, wenn der Aufrufer es anhand der gespeicherten Identität der Quelldatei erlaubt (SYNC-20261120-498,
+        // R-T1/R-I6): kein Uhrenvergleich Handy/PC. Ohne Prüfmöglichkeit (expectedHash) oder ohne Rückruf nie fortsetzen
+        // (sonst könnte eine Mischung aus zwei Versionen entstehen).
+        var offset = com.sync2pc.app.mirror.TransferIntegrity.uploadResumeOffset(tmp?.size, expectedHash != null, mayResume)
         val resumedAt = offset
+        if (offset == 0L) {
+            // Neubeginn: eine nicht fortsetzbare Teildatei ZUERST entfernen, dann die Identität dauerhaft speichern, dann die neue
+            // Teildatei anlegen. Sonst könnte eine alte Teildatei unter der Identität der neuen Quelle liegen bleiben, wenn das
+            // Anlegen scheitert. Scheitert das Speichern, wird nichts angelegt (Fehler wie beim Download).
+            if (tmp != null) share.rm(tempPath)
+            onFresh?.invoke()
+        }
         val disposition = if (offset > 0) SMB2CreateDisposition.FILE_OPEN else SMB2CreateDisposition.FILE_OVERWRITE_IF
         share.openFile(
             tempPath,

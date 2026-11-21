@@ -194,10 +194,10 @@ object Notifications {
      * Fortschrittsanzeige im Zustand "Pausiert" (WLAN weg). Bleibt stehen, bis der Sync weiterläuft.
      * Reine Anzeige – Wegwischen hat keinen Einfluss auf das automatische Fortsetzen.
      */
-    fun pausedNotification(context: Context, last: SyncProgress?, wifiNames: String, reason: String? = null): Notification {
+    fun pausedNotification(context: Context, last: SyncProgress?, reason: String? = null): Notification {
         val pct = if (last != null && last.totalBytes > 0) ((last.doneBytes * 100) / last.totalBytes).toInt().coerceIn(0, 100) else 0
         val title = str(R.string.log_status_paused) + (last?.let { " – ${it.profileName}" } ?: "")
-        val text = (reason ?: (if (wifiNames.isNotBlank()) str(R.string.notif_wait_wifi_named, wifiNames) else str(R.string.notif_wait_wifi))) +
+        val text = (reason ?: str(R.string.notif_wait_wifi)) +
             (if (last != null && last.totalFiles > 0) " · " + str(R.string.notif_paused_files, last.doneFiles, last.totalFiles) else "")
         val view = RemoteViews(context.packageName, R.layout.notification_paused).apply {
             setTextViewText(R.id.notif_title, title)
@@ -220,10 +220,10 @@ object Notifications {
     }
 
     /** Fallback ohne Vordergrunddienst (falls Android den Start gerade nicht erlaubt) */
-    fun showPaused(context: Context, last: SyncProgress?, wifiNames: String, reason: String? = null) {
+    fun showPaused(context: Context, last: SyncProgress?, reason: String? = null) {
         if (!canPost(context)) return
         try {
-            NotificationManagerCompat.from(context).notify(ID_PAUSED, pausedNotification(context, last, wifiNames, reason))
+            NotificationManagerCompat.from(context).notify(ID_PAUSED, pausedNotification(context, last, reason))
         } catch (ignored: SecurityException) {}
     }
 

@@ -11,6 +11,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
@@ -48,6 +49,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -184,6 +186,12 @@ internal fun PhotoOptionsCard(pState: MutableState<Profile>, onRequestFull: () -
             str(R.string.profile_delete_final_hint),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
         )
+        // Android 10 hat keinen Papierkorb: «In den Papierkorb verschieben» löscht dort endgültig (SYNC-20261120-502);
+        // nur Hinweis, das Verhalten der Löschung bleibt unverändert
+        if (p.delete() == DeleteMode.TRASH && android.os.Build.VERSION.SDK_INT < 30) Text(
+            str(R.string.profile_delete_trash_android10_hint),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+        )
         // Prüfstufe nach dem Hochladen (0.9.0)
         Text(str(R.string.profile_verify), style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.padding(top = 8.dp))
@@ -213,34 +221,102 @@ internal fun PhotoOptionsCard(pState: MutableState<Profile>, onRequestFull: () -
     }
 }
 
+/**
+ * Block «Heimatland» in der Karte «Ordnerstruktur» (SYNC-20261120-481, UX -480 §5). [editable] (global noch nicht festgelegt):
+ * Erklärung und Auswahl ohne Vorbelegung, bei [error] (Weiter/Speichern ohne Wahl) roter Text mit Warnsymbol und Scrollen zum
+ * Feld ([scrollTick] > 0). Sonst reine Anzeige mit Hinweis auf die Einstellung.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun HomeCountryBlock(homeIso: String?, editable: Boolean, error: Boolean, scrollTick: Int, onPick: (String) -> Unit) {
+    if (editable) {
+        val requester = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+        LaunchedEffect(scrollTick) { if (scrollTick > 0) requester.bringIntoView() }
+        Text(str(R.string.profile_home_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+        Hint(str(R.string.profile_home_ask))
+        Column(Modifier.fillMaxWidth().bringIntoViewRequester(requester)) {
+            HomeCountryField(homeIso, str(R.string.home_choose), onPick, error = if (error) str(R.string.wizard_missing_home) else null)
+        }
+        Hint(str(R.string.profile_home_ask_more))
+    } else if (homeIso != null) {
+        val name = homeCountryName(homeIso, null)
+        Text(
+            if (homeIso.isEmpty()) str(R.string.profile_home_value_none) else str(R.string.profile_home_value, name),
+            style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 8.dp),
+        )
+        Hint(str(R.string.profile_home_set_more))
+    }
+}
+
 /** Beispielpfad je Ordnerstruktur (Text in den Sprachdateien) */
 private fun layoutExample(l: com.sync2pc.app.data.FolderLayout): String = str(when (l) {
     com.sync2pc.app.data.FolderLayout.MONTH_SUFFIX -> R.string.profile_layout_ex_month_suffix
     com.sync2pc.app.data.FolderLayout.COUNTRY_FOLDER -> R.string.profile_layout_ex_country_folder
     com.sync2pc.app.data.FolderLayout.COUNTRY_SUBFOLDER -> R.string.profile_layout_ex_country_subfolder
+    com.sync2pc.app.data.FolderLayout.MONTH_ONLY -> R.string.profile_layout_ex_month_only
+    com.sync2pc.app.data.FolderLayout.YEAR_ONLY -> R.string.profile_layout_ex_year_only
+    com.sync2pc.app.data.FolderLayout.YEAR_COUNTRY_SUFFIX -> R.string.profile_layout_ex_year_country_suffix
+    com.sync2pc.app.data.FolderLayout.YEAR_COUNTRY_SUBFOLDER -> R.string.profile_layout_ex_year_country_subfolder
+    com.sync2pc.app.data.FolderLayout.FLAT -> R.string.profile_layout_ex_flat
 })
 
 /**
  * Fotos-Profil: Ordnerstruktur auf dem PC (SYNC-20261109-085, DEC-148/151: Wertfeld mit Auswahlliste).
+ * Schalter «Nach Land sortieren» über dem Wertfeld (SYNC-20261117-454, UX -451 Variante A): wählt zwischen Codes,
+ * die Auswahl zeigt nur die zur Stellung passenden Einträge; bei «Struktur beibehalten» ausgegraut.
  * [lockedText] != null = nur Anzeige mit diesem Hinweis (nach dem ersten Sync oder während eines Laufs);
  * [adoptedFrom] = Name des Profils, dessen Struktur wegen gleichem Ziel übernommen wurde.
  */
 @Composable
 internal fun FolderLayoutCard(
     layout: com.sync2pc.app.data.FolderLayout, lockedText: String?, adoptedFrom: String?, pickable: Boolean = true,
+    // Heimatland (SYNC-20261120-481, UX -480 §5): [homeIso] = Wert (null = nicht festgelegt/gewählt, "" = «Kein Heimatland»);
+    // [homeEditable] = noch nicht global festgelegt -> Auswahl (Pflicht im Assistenten), sonst reine Anzeige mit Hinweis
+    homeIso: String? = null, homeEditable: Boolean = false, homeError: Boolean = false, homeScrollTick: Int = 0,
+    onHomePick: (String) -> Unit = {},
     onPick: (com.sync2pc.app.data.FolderLayout) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
+    val countryHintRes = if (homeIso == "") R.string.profile_layout_country_hint_none else R.string.profile_layout_country_hint
+    val flat = layout == com.sync2pc.app.data.FolderLayout.FLAT
+    // Stellung des Schalters: aus dem Code; bei «Struktur beibehalten» bleibt die letzte Stellung (Standard an)
+    // rememberSaveable (SYNC-20261120-467): bleibt über Konfigurationswechsel erhalten
+    var lastCountryOn by rememberSaveable { mutableStateOf(true) }
+    // Zuletzt gewählte Variante mit Land je Familie, damit an -> aus -> an sie wiederherstellt (UX -451 §4.1);
+    // gespeichert als Liste der Codes
+    val lastWithCountry = rememberSaveable(saver = androidx.compose.runtime.saveable.Saver<androidx.compose.runtime.snapshots.SnapshotStateMap<com.sync2pc.app.data.FolderLayout.Family, com.sync2pc.app.data.FolderLayout>, ArrayList<String>>(
+        save = { m -> ArrayList(m.values.map { it.code }) },
+        restore = { l -> mutableStateMapOf<com.sync2pc.app.data.FolderLayout.Family, com.sync2pc.app.data.FolderLayout>().also { m ->
+            l.mapNotNull { com.sync2pc.app.data.FolderLayout.parse(it) }.forEach { m[it.family] = it }
+        } },
+    )) { mutableStateMapOf<com.sync2pc.app.data.FolderLayout.Family, com.sync2pc.app.data.FolderLayout>() }
+    LaunchedEffect(layout) {
+        if (!flat) lastCountryOn = layout.withCountry
+        if (layout.withCountry) lastWithCountry[layout.family] = layout
+    }
+    val countryOn = if (flat) lastCountryOn else layout.withCountry
+    val editable = lockedText == null && pickable
     SectionCard(str(R.string.profile_layout_title)) {
+        SwitchRow(
+            title = str(R.string.profile_layout_country_switch),
+            checked = countryOn,
+            subtitle = str(if (flat) R.string.profile_layout_country_flat else countryHintRes),
+            enabled = editable && !flat,
+        ) { on -> onPick(layout.switchCountry(on, lastWithCountry[layout.family])) }
         val value = layout.label
-        if (lockedText == null && pickable) ValueField(str(R.string.profile_layout_title), value) { open = true }
+        if (editable) ValueField(str(R.string.profile_layout_title), value) { open = true }
         else Column {
             Text(str(R.string.profile_layout_title), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(value, style = MaterialTheme.typography.bodyLarge)
         }
         Hint(layoutExample(layout))
-        Hint(str(R.string.profile_layout_example_none))
+        // «Ohne Land» nur bei Strukturen mit Land (Heimatland und Fotos ohne Standort)
+        if (layout.withCountry) Hint(str(
+            if (layout.family == com.sync2pc.app.data.FolderLayout.Family.YEAR) R.string.profile_layout_example_none_year
+            else R.string.profile_layout_example_none))
+        if (layout.withCountry) HomeCountryBlock(homeIso, homeEditable, homeError, homeScrollTick, onHomePick)
+        if (flat) Hint(str(R.string.profile_layout_flat_hint))
         if (adoptedFrom != null) Hint(str(R.string.profile_layout_adopted, adoptedFrom))
         Hint(lockedText ?: str(R.string.profile_layout_hint))
     }
@@ -248,8 +324,9 @@ internal fun FolderLayoutCard(
         onDismissRequest = { open = false },
         title = { Text(str(R.string.profile_layout_pick_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                com.sync2pc.app.data.FolderLayout.entries.forEach { l ->
+            // Scrollbar: sechs Einträge mit Beispielen sind bei Schrift 2,0 höher als der Bildschirm (UX -451 §9)
+            DialogScroll(spacing = Arrangement.spacedBy(4.dp)) {
+                com.sync2pc.app.data.FolderLayout.choices(countryOn).forEach { l ->
                     Row(
                         Modifier.fillMaxWidth().clickable { onPick(l); open = false },
                         verticalAlignment = Alignment.CenterVertically,
@@ -261,7 +338,8 @@ internal fun FolderLayoutCard(
                         }
                     }
                 }
-                Hint(str(R.string.profile_layout_example_none))
+                // Heimatland und Fotos ohne Standort (gilt für Monat und Jahr; die Beispiele stehen je Eintrag)
+                if (countryOn) Hint(str(countryHintRes))
                 Hint(str(R.string.profile_layout_hint))
             }
         },

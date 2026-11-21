@@ -48,6 +48,44 @@ class TransferIntegrityTest {
         assertFalse(TransferIntegrity.identityKey(7, "a") == TransferIntegrity.identityKey(8, "a"))
     }
 
+    // ---- SYNC-20261120-498: Fortsetzen eines Uploads nur mit gespeicherter Identität der Handy-Quelldatei ----
+    private val src = Stamp(1000, 5_000) // Quelle (Grösse, Zeit in ms) beim Neubeginn gespeichert
+
+    @Test fun uploadResumesWhenSourceUnchanged() {
+        assertEquals(400L, TransferIntegrity.uploadResumeOffset(400, true) { TransferIntegrity.mayResume(it, src, src) })
+    }
+
+    @Test fun uploadRestartsWhenSourceChangedDuringEarlierUpload() {
+        // Version A (Zeit 5000) wurde begonnen, während des Uploads wurde die Datei zu B (Zeit 6000, gleiche Grösse): neu
+        val nowB = Stamp(1000, 6_000)
+        assertEquals(0L, TransferIntegrity.uploadResumeOffset(400, true) { TransferIntegrity.mayResume(it, src, nowB) })
+        // Grösse geändert
+        assertEquals(0L, TransferIntegrity.uploadResumeOffset(400, true) { TransferIntegrity.mayResume(it, src, Stamp(1200, 5_000)) })
+    }
+
+    @Test fun uploadRestartsWithSameSizeButOtherTime() {
+        assertEquals(0L, TransferIntegrity.uploadResumeOffset(400, true) { TransferIntegrity.mayResume(it, Stamp(1000, 5_000), Stamp(1000, 5_001)) })
+    }
+
+    @Test fun uploadNeverResumesWithoutTimeOrEntry() {
+        val noTime = Stamp(1000, 0)
+        assertEquals("Zeit 0", 0L, TransferIntegrity.uploadResumeOffset(400, true) { TransferIntegrity.mayResume(it, noTime, noTime) })
+        assertEquals("kein Eintrag (Teildatei aus früherer Version)", 0L,
+            TransferIntegrity.uploadResumeOffset(400, true) { TransferIntegrity.mayResume(it, null, src) })
+    }
+
+    @Test fun uploadTmpMustBePartial() {
+        assertEquals("keine Teildatei", 0L, TransferIntegrity.uploadResumeOffset(null, true) { TransferIntegrity.mayResume(it, src, src) })
+        assertEquals("leer", 0L, TransferIntegrity.uploadResumeOffset(0, true) { TransferIntegrity.mayResume(it, src, src) })
+        assertEquals("gleich gross", 0L, TransferIntegrity.uploadResumeOffset(1000, true) { TransferIntegrity.mayResume(it, src, src) })
+        assertEquals("grösser", 0L, TransferIntegrity.uploadResumeOffset(1500, true) { TransferIntegrity.mayResume(it, src, src) })
+    }
+
+    @Test fun uploadNeverResumesWithoutHashOrCallback() {
+        assertEquals("kein Teil-Hash der Quelle", 0L, TransferIntegrity.uploadResumeOffset(400, false) { true })
+        assertEquals("kein Rückruf", 0L, TransferIntegrity.uploadResumeOffset(400, true, null))
+    }
+
     // ---- R-T2: Teil-Hash ab 4 MiB und nach jedem Fortsetzen ----
     @Test fun hashCheckAfterResumeAndFromFourMiB() {
         val four = TransferIntegrity.HASH_MIN_BYTES

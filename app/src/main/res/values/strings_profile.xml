@@ -14,7 +14,7 @@
     <string name="profile_name">Profile name</string>
     <string name="profile_active">Profile active</string>
     <string name="profile_type_mirror">Type: %1$s – 1:1 mirror with subfolders</string>
-    <string name="profile_type_photos">Type: %1$s – sorted by year and month</string>
+    <string name="profile_type_photos">Type: %1$s</string>
     <string name="profile_local_folder">Folder on the phone</string>
     <string name="profile_no_folder_yet">No folder chosen yet.</string>
     <string name="profile_access_lost">Access lost – please choose again.</string>
@@ -60,6 +60,7 @@
     <string name="profile_after_upload_hint">What happens to the photos on the phone once they are safely on the PC?</string>
     <string name="profile_delete_hint">Files are only removed if the upload was verified (size + checksum). Android asks for confirmation once per run.</string>
     <string name="profile_delete_final_hint">Caution: permanently deleted photos do not go to the gallery trash and cannot be restored on the phone. Afterwards they only exist on the PC.</string>
+    <string name="profile_delete_trash_android10_hint">Android 10 has no trash: after the backup the photos are permanently deleted from the phone.</string>
     <string name="profile_verify">Check after upload</string>
     <string name="profile_verify_hint">Reads the file back from the PC and compares it with the original. More thorough means safer, but slower.</string>
     <string name="profile_verify_required">At least “Low” is required because files are removed from the phone.</string>
@@ -85,8 +86,8 @@
     <string name="profile_section_collapse">Collapse</string>
     <string name="profile_section_collapsed_value">Collapsed, value: %1$s – tap to open</string>
     <string name="profile_guard">Safety brake (optional)</string>
-    <string name="profile_guard_percent" formatted="false">Ask if more than … % would be deleted</string>
-    <string name="profile_guard_hint">If more than this percentage of files would go to the trash at once, the sync stops and asks you first. Default: 20. Regardless of this, LeoSync always asks from 100 deletions at once and when a whole subfolder with more than 5 files would disappear. With at most 5 files in the profile only if all would be deleted.</string>
+    <string name="profile_guard_percent" formatted="false">Ask if more than … % would be deleted or replaced</string>
+    <string name="profile_guard_hint">If more than this percentage of files would go to the trash or be replaced by a changed version from the other side at once, the sync stops and asks you first. Default: 20. Regardless of this, LeoSync always asks from 100 deletions or 100 replaced files at once and when a whole subfolder with more than 5 files would disappear. With at most 5 files in the profile only if all would be deleted or replaced.</string>
     <string name="profile_next">Next</string>
     <string name="profile_optional_hint">The remaining steps are optional – you can already save now.</string>
     <string name="profile_simulation">Simulation</string>
@@ -114,11 +115,30 @@
     <!-- Folder structure of photo profiles (SYNC-20261109-085) -->
     <string name="profile_layout_title">Folder structure</string>
     <string name="profile_layout_pick_title">Choose folder structure</string>
-    <string name="profile_layout_hint">Cannot be changed after the first synchronisation.</string>
+    <string name="profile_layout_hint">The structure and the country switch can no longer be changed after the first synchronisation.</string>
     <string name="profile_layout_example_none">Without a country: 2026\\06\\IMG_1.jpg</string>
+    <string name="profile_layout_example_none_year">Without a country: 2026\\IMG_1.jpg</string>
     <string name="profile_layout_ex_month_suffix">Example: 2026\\06 - Egypt\\IMG_1.jpg</string>
     <string name="profile_layout_ex_country_folder">Example: 2026\\Egypt\\06\\IMG_1.jpg</string>
     <string name="profile_layout_ex_country_subfolder">Example: 2026\\06\\Egypt\\IMG_1.jpg</string>
+    <!-- Country switch, "Year only" and "Keep structure" (SYNC-20261117-454, UX -451) -->
+    <string name="profile_layout_ex_month_only">Example: 2026\\06\\IMG_1.jpg</string>
+    <string name="profile_layout_ex_year_only">Example: 2026\\IMG_1.jpg</string>
+    <string name="profile_layout_ex_year_country_suffix">Example: 2026 - Egypt\\IMG_1.jpg</string>
+    <string name="profile_layout_ex_year_country_subfolder">Example: 2026\\Egypt\\IMG_1.jpg</string>
+    <string name="profile_layout_ex_flat">Example: DCIM\\Camera\\IMG_1.jpg</string>
+    <string name="profile_layout_country_switch">Sort by country</string>
+    <string name="profile_layout_country_hint">Photos taken abroad go into a folder with the country name. Home country and photos without a location stay without a country.</string>
+    <string name="profile_layout_country_hint_none">Photos with a location go into a folder with the country name, including those from your home country. Photos without a location stay without a country.</string>
+    <string name="profile_home_title">Home country</string>
+    <string name="profile_home_ask">Where is home? Photos from here go into the month folder without a country folder, photos from other countries into a folder with the country name. Choose “No home country” if photos from home should get a country folder too.</string>
+    <string name="profile_home_ask_more">This applies to all photo profiles and can be changed later in “Language &amp; colours”.</string>
+    <string name="profile_home_value">Home country: %1$s</string>
+    <string name="profile_home_value_none">Home country: none</string>
+    <string name="profile_home_set_more">Applies to all photo profiles. Change it under “Language &amp; colours”.</string>
+    <string name="wizard_missing_home">Choose your home country or “No home country”.</string>
+    <string name="profile_layout_country_flat">Not available for “Keep structure”: the phone’s folders are kept.</string>
+    <string name="profile_layout_flat_hint">The phone’s folders are kept; there are no year, month or country folders. If you move or rename photos on the phone, they are backed up again in the new folder and the old copy stays on the PC.</string>
     <string name="profile_layout_adopted">Taken over from profile “%1$s”, which uses the same target. All photo profiles of one target must use the same structure.</string>
     <string name="profile_layout_locked">The structure is fixed because files of this profile have already been synchronised. It can no longer be changed.</string>
     <string name="profile_layout_running">The structure cannot be changed while a synchronisation is running. Try again when it has finished.</string>
@@ -130,6 +150,7 @@
     <string name="profile_reset_title">Reset sync status?</string>
     <string name="profile_reset_text">The next sync compares all files with the Share again. With many files this can take a while.</string>
     <string name="profile_reset_done">Reset</string>
+    <string name="sync_running_try_later">A synchronisation is running. Try again when it has finished.</string>
     <string name="profile_reset_button">Reset</string>
 
     <!-- Einleitung je Schritt des Assistenten -->
@@ -152,7 +173,6 @@
     <string name="profile_pc_status_new">The PC is recognised when you save, as soon as it is reachable.</string>
     <string name="profile_pc_learning">Recognising the PC …</string>
     <string name="profile_pc_status_changed">A different PC answered. Tap “Test connection” to check it.</string>
-    <string name="profile_pc_switch_hint">The PC ID is checked now: the connection is tested once.</string>
     <string name="profile_pc_trust_title">Trust a different PC?</string>
     <string name="profile_pc_trust_body">At %1$s a different PC answers than before. Only continue if you reinstalled the PC or replaced it. Your sign-in data is only sent if you trust the new PC.</string>
     <string name="profile_pc_trust_yes">Trust new PC</string>
@@ -189,7 +209,6 @@
     <string name="home_profile_filter_active">Filter active</string>
     <!-- SMB encryption, profile (SYNC-20261111-146 part B) -->
     <string name="enc_title">Encryption</string>
-    <string name="enc_title_value">%1$s · %2$s</string>
     <string name="enc_intro">Protects the transfer to the PC so nobody on the network can read along.</string>
     <string name="enc_value_off">Off</string>
     <string name="enc_value_preferred">If possible</string>

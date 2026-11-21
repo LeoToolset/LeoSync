@@ -7,6 +7,15 @@ import android.provider.Settings
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.sync2pc.app.data.HomeCountry
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -202,43 +211,119 @@ private fun LazyListScope.permissionsPage() {
     // Die Akku-Anleitung (inkl. Hersteller-Hinweisen und Browser-Link) steht in der Akku-Zeile oben, nicht mehr als eigene Karte
 }
 
-// ---- 4. Sprache & Sicherung (bis 0.8.x "App-Einstellungen") ---------------------------------
+// ---- 4. Sprache & Farben (bis 0.8.x "App-Einstellungen", bis 0.21 "Sprache & Sicherung") -------------
 private fun LazyListScope.appPage() {
-    // Reihenfolge (0.9.1): Sprache, Länderordner, Sicherung
+    // Reihenfolge (0.22.0, UX-Freigabe): Sprache, Länderordner, Farben
     item { LanguageCard() }
-    item {
-        val ctx = LocalContext.current
-        val s = remember { GlobalSettings(ctx) }
-        var home by remember { mutableStateOf(s.homeCountryIso) }
-        var geoInfo by remember { mutableStateOf(str(R.string.settings_geo_loading)) }
-        var lookup by remember { mutableStateOf<CountryLookup?>(null) }
-        LaunchedEffect(Unit) {
-            geoInfo = withContext(Dispatchers.IO) {
-                val c = CountryLookup.get(ctx)
-                lookup = c
-                if (c.isAvailable) str(R.string.settings_geo_loaded, c.countryCount)
-                else str(R.string.settings_geo_missing)
-            }
-        }
-        // Gültig: zwei Buchstaben und (sobald die Länderliste geladen ist) ein Code daraus
-        fun validIso(v: String): Boolean = v.length == 2 &&
-            (lookup?.takeIf { it.isAvailable }?.let { it.namesOf(v).isNotEmpty() } ?: true)
-        val homeInvalid = home.isNotEmpty() && !validIso(home) || home.isEmpty()
-        SectionCard(str(R.string.settings_country_folders)) {
-            OutlinedTextField(
-                home,
-                { v -> home = v.filter { it.isLetter() }.take(2).uppercase(); if (validIso(home)) s.homeCountryIso = home },
-                label = { Text(str(R.string.settings_home_country)) },
-                isError = homeInvalid,
-                supportingText = if (homeInvalid) ({ Text(str(R.string.settings_err_country)) }) else null,
-                singleLine = true, modifier = Modifier.fillMaxWidth(),
-            )
-            HintMore(str(R.string.settings_home_country_hint))
-            Hint(geoInfo)
+    item { CountryFoldersCard() }
+    // Farben (SYNC-20261120-478); die Sicherung liegt seit 0.22.0 auf der Seite «Diagnose & Sicherung»
+    // Unter Android < 12 gibt es nur eine Option: Karte ausblenden (SYNC-20261120-492)
+    if (android.os.Build.VERSION.SDK_INT >= ColorMode.MIN_SDK_SYSTEM) item { ColorsCard() }
+}
+
+/**
+ * Karte «Länderordner» (SYNC-20261120-481, UX -480 §3/§4): Heimatland per Auswahl statt Texteingabe. Gespeichert wird erst nach der
+ * Auswahl. Bestätigungsdialog nur bei geändertem Wert und vorhandenem Fotoprofil mit Länderstruktur; das erste Festlegen speichert
+ * ohne Dialog. Die offene Rückfrage steht als Text in rememberSaveable (überlebt Sprach-, Hell/Dunkel- und Schriftwechsel; Wert ist
+ * ein String, kein State-Objekt, vgl. Fehler 0.21.1).
+ */
+@Composable
+private fun CountryFoldersCard() {
+    val ctx = LocalContext.current
+    val s = remember { GlobalSettings(ctx) }
+    val scope = rememberCoroutineScope()
+    var home by remember { mutableStateOf(s.homeCountryIso) }
+    var geoInfo by remember { mutableStateOf(str(R.string.settings_geo_loading)) }
+    var lookup by remember { mutableStateOf<CountryLookup?>(null) }
+    // "?" = keine Rückfrage offen, sonst der gewählte neue Wert ("" = «Kein Heimatland» oder Ländercode)
+    var confirmTo by rememberSaveable { mutableStateOf(NO_CONFIRM) }
+    LaunchedEffect(Unit) {
+        geoInfo = withContext(Dispatchers.IO) {
+            val c = CountryLookup.get(ctx)
+            lookup = c
+            if (c.isAvailable) str(R.string.settings_geo_loaded, c.countryCount)
+            else str(R.string.settings_geo_missing)
         }
     }
-    // Sicherung (Export/Import) seit 0.9.0 hier statt unter "Diagnose"
-    item { BackupSection() }
+    fun apply(new: String) { s.homeCountryIso = new; home = s.homeCountryIso }
+    SectionCard(str(R.string.settings_country_folders)) {
+        HomeCountryField(home, str(R.string.home_not_set), onPick = { new ->
+            val old = home
+            if (new == old) return@HomeCountryField
+            if (old == null) { apply(new); return@HomeCountryField }
+            scope.launch {
+                val hasCountryProfile = withContext(Dispatchers.IO) {
+                    try {
+                        com.sync2pc.app.data.AppDatabase.get(ctx).dao().profiles().any {
+                            it.type() == com.sync2pc.app.data.ProfileType.PHOTOS && it.layout().withCountry
+                        }
+                    } catch (e: Exception) { true } // im Zweifel nachfragen
+                }
+                if (HomeCountry.needsConfirm(old, new, hasCountryProfile)) confirmTo = new else apply(new)
+            }
+        })
+        val h = home
+        if (h == null) {
+            // Meldung statt Hinweis (UX -480 §6): Warnsymbol und Text, nie nur Farbe
+            Row(verticalAlignment = Alignment.Top) {
+                Icon(Icons.Filled.Warning, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
+                Column(Modifier.padding(start = 8.dp)) {
+                    Text(str(R.string.home_unset_title), style = MaterialTheme.typography.titleSmall)
+                    Hint(str(R.string.home_unset_text))
+                }
+            }
+        } else HintMore(str(if (h.isEmpty()) R.string.settings_home_country_hint_none else R.string.settings_home_country_hint))
+        Hint(geoInfo)
+    }
+    val old = home
+    if (confirmTo != NO_CONFIRM && old != null) {
+        val new = confirmTo
+        val oldName = homeCountryName(old, lookup, quoted = true)
+        val newName = homeCountryName(new, lookup, quoted = true)
+        AlertDialog(
+            onDismissRequest = { confirmTo = NO_CONFIRM },
+            title = { DialogTitleText(str(R.string.home_change_title)) },
+            text = {
+                DialogScroll(spacing = Arrangement.spacedBy(8.dp)) {
+                    Text(str(R.string.home_change_intro, oldName, newName))
+                    Text(when (HomeCountry.changeOf(old, new)) {
+                        HomeCountry.Change.COUNTRY_TO_COUNTRY -> str(R.string.home_change_country_to_country, oldName, newName)
+                        HomeCountry.Change.COUNTRY_TO_NONE -> str(R.string.home_change_country_to_none, oldName)
+                        HomeCountry.Change.NONE_TO_COUNTRY -> str(R.string.home_change_none_to_country, newName)
+                    })
+                    Text(str(R.string.home_change_note))
+                }
+            },
+            // «Abbrechen» links (Standard: Zurück-Taste und Tippen ausserhalb brechen ab), «Ändern» rechts als Textbutton
+            dismissButton = { TextButton(onClick = { confirmTo = NO_CONFIRM }) { Text(str(R.string.common_cancel)) } },
+            confirmButton = { TextButton(onClick = { apply(new); confirmTo = NO_CONFIRM }) { Text(str(R.string.home_change_confirm)) } },
+        )
+    }
+}
+
+private const val NO_CONFIRM = "?"
+
+/** Farbwahl: LeoSync-Design (Standard) oder Systemfarben (nur ab Android 12). Wirkt sofort, ohne Neustart. */
+@Composable
+private fun ColorsCard() {
+    val ctx = LocalContext.current
+    val effective = ColorMode.effective(ColorModeState.stored, android.os.Build.VERSION.SDK_INT)
+    val options = buildList {
+        add(ColorMode.LEOSYNC to str(R.string.settings_colors_leosync))
+        if (android.os.Build.VERSION.SDK_INT >= ColorMode.MIN_SDK_SYSTEM) add(ColorMode.SYSTEM to str(R.string.settings_colors_system))
+    }
+    SectionCard(str(R.string.settings_colors)) {
+        options.forEach { (mode, label) ->
+            Row(
+                Modifier.fillMaxWidth().clickable { if (mode != effective) ColorModeState.set(ctx, mode) },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = mode == effective, onClick = null)
+                Text(label, Modifier.padding(start = 8.dp, top = 8.dp, bottom = 8.dp))
+            }
+        }
+        if (options.size > 1) HintMore(str(R.string.settings_colors_hint))
+    }
 }
 
 /**
@@ -297,6 +382,8 @@ private fun LanguageCard() {
 
 // ---- 6. Diagnose ----------------------------------------------------------------------
 private fun LazyListScope.diagnosePage() {
+    // Sicherung (Export/Import) steht seit 0.22.0 hier, als eigene Karte vor den technischen Diagnose-Karten (SYNC-20261120-478)
+    item { BackupSection() }
     item {
         val ctx = LocalContext.current
         val s = remember { GlobalSettings(ctx) }

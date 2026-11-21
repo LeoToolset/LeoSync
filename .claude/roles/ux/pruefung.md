@@ -16,6 +16,8 @@ Prüfe am tatsächlichen Bildschirm: Übersichtlichkeit, Menüführung, Anzahl I
 ## Emulator-Hinweise
 **Hell-/Dunkelmodus wechseln:** nach `.claude/ux/navigation.md`, Abschnitt «Dunkelmodus im Emulator umschalten» (`cmd uimode night yes/no` wirkt auf LeoSync_API29 nicht).
 
+**Aufnahmeregeln (Thema/Sprache umschalten ohne Neustart, Meldungen, Scrollen, Website-Aufnahmen):** gelten auch für UX, Wortlaut in `.claude/roles/qa/emulator.md`, Abschnitt «Aufnahmeregeln im Emulator» (einmal lesen, nicht duplizieren).
+
 **Screenshots sparsam:** vorhandene Screenshots zuerst nutzen; Reihenfolge verkleinerte Gesamtansicht → mittlere Auflösung für Layout → gezielte Ausschnitte für Komponenten → Originalauflösung nur bei echtem Detailbedarf (abgeschnittene Texte, Überlappungen, kleine Icons, Touch-Bereiche). Bei Reviews und Textänderungen nur die geänderten Bereiche prüfen, bei Neugestaltungen das Ganze. Nie Details als geprüft melden, die in der verwendeten Auflösung nicht erkennbar waren.
 
 ## UX-Review nach Implementierung

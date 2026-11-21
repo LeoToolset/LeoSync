@@ -1,19 +1,19 @@
 package com.sync2pc.app.mirror
 
-// White-/Blacklist mit einfachen Mustern (Gross-/Kleinschreibung egal):
+// Einschluss-/Ausschlussmuster, einfache Muster (Gross-/Kleinschreibung egal):
 //   *.pdf        alle PDFs (in jedem Ordner)
 //   Thumbs.db    genau dieser Dateiname
 //   Temp/**      alles im Ordner "Temp" (relativ zum Sync-Ordner)
 //   ?            genau ein Zeichen
 // Muster ohne "/" gelten für den Dateinamen, Muster mit "/" für den relativen Pfad.
-// Whitelist leer = alles erlaubt. Blacklist hat Vorrang.
+// Keine Einschlussmuster = alles erlaubt. Ausschlussmuster haben Vorrang.
 // (Bewusst Zeilenkommentare: "/**" in einem Blockkommentar öffnet in Kotlin einen verschachtelten Kommentar.)
 class FileFilter(include: String, exclude: String) {
     private val inc = parse(include)
     private val exc = parse(exclude) + ALWAYS_EXCLUDED
 
     fun accepts(relPath: String): Boolean {
-        if (inSystemFolder(relPath)) return false // Android-Systemordner .thumbnails in jeder Tiefe, auch gegen eine Whitelist
+        if (inSystemFolder(relPath)) return false // Android-Systemordner .thumbnails in jeder Tiefe, auch gegen ein Einschlussmuster
         val p = relPath.lowercase()
         val name = p.substringAfterLast('/')
         fun matches(rules: List<Pair<Boolean, Regex>>) =

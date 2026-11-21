@@ -33,6 +33,7 @@ import com.sync2pc.app.R
 import com.sync2pc.app.backup.BackupCodec
 import com.sync2pc.app.backup.BackupException
 import com.sync2pc.app.backup.BackupManager
+import com.sync2pc.app.backup.ImportTrust
 import com.sync2pc.app.backup.ParsedBackup
 import com.sync2pc.app.l10n.plural
 import com.sync2pc.app.l10n.str
@@ -62,7 +63,8 @@ fun BackupSection() {
                 val r = BackupManager.export(ctx, uri, includeSync, pw1.ifEmpty { null })
                 Toast.makeText(ctx, plural(R.plurals.backup_exported, r.profiles) +
                     (if (includeSync) ", " + plural(R.plurals.backup_exported_sync, r.synced) else "") +
-                    ", " + str(if (r.withPasswords) R.string.backup_passwords_encrypted else R.string.backup_without_passwords),
+                    ", " + str(if (r.withPasswords) R.string.backup_passwords_encrypted else R.string.backup_without_passwords) +
+                    (if (r.unreadablePasswords.isNotEmpty()) ". " + str(R.string.backup_passwords_unreadable, r.unreadablePasswords.joinToString(", ")) else ""),
                     Toast.LENGTH_LONG).show()
             } catch (e: Exception) {
                 Toast.makeText(ctx, str(R.string.log_export_failed, e.message ?: ""), Toast.LENGTH_LONG).show()
@@ -125,13 +127,16 @@ fun BackupSection() {
                         append("\n\n").append(str(R.string.backup_skipped_layout_unknown, r.skippedLayoutUnknown.joinToString(", ")))
                     if (r.overlapping.isNotEmpty())
                         append("\n\n").append(str(R.string.backup_overlapping, r.overlapping.joinToString(", ")))
+                    if (r.confirmPc.isNotEmpty())
+                        append("\n\n").append(str(R.string.backup_confirm_pc, r.confirmPc.joinToString(", ")))
                     if (r.withoutPassword.isNotEmpty())
                         append("\n\n").append(str(R.string.backup_without_password, r.withoutPassword.joinToString(", ")))
                     if (r.needFolder.isNotEmpty())
                         append("\n\n").append(str(R.string.backup_need_folder, r.needFolder.joinToString(", ")))
                 }
             } catch (e: Exception) {
-                Toast.makeText(ctx, str(R.string.backup_import_failed, e.message ?: ""), Toast.LENGTH_LONG).show()
+                val prefix = if (e is com.sync2pc.app.backup.BackupBusyException) R.string.backup_import_unavailable else R.string.backup_import_failed
+                Toast.makeText(ctx, str(prefix, e.message ?: ""), Toast.LENGTH_LONG).show()
             } finally {
                 busy = null; importJson = null
             }
@@ -211,8 +216,21 @@ fun BackupSection() {
                         style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                     // SYNC-20261112-252 P5: DialogScroll zeigt Scrollbalken und Verlauf, damit «Erstellt: …» bei Schrift 2,0 nicht halb verdeckt wirkt
                     DialogScroll(spacing = Arrangement.spacedBy(6.dp)) {
+                        // SYNC-20261120-515: nicht bestätigte Datei (kein Format 2 mit geprüfter Prüfsumme) = Warnung in der Fehlerfarbe
+                        if (!b.verified) {
+                            Text(str(R.string.backup_unverified_warn), color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            if (b.formatVersion < 2) Text(str(R.string.backup_old_format_hint), color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodyMedium)
+                        }
                         Text(str(R.string.backup_created, formatTime(c.createdAt), c.appVersion))
                         Text(str(R.string.backup_profiles, c.profiles.joinToString(", ") { it.name }.ifEmpty { str(R.string.home_profile_none) }))
+                        // Ziele je Profil: PC und Freigabe aus dem Pfad, Benutzer mit Domäne
+                        for (p in c.profiles) {
+                            val target = ImportTrust.target(p).ifEmpty { "–" }
+                            val user = ImportTrust.user(p)
+                            Text(if (user.isEmpty()) str(R.string.backup_target, p.name, target) else str(R.string.backup_target_user, p.name, target, user))
+                        }
                         if (c.synced.size + c.mirrorStates.size > 0) Text(plural(R.plurals.backup_sync_status, c.synced.size + c.mirrorStates.size))
                         Text(str(when (b.passwordOk) {
                             true -> R.string.backup_pw_taken

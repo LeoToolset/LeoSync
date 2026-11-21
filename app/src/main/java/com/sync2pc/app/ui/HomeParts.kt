@@ -3,6 +3,8 @@ package com.sync2pc.app.ui
 import com.sync2pc.app.data.RunStatus
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -40,7 +42,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -360,7 +365,14 @@ internal fun StatusCard(
             if (isRunning) OutlinedButton(onClick = onCancel, modifier = w) { Text(str(R.string.common_pause), maxLines = 1) }
             // Befristete Pause -> "Fortsetzen"; "für immer" -> weiterhin manuell synchronisieren können
             else if (userPaused && userPausedUntil != Long.MAX_VALUE) Button(onClick = onResume, modifier = w) { Text(str(R.string.home_resume), maxLines = 1) }
-            else Button(onClick = onSync, enabled = hasProfiles, modifier = w) { Text(str(R.string.home_sync), maxLines = 1) }
+            // SYNC-20261120-478: Gelb nur für die Hauptaktion; fest #FFD21F/#273443, auch unter Systemfarben (UX -479)
+            else Button(
+                onClick = onSync, enabled = hasProfiles, modifier = w,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = LocalLeoSyncExtraColors.current.syncButton,
+                    contentColor = LocalLeoSyncExtraColors.current.onSyncButton,
+                ),
+            ) { Text(str(R.string.home_sync), maxLines = 1) }
             // "Simulieren" ist seit 0.3.6 pro Profil im Profil-Bildschirm
         }
     }
@@ -389,11 +401,9 @@ private fun StatusHeadline(headline: HomeHeadline, attentionCount: Int, errors: 
     if (text.isEmpty()) return
     val warn = HomeStatus.showsWarning(headline)
     // SYNC-20261115-418 H: Fehler rot, Warnung (Stufe 4 und 5) im Warnton passend zur gelben Kachel; das Warnsymbol bleibt (Farbe nie allein)
-    val dark = androidx.compose.foundation.isSystemInDarkTheme()
     val color = when (headline) {
         HomeHeadline.ERRORS -> MaterialTheme.colorScheme.error
-        HomeHeadline.ATTENTION, HomeHeadline.MESSAGES ->
-            if (dark) androidx.compose.ui.graphics.Color(0xFFFFC857) else androidx.compose.ui.graphics.Color(0xFF8A5A00)
+        HomeHeadline.ATTENTION, HomeHeadline.MESSAGES -> LocalLeoSyncExtraColors.current.warning
         else -> MaterialTheme.colorScheme.onSurface
     }
     Row(
@@ -490,6 +500,33 @@ internal fun GuardBody(g: Guard, profileName: String, onChooseFolder: () -> Unit
                     }
                     Hint(str(R.string.guard_keep_hint))
                 }
+                GuardKind.MASS_CHANGE -> {
+                    // SYNC-20261120-505/-512: Hauptaktion «Jetzt nicht» (sicher, nur Hinweis, die Karte bleibt stehen, das Profil ruht);
+                    // Zweitaktion «Trotzdem übertragen» = einmalige Freigabe, bei ausgeschaltetem Versionsschutz erst nach Bestätigung
+                    var stay by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                    var confirmChange by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                    Button(onClick = { stay = true }, modifier = full) { Text(str(R.string.guard_not_now)) }
+                    OutlinedButton(
+                        onClick = { if (g.changeTrashed) onChoice(MirrorGuard.Choice.CHANGE_ANYWAY) else confirmChange = true },
+                        modifier = full,
+                    ) { Text(str(R.string.guard_change_anyway)) }
+                    // SYNC-20261120-528: nach «Jetzt nicht» nur «Nichts wurde übertragen…», nicht zusätzlich der Hinweis darunter
+                    if (stay) Hint(str(R.string.guard_not_now_stay)) else Hint(str(R.string.guard_change_hint))
+                    if (confirmChange) androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { confirmChange = false },
+                        title = { DialogTitleText(str(R.string.guard_change_confirm_title)) },
+                        text = {
+                            Column(Modifier.verticalScroll(rememberScrollState())) {
+                                Text(com.sync2pc.app.l10n.plural(R.plurals.guard_change_confirm_text, g.count, g.count))
+                            }
+                        },
+                        confirmButton = {
+                            SafeFirstButtons(str(R.string.prot_cancel), str(R.string.guard_change_anyway), { confirmChange = false }) {
+                                confirmChange = false; onChoice(MirrorGuard.Choice.CHANGE_ANYWAY)
+                            }
+                        },
+                    )
+                }
                 GuardKind.VOLUME_CHANGED -> {
                     // SYNC-20261115-352: Hauptaktion «Nicht synchronisieren» (sicher, die Karte bleibt stehen, das Profil ruht);
                     // Zweitaktion «Ist das richtige Laufwerk – weiter» erst nach Bestätigung
@@ -527,12 +564,14 @@ internal fun GuardBody(g: Guard, profileName: String, onChooseFolder: () -> Unit
 
 @Composable
 internal fun ActionCard(title: String, text: String, button: String, onClick: () -> Unit) {
-    // -239 Punkt 4: Im Dunkelmodus eine abgedunkelte Lila-Fläche (Kontrast Text/Fläche über 9:1) statt der hellen Systemfarbe
-    val dark = androidx.compose.foundation.isSystemInDarkTheme()
+    // SYNC-20261120-478: keine Sonderfarbe Lila mehr. Hell: Hinweisfläche (tertiaryContainer), dunkel: secondaryContainer
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val extra = LocalLeoSyncExtraColors.current
     Card(
         colors = CardDefaults.cardColors(
-            containerColor = if (dark) androidx.compose.ui.graphics.Color(0xFF3A2F52) else MaterialTheme.colorScheme.tertiaryContainer,
-            contentColor = if (dark) androidx.compose.ui.graphics.Color(0xFFEADDFF) else MaterialTheme.colorScheme.onTertiaryContainer,
+            // Dunkel (SYNC-20261120-492): eigener Wert, sonst identisch mit Profilkarte und Meldungskachel
+            containerColor = if (dark) Color(LeoSyncPalette.ACTION_CARD_DARK) else extra.hintContainer,
+            contentColor = if (dark) Color(LeoSyncPalette.ON_ACTION_CARD_DARK) else extra.onHintContainer,
         ),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -649,7 +688,7 @@ internal fun ProfileCard(p: Profile, awaitingFirstStart: Boolean, problem: Probl
             if (p.includePatterns.isNotBlank() || p.excludePatterns.isNotBlank()) Hint(str(R.string.home_profile_filter_active))
             if (awaitingFirstStart && p.enabled) Text(
                 str(R.string.home_profile_awaiting),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary,
+                style = MaterialTheme.typography.bodySmall, color = LocalLeoSyncExtraColors.current.warning,
             )
         }
     }
@@ -667,36 +706,6 @@ internal fun PermissionCard(perms: PermStatus, needs: PermNeeds) {
                 Text(str(R.string.perm_incomplete), style = MaterialTheme.typography.titleMedium)
             }
             PermissionRows(perms, showDone = false, needs = needs, showBattery = false)
-        }
-    }
-}
-
-/** Neutrale Tipp-Karte statt roter Warnung (SYNC-20261115-382): Akku-Ausnahme fehlt, «Nicht jetzt» stellt dauerhaft zurück */
-@Composable
-internal fun BatteryTipCard() {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    var how by remember { mutableStateOf(false) }
-    var hidden by remember { mutableStateOf(false) }
-    if (hidden) return
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.ic_info), null, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(8.dp))
-                Text(str(R.string.battery_tip_title), style = MaterialTheme.typography.titleMedium)
-            }
-            Text(str(R.string.battery_tip_text))
-            androidx.compose.material3.Button(
-                onClick = { BatteryTip.openSettings(ctx) },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(str(R.string.setup_battery_btn)) }
-            androidx.compose.material3.OutlinedButton(onClick = { how = !how }, modifier = Modifier.fillMaxWidth()) { Text(str(R.string.setup_battery_how)) }
-            if (how) BatteryHowTo()
-            androidx.compose.material3.OutlinedButton(
-                onClick = { BatteryTip.skip(ctx); hidden = true }, modifier = Modifier.fillMaxWidth(),
-            ) { Text(str(R.string.battery_tip_later)) }
         }
     }
 }

@@ -107,6 +107,7 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
 - DEC-131: Upload nur mit Hash-Prüfung fortsetzen
 - DEC-192: Ziel auf dem PC auswählen – Freigaben auflisten
 - DEC-234: Gespeicherter Verschlüsselungswert: fehlend = «Bevorzugt», unbekannt = «Erforderlich»
+- DEC-307: smbj 0.14.0 und BouncyCastle 1.87, smbj 0.15.0 zurückgestellt, Laufwerkskennung mit Seriennummer
 
 **5. Foto-Sortierung (Bildordner)**
 
@@ -119,6 +120,8 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
 - DEC-068: PC-Import-Skript mit den Regeln der App
 - DEC-161: Länderordner in der App-Sprache, bestehende Ordner aller App-Sprachen weiterverwenden
 - DEC-209: Ordnerstruktur pro Fotoprofil wählbar (V1 bis V3)
+- DEC-299: Länder-Schalter und neue Ordnerstrukturen der Fotoprofile (ergänzt DEC-209)
+- DEC-302: Heimatland ohne Standardwert, «Kein Heimatland», Festlegen im Assistenten
 
 **6. Datenbank und Datenmodell**
 
@@ -146,6 +149,7 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
 - DEC-136: Speicher freigeben – Fund in anderem Monatsordner nur mit gleicher Prüfsumme
 - DEC-137: SAF-Werte aus `stat()` und `children()` nie mischen; inhaltsgleich heisst nur Stand merken
 - DEC-171: Prüfstufen nach dem Hochladen
+- DEC-300: Profilbezogene Merker zentral bereinigen, verwaiste `.s2ptmp` nach vollständigem Lauf löschen
 
 **8. Lösch- und Wiederherstellungslogik**
 
@@ -166,6 +170,7 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
 - DEC-147: Speicher freigeben auch für Ordner-Profile Handy → PC
 - DEC-163: Papierkorb heisst `.LeoSync-Bin`, alte Namen bleiben erkannt
 - DEC-231: Löschen über den Android-Systemdialog: Prüfung der PC-Kopie nur unmittelbar davor
+- DEC-303: Schutzbremse für viele ersetzte Dateien (MASS_CHANGE)
 
 **9. Android und Hintergrundprozesse**
 
@@ -308,6 +313,7 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
 - DEC-292: SMB-Antwortprüfung oberhalb von smbj: keine Klartext-Antworten in verschlüsselten Sitzungen, Signierpflicht nach beobachteter Signierung
 - DEC-295: Akku-Hinweis als Tipp-Karte, WLAN-Symbol auf der Profilkarte entfällt
 - DEC-296: Meldungen je Ursache und Sammelkachel «Meldungen» auf der Startseite
+- DEC-301: LeoSync-Farbschema mit Option «Systemfarben», Seiten «Sprache & Farben» und «Diagnose & Sicherung»
 
 **11. Lokalisierung und Sprache**
 
@@ -336,6 +342,9 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
 - DEC-089: Sicherung von Profilen, Einstellungen und Sync-Status (Export/Import)
 - DEC-200: Sicherheitsprüfung mit claude-security *(Rejected)*
 - DEC-222: SMB3-Verschlüsselung pro Profil (Aus / Wenn möglich / Erforderlich)
+- DEC-304: Sicherung Format 2: Prüfsumme gegen nachträgliche Veränderung
+- DEC-305: Vertrauen in einen PC nur aus bestätigter Sicherungsdatei
+- DEC-306: Pause nach Fehlanmeldung je PC und Konto (24 Stunden)
 
 **14. Verteilung: Updates, Play Store und Support**
 
@@ -351,6 +360,7 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
 - DEC-197: Hilfe & Produktseite
 - DEC-286: Nur Play Store, keine Varianten
 - DEC-293: Umzug zu LeoToolset (Produktseite, Veröffentlichungsordner)
+- DEC-298: Volle Veröffentlichung von coordination/ und .claude/ mit Auflagen; Push-Sperre beendet
 
 **15. Build, Tests, Versionierung und Arbeitsregeln**
 
@@ -625,6 +635,15 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
 | DEC-207 | Accepted | 10. Benutzeroberfläche und UX |
 | DEC-208 | Accepted | 9. Android und Hintergrundprozesse |
 | DEC-209 | Implemented | 5. Foto-Sortierung (Bildordner) |
+| DEC-299 | Implemented | 5. Foto-Sortierung (Bildordner) |
+| DEC-302 | Implemented | 5. Foto-Sortierung (Bildordner) |
+| DEC-303 | Implemented | 8. Lösch- und Wiederherstellungslogik |
+| DEC-304 | Implemented | 13. Sicherheit, Datenschutz und Diagnose |
+| DEC-305 | Implemented | 13. Sicherheit, Datenschutz und Diagnose |
+| DEC-306 | Implemented | 13. Sicherheit, Datenschutz und Diagnose |
+| DEC-307 | Implemented | 4. Dateiübertragung und SMB |
+| DEC-300 | Implemented | 7. Datenintegrität und Duplikaterkennung |
+| DEC-301 | Implemented | 10. Benutzeroberfläche und UX |
 | DEC-210 | Accepted | 15. Build, Tests, Versionierung und Arbeitsregeln |
 | DEC-211 | Accepted | 15. Build, Tests, Versionierung und Arbeitsregeln |
 | DEC-212 | Accepted | 15. Build, Tests, Versionierung und Arbeitsregeln |
@@ -711,6 +730,7 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
 | DEC-291 | Implemented | 10. Benutzeroberfläche und UX |
 | DEC-292 | Implemented | 10. Benutzeroberfläche und UX |
 | DEC-293 | Accepted | 14. Verteilung: Updates, Play Store und Support |
+| DEC-298 | Accepted | 14. Verteilung: Updates, Play Store und Support |
 | DEC-295 | Implemented | 10. Benutzeroberfläche und UX |
 | DEC-296 | Implemented | 10. Benutzeroberfläche und UX |
 
@@ -1087,6 +1107,20 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
 - **Betroffene Komponenten:** `data/Entities.kt` (`SmbEncryption.parse`), `backup/BackupCodec.kt`
 - **Abhängigkeiten:** DEC-222
 
+### DEC-307: smbj 0.14.0 und BouncyCastle 1.87; smbj 0.15.0 zurückgestellt; Laufwerkskennung mit Seriennummer (ergänzt DEC-284, DEC-292)
+- **Status:** Implemented *(0.24.8 laut Development SYNC-20261120-521/-522; testDebugUnitTest gesamt 94 Klassen, 1030 Tests, 0 Fehler; Verhalten am Server nur durch QA SYNC-20261120-523 zu prüfen; Release-Prüfung mit R8 durch den Inhaber offen; nicht im Code nachgeprüft)*
+- **Datum:** 2026-11-20
+- **Kategorie:** Sicherheit / SMB
+- **Entscheidung:**
+  1. **smbj 0.13.0 → 0.14.0** (Variante A, Benutzerfreigabe im Chat Architecture am 2026-11-20). **BouncyCastle** ausdrücklich `bcprov-jdk18on` **1.87** (smbj 0.14.0 bringt 1.79 mit; vorgegeben war mindestens 1.86). Aufgelöst laut Development: mbassador 1.3.0, slf4j 2.0.9, asn-one 0.6.0, dcerpc 0.12.13 (smbj und BouncyCastle bleiben bei dcerpc ausgeschlossen). Quelltext unverändert; ProGuard-Regeln unverändert.
+  2. **smbj 0.15.0 wird nicht übernommen** und keine Funktion daraus nachgebaut: (a) Verzeichnis-Leases sind dort standardmässig an; `DiskShare.list` und `openDirectory` (von `SmbSession.listDir` und `renameDir` genutzt) fordern einen Lease an, `list` liefert Listen aus dem Speicher und hält Ordner-Handles offen. (b) Offene smbj-Meldung 914: unvollständige Listen nach eigenen Schreibvorgängen, sporadisch `STATUS_FILE_CLOSED`. (c) `withDirectoryLeasingEnabled(false)` wirkt nicht, wenn der Server die Fähigkeit meldet (Korrektur als Vorschlag 903 offen). (d) Neuer Handler `SMB2LeaseBreakPacketHandler` hinter `IsOutstanding`. Bei einem späteren Wechsel über 0.14.0 hinaus zuerst diese Punkte prüfen. BouncyCastle 1.86 im smbj-Hauptzweig seit 2026-10-21 (Angabe aus dem smbj-Projekt, nicht nachgeprüft).
+  3. **Signierung:** `SmbConfig.isSigningEnabled` (neu ab 0.14.0, Standard an); LeoSync ruft `withSigningEnabled(false)` nie auf. Der Test `SmbConfigTest.signingStaysEnabledInAllLevels` prüft, dass `smbConfigFor` die Signierung in allen Verschlüsselungsstufen eingeschaltet lässt.
+  4. **Laufwerkskennung (B12, ergänzt DEC-284):** `SmbSession.volumeId()` liest über `DiskShare.getVolumeInfo()` Seriennummer und Erstellungszeit des Datenträgers am Basisordner. Das ist ein zweites Kennzeichen neben dem Freigabe-Stamm (`volumeStamp`). `VolumeCheck.decide` hält an, wenn mindestens ein Kennzeichen vergleichbar (gemerkt und lesbar) und abweichend ist; ohne Aussage nie. Bestehende Profile lösen still ab (kein Halt, wenn noch kein zweites Kennzeichen gemerkt ist); ein gewollter Umzug auf eine neue Festplatte hält einmal an und wird mit «Übernehmen» (`ACCEPT_VOLUME`) bestätigt.
+- **Begründung:** Sicherheitskorrekturen in BouncyCastle und Signier-API; 0.15.0 ändert das Verhalten der Verzeichnislisten, auf denen der Ordner-Sync beruht. Die Seriennummer macht die Laufwerkserkennung eindeutiger als die Erstellungszeit des Freigabe-Stamms allein (R-VOL).
+- **Alternativen:** smbj 0.15.0 (zurückgestellt, bis die Korrekturen veröffentlicht sind); Seriennummer per Reflection (in DEC-284 verworfen).
+- **Konsequenzen:** Offenes Risiko R-SMB7 (Einmalwert der Verschlüsselung aus `System.nanoTime()`, siehe SYNC-ENGINE.md §17). Grundsatz: Eine `SmbSession` wird nie gleichzeitig aus mehreren Threads benutzt (ARCHITECTURE.md). Release-Build mit R8 braucht die Release-Prüfung (Minify, Freigabenliste/dcerpc, Verschlüsselung/BouncyCastle; TESTING.md). Quelle: Architecture (SYNC-20261120-521, -522), Development (-524); von Documentation nicht im Code nachgeprüft.
+- **Betroffene Komponenten:** `app/build.gradle.kts`, `smb/SmbSession.kt` (`volumeId()`), `mirror/MirrorGuard.kt` (`VolumeStamp.volumeId`, `VolumeCheck.decide`, `GuardStore`), `mirror/MirrorEngine.kt`, `SmbConfigTest`, `VolumeCheckTest`
+- **Abhängigkeiten:** DEC-192, DEC-222, DEC-284, DEC-292
 ---
 
 ## 5. Foto-Sortierung (Bildordner)
@@ -1097,7 +1131,7 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
 - **Kategorie:** Synchronisation
 - **Entscheidung:**
   - Zielordner ist `<Basis>\<JJJJ>\<MM>`; mit GPS `<MM> - <Ländername DE>`.
-  - Das Heimatland (Standard CH, einstellbar) bekommt keinen Zusatz.
+  - Das Heimatland bekommt keinen Zusatz (seit 0.23.0 ohne Standardwert, einstellbar, auch «Kein Heimatland»; DEC-302; vorher Standard CH).
   - Jedes Land erhält einen eigenen Monatsordner.
   - Ungültige Windows-Zeichen werden ersetzt.
 - **Begründung:** Vorgabe des Inhabers; Rückfrage 6: „Jedes Land ein eigener Ordner“.
@@ -1221,10 +1255,47 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
   - Speicher freigeben (DEC-136): `SpaceFreer.RemoteFinder` sucht nur bei zerlegbarem Pfad.
 - **Begründung:** Wunsch des Inhabers (pro Profil wählbar, nachträglich nicht änderbar, keine Dateimigration). Sperre bis zum ersten Sync und Blockieren gleicher Ziele: Entscheid des Inhabers (abweichend von der Empfehlung „ab erstem Speichern“ bzw. „nur warnen“). Die vereinigte Duplikatsuche schützt vor Doppelten bei Neuanlage mit anderer Struktur und bei Handverschiebungen. Wahl im Assistenten getrennt gemerkt, weil stilles Überschreiben beim Tippen des Zielpfads die Benutzerwahl verlor.
 - **Alternativen:** `Land\Jahr\Monat` (Wurzel mischt Jahre und Länder), Tagesebene (Tageszahl nicht von Monatszahl unterscheidbar, viele Ordner), Monatsnamen (sprachabhängig → doppelte Ordner bei Sprachwechsel, Kollision mit „MM - Land“), frei editierbares Muster (Testaufwand) – verworfen; einstufig `JJJJ-MM[ - Land]` und nur `Jahr[ - Land]` – zurückgestellt; nachträglicher Strukturwechsel bzw. Verschieben vorhandener Dateien – nur nach separatem Entscheid; Länderliste zur Erkennung generierter Namen bei V2/V3 und Löschen vor Melden beim Import – verworfen; dauerhafte Übernahme der Eigentümer-Vorlage in `p.folderLayout` – verworfen (0.14.4).
+- **Ergänzung (2026-11-20, DEC-299, 0.21.0):** Fünf weitere Codes (MONTH_ONLY, YEAR_ONLY, YEAR_COUNTRY_SUFFIX, YEAR_COUNTRY_SUBFOLDER, FLAT) und der Schalter «Nach Land sortieren»; die Zurückstellung von «nur Jahr[ - Land]» aus den Alternativen ist damit aufgehoben. Sperre, Duplikatsuche und Rückfrage gelten sinngemäss.
 - **Konsequenzen:** Die Struktur ist nach dem ersten Sync fest; ein Wechsel erfordert ein neues Profil. Das PC-Import-Skript kennt nur V1 und darf nicht gegen Ziele mit V2/V3 verwendet werden.
 - **Betroffene Komponenten:** `Profile.folderLayout` (DB v9), `FolderLayout`, `FolderLayoutGuard`, `ProfileOverlap`, `TargetResolver`, `MonthFolderSearch`, `SyncEngine`, `SpaceFreer.RemoteFinder`, `DecisionScreen`, `ProfileScreen`/`ProfileWizard`, `FolderNames`, `BackupCodec`
 - **Quelle:** SYNC-20261109-070 (Konzept), -083/-084/-085 (Umsetzung), -089 (0.14.4), -086 (abgebrochen: Skript nicht mehr gepflegt), -087.
 - **Abhängigkeiten:** DEC-016, DEC-019, DEC-022, DEC-068, DEC-089, DEC-092, DEC-136
+
+### DEC-299: Länder-Schalter und neue Ordnerstrukturen der Fotoprofile (ergänzt DEC-209)
+- **Status:** Implemented *(0.21.0 laut Development SYNC-20261120-464, Umsetzung SYNC-20261117-454; Konzept -450, UX -451; 858 Unit-Tests ohne Fehler, kein Emulator-Test; 0.21.1 behebt das Zurückspringen der Auswahl; nicht im Code nachgeprüft)*
+- **Datum:** 2026-11-20
+- **Kategorie:** Synchronisation / UI
+- **Entscheidung:**
+  1. **Neue Codes** (nie ändern): zusätzlich zu `MONTH_SUFFIX` (V1), `COUNTRY_FOLDER` (V2), `COUNTRY_SUBFOLDER` (V3) gibt es `MONTH_ONLY` (`Jahr\MM`), `YEAR_ONLY` (`Jahr`), `YEAR_COUNTRY_SUFFIX` (`Jahr[ - Land]`), `YEAR_COUNTRY_SUBFOLDER` (`Jahr\[Land]`) und `FLAT` (`Basis\<RELATIVER_PFAD>\Datei`, z. B. `DCIM\Camera\IMG_1.jpg`, jedes Segment bereinigt). Heimatland und unbekanntes Land gelten als ohne Land; der Landesname folgt der App-Sprache, ein vorhandener Standardname einer anderen Sprache wird wiederverwendet.
+  2. **Datenmodell A:** nur neue Codes, kein neues Feld, **keine Migration** (DB-Version unverändert), Sicherungsformat unverändert (eine ältere App weist die neuen Codes ab). `FLAT` beginnt an der Speicherwurzel.
+  3. **Schalter «Nach Land sortieren»** (Karte «Ordnerstruktur»): an = V1, V2, V3, Jahr - Land, Jahr\Land, Struktur beibehalten; aus = Jahr\MM, Nur Jahr, Struktur beibehalten. Ausschalten: Monats-Codes → `MONTH_ONLY`, Jahres-Codes → `YEAR_ONLY`; Einschalten: Standard V1 bzw. `YEAR_COUNTRY_SUFFIX`, innerhalb des Bildschirms die frühere Variante der Familie. Bei «Struktur beibehalten» ist der Schalter ausgegraut mit Grundtext.
+  4. **Sperre** nach der ersten Synchronisierung gilt für alle Codes und auch für den Schalter (`FolderLayoutGuard`).
+  5. **Entscheid 4B:** Die Rückfrage bei umbenannten Ordnern gilt auch für Jahres-Codes (Gruppe «ganzes Jahr», Monat 00; bei `YEAR_COUNTRY_SUBFOLDER` zuerst der Jahresordner, danach der Länderunterordner; ohne Land keine Rückfrage).
+  6. **Entscheid 5A:** Nach Verschieben oder Umbenennen auf dem Handy wird bei «Struktur beibehalten» erneut hochgeladen; die alte PC-Kopie bleibt.
+  7. **Umsetzungsentscheide Development:** (a) Standortabfrage (`ACCESS_MEDIA_LOCATION`) nur bei Codes mit Land; V1 bleibt wie bisher ausgenommen (DEC-289), es fragen V2, V3, Jahr - Land und Jahr\Land. (b) Die Warnungen «keine Länderdaten» und «Standort in Fotos fehlt» erscheinen im Lauf nur bei Codes mit Land. (c) Hinweis «Ohne Land: …» auf der Karte je Familie. (d) Der Problemtitel «Monatsordner entscheiden» heisst «Ordner entscheiden».
+- **Begründung:** Wunsch nach Strukturen ohne Länderordner, nur nach Jahr und mit den Handy-Ordnern (Konzept SYNC-20261116-450).
+- **Alternativen:** Neues Profilfeld für den Schalter (verworfen: Datenmodell A ohne Migration); Rückfrage nur für Monats-Codes (verworfen, Entscheid 4B).
+- **Konsequenzen:** Ergänzt DEC-209 (Sperre, Duplikatsuche, Rückfrage) und DEC-289 (Standortabfrage). Die Duplikatsuche und «Speicher freigeben» arbeiten je Familie (SYNC-ENGINE.md §20). Quelle: Development (SYNC-20261120-464, -468), Architecture (-450), UX (-451); von Documentation nicht im Code nachgeprüft.
+- **Betroffene Komponenten:** `data/Entities.kt` (`FolderLayout`), `sync/TargetResolver.kt`, `sync/FolderNames.kt`, `sync/MonthFolderSearch.kt`, `sync/SpaceFreer.kt`, `sync/SyncEngine.kt`, `ui/ProfileCards.kt`, `ui/ProfileScreen.kt`, `ui/DecisionScreen.kt`
+- **Abhängigkeiten:** DEC-209, DEC-289
+
+### DEC-302: Heimatland ohne Standardwert, «Kein Heimatland», Festlegen im Assistenten (ergänzt DEC-016, DEC-209)
+- **Status:** Implemented *(0.23.0 laut Development SYNC-20261120-487, Umsetzung -481; Konzept Architecture -476, UX -480; HomeCountryTest 10, BackupCodecTest 20, StringsParityTest 5, ProfileWizardTest 7 grün; nicht im Code nachgeprüft)*
+- **Datum:** 2026-11-20
+- **Kategorie:** Synchronisation / UI
+- **Entscheidung:**
+  1. **Global, nicht pro Profil:** Das Heimatland bleibt eine globale Einstellung (`GlobalSettings.homeCountryIso`, SharedPreferences `global`, keine DB). Es gibt **keinen Standardwert** mehr (bisher CH).
+  2. **Drei Zustände:** Schlüssel fehlt = nicht festgelegt; leer = «Kein Heimatland» (jedes Land mit Ortsangabe bekommt einen Länderordner); `XX` (zwei Grossbuchstaben) = Land. Der Getter liefert `String?`.
+  3. **Bestehende Installationen** behalten ihr Heimatland: Die Migration beim Start schreibt CH fest, wenn der Wert fehlt und die Installation schon Einstellungen hat.
+  4. **Assistent und Profil-Editor:** Bei Fotoprofilen mit Ländersortierung ist die Auswahl des Heimatlandes eine Pflichtangabe mit Erklärung (Liste in der App-Sprache plus «Kein Heimatland»), solange der Wert nicht festgelegt ist; das Festlegen schreibt den globalen Wert ohne Rückfrage. Ist er festgelegt, zeigen weitere Profile ihn nur an.
+  5. **Änderung in «Sprache & Farben»:** Auswahl statt Textfeld, Speichern erst nach der Auswahl; mit Bestätigung (Standard «Abbrechen»), wenn sich der Wert ändert und Fotoprofile mit Länderordnern bestehen. Keine Sperre, kein gespeicherter Vorwert (Entscheid Architecture (c): Bestätigung genügt).
+  6. **Laufzeit bei «nicht festgelegt»** (nur über Sonderwege, z. B. Import ohne Wert in eine Neuinstallation): wie «Kein Heimatland» synchronisieren und je Lauf eine Verlaufswarnung ausgeben; kein Blockieren des Laufs (Datensicherung geht vor Ordnung).
+  7. **Sicherung:** Format unverändert (`BackupCodec.VERSION` bleibt); der Schlüssel wird nur bei festgelegtem Wert geschrieben (leer ausdrücklich); beim Import behält ein fehlender Schlüssel den aktuellen Wert.
+- **Begründung:** Wer im Ausland wohnt oder die Standardvorgabe CH nicht erwartet, bekam stillschweigend das falsche Heimatland; die Pflichtauswahl macht die Wirkung sichtbar.
+- **Alternativen:** Heimatland pro Profil (verworfen: man hat nur ein Heimatland); zusätzlicher Vorwert mit Warnung in der Vorschau (verworfen: Zustand und Text für einen seltenen Fall); Lauf bei «nicht festgelegt» blockieren (verworfen: Fotos blieben ungesichert).
+- **Konsequenzen:** Eine spätere Änderung verursacht keinen Datenverlust und keine Dubletten (Sync-Stand und Duplikatsuche über alle Ordner des Monats bzw. Jahres), nur gemischte Ordner und zusätzliche Rückfragen bei umbenannten Ordnern; bereits abgelegte Fotos bleiben, wo sie sind. Ergänzt DEC-016, DEC-209, DEC-299 und DEC-176. Quelle: Architecture (SYNC-20261120-476), Development (-481, -487); von Documentation nicht im Code nachgeprüft.
+- **Betroffene Komponenten:** `data/HomeCountry.kt`, `data/GlobalSettings.kt`, `sync/SyncEngine.kt`, `geo/CountryLookup.kt` (`allCountries`), `diag/Diagnostics.kt`, `ui/HomeCountryPicker.kt`, `ui/SettingsScreen.kt` (`CountryFoldersCard`), `ui/ProfileCards.kt` (`FolderLayoutCard`), `ui/ProfileScreen.kt`, `data/ProfileWizard.kt`, `backup/BackupCodec.kt`
+- **Abhängigkeiten:** DEC-016, DEC-209, DEC-299, DEC-176
 
 ---
 
@@ -1508,6 +1579,20 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
 - **Betroffene Komponenten:** `mirror/MirrorEngine.kt`, `mirror/FolderFreer.kt`, `sync/SpaceFreer.kt`, `sync/DeletionManager.kt`, `sync/SyncEngine.kt`, `sync/PartialHash.kt`
 - **Abhängigkeiten:** DEC-021, DEC-091, DEC-131, DEC-135
 
+### DEC-300: Profilbezogene Merker zentral bereinigen, verwaiste `.s2ptmp` nach vollständigem Lauf löschen
+- **Status:** Implemented *(0.21.2 laut Development SYNC-20261120-482, Umsetzung -475; TempCleanupTest 12, ProfileKeysTest 3, TransferIntegrityTest 11, FileFilterTest 9, TrashRemoteTest 8 grün; nicht im Code nachgeprüft)*
+- **Datum:** 2026-11-20
+- **Kategorie:** Datenintegrität / Persistenz
+- **Entscheidung:**
+  1. **Merker zentral:** Alle profilbezogenen Merker (u. a. `download_identity`, `mirror_hints`, `trashname`) werden in **einer** Funktion entfernt (`ProfileState.forgetAll`, Schlüsselmuster in `ProfileKeys`). Sie wird beim Löschen eines Profils (`PendingProfileDelete`) und beim Import «Ersetzen» (`BackupManager`) aufgerufen.
+  2. **Identitäten:** Nach einem vollständigen Lauf (Ergebnis OK oder PARTIAL) werden Download-Identitäten von Pfaden entfernt, die im Lauf nicht mehr geplant waren (`IdentityCleanup`, `DownloadIdentities`).
+  3. **Verwaiste Teildateien:** Nach einem vollständigen Lauf werden `.s2ptmp`-Dateien gelöscht (`TempCleanup`), wenn sie älter als 7 Tage sind, nicht im Papierkorb liegen und im Lauf nicht geplant waren; zusätzlich Wiederholungsprüfung der Änderungszeit; bei Fotos nur in gelisteten Ordnern und ohne WLAN-Verlust im Lauf. Je Löschung eine Verlaufszeile.
+- **Begründung:** Speicher und Konsistenz: Merker und Teildateien häuften sich an (R-I7, verwaiste `.s2ptmp` im Foto-Zielordner). Datenverlust ist ausgeschlossen, weil das Suffix nur von LeoSync vergeben wird.
+- **Alternativen:** Bereinigung je Komponente (verworfen: verstreute Schlüssel, Gefahr vergessener Merker).
+- **Konsequenzen:** Verwaiste Merker nach dem Löschen eines Profils entfallen (vorher ohne Wirkung, weil Profil-IDs nie wiederverwendet werden). Ändert R-I7 in `docs/SYNC-ENGINE.md` 17 und `docs/DATA-MODEL.md` 11.3/12.5. Quelle: Development (SYNC-20261120-475, -482); von Documentation nicht im Code nachgeprüft.
+- **Betroffene Komponenten:** `data/ProfileState.kt`, `mirror/TempCleanup.kt`, `mirror/MirrorEngine.kt` (`tidyUp`), `sync/SyncEngine.kt` (`tidyUp`), `mirror/TransferIntegrity.kt`, `ui/PendingProfileDelete.kt`, `backup/BackupManager.kt`
+- **Abhängigkeiten:** DEC-274, DEC-135
+
 ---
 
 ## 8. Lösch- und Wiederherstellungslogik
@@ -1580,6 +1665,7 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
   - Ein blockierter Lauf endet mit Status `WAITING`; das Profil ruht, bis der Inhaber entscheidet (Karte auf der Startseite, Benachrichtigung, Zustandsbild „wartet auf dich“ `dog_attention`).
   - Antworten: „Trotzdem löschen“, „Nicht löschen“ (dieser Lauf übernimmt keine Löschungen), „Ordner passt“, „Als neu abgleichen“, Ordner neu wählen.
   - Fehlt der PC-Ordner, wird er nur beim allerersten Abgleich angelegt. Erledigte Konflikte werden erst nach der Prüfung gelöscht.
+guard (ohne DB-Migration).
   - Gespeichert in SharedPreferences „guard“ (ohne DB-Migration).
 - **Begründung:** Vorgabe des Inhabers „es darf nicht zu ungewollten Datenverlusten führen“; Massnahmen 1 bis 11 der Datenverlust-Prüfung angenommen.
 - **Alternativen:** fehlenden Ordner leer neu anlegen (bisher; hätte alles als gelöscht gewertet).
@@ -1730,6 +1816,22 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
 - **Betroffene Komponenten:** Löschweg der Fotos (`DeletionManager`, `SpaceFreer`)
 - **Abhängigkeiten:** DEC-223
 
+### DEC-303: Schutzbremse für viele ersetzte Dateien (MASS_CHANGE, ergänzt DEC-127, DEC-128)
+- **Status:** Implemented *(0.24.0 laut Development SYNC-20261120-505/-512; MirrorGuardTest 21 grün; nicht im Code nachgeprüft)*
+- **Datum:** 2026-11-20
+- **Kategorie:** Synchronisation / Datenverlust
+- **Entscheidung:**
+  1. Neue Art `GuardKind.MASS_CHANGE`: Würde ein Ordner-Sync auf einmal ungewöhnlich viele **bereits synchronisierte** Dateien durch geänderte Versionen der anderen Seite **ersetzen**, hält er vor der Übertragung an und fragt nach. Als Ersetzung zählt UPLOAD oder DOWNLOAD mit vorhandenem Sync-Stand und vorhandener Zieldatei. Nicht gezählt: neue Dateien, RECORD/DROP, KEEP_BOTH, Löschungen, entschiedene Konflikte.
+  2. Schwellen wie bei `MASS_DELETE` (DEC-128): ab 100 Dateien oder mehr als der eingestellte Prozentsatz; bei höchstens 5 Dateien nur, wenn alle ersetzt würden. Keine neue Einstellung (die Profil-Einstellung «Schutzbremse» nennt Löschen und Ersetzen).
+  3. Die Regel gilt **unabhängig vom Versionsschutz**.
+  4. Reihenfolge: `MASS_DELETE` zuerst; höchstens eine Bremse je Lauf.
+  5. Antworten: «Jetzt nicht» (ändert nichts, das Profil ruht) und «Trotzdem übertragen» (einmalige Freigabe `allowChange_<profilId>`, mit `commit()` geschrieben; bei ausgeschaltetem Versionsschutz mit zusätzlicher Bestätigung). Bei einer Doppelbremse bleibt die Änderungsfreigabe erhalten, die Löschfreigabe wird bewusst nicht weitergereicht (höchstens eine zusätzliche Rückfrage).
+  6. Die Simulation meldet «Der Lauf würde anhalten und nachfragen».
+- **Begründung:** Die bisherige Schutzbremse zählte nur Löschungen; viele ersetzte Dateien gingen ohne Rückfrage durch: ohne Versionsschutz sind die ersetzten Versionen weg, mit Versionsschutz verfallen sie nach der Papierkorb-Frist (Gesamtprüfung Architecture, SYNC-20261120-496 Nachtrag).
+- **Alternativen:** Nur bremsen, wenn der Versionsschutz aus ist (verworfen: auch mit Versionsschutz verfallen Versionen); eigene Prozent-Einstellung (verworfen: mehr Einstellungen ohne Nutzen).
+- **Konsequenzen:** Guard-Format `ART;Anzahl;Gesamt;Rest`, bei `MASS_CHANGE` ist Rest = `SEITE,Papierkorb(1/0)`. Offene Restrisiken: Ersetzungen über mehrere Läufe unter der Schwelle; entschiedene Konflikte laufen ohne Bremse. Quelle: Architecture (-496 Nachtrag, -505), UX (-500), Development (-512); von Documentation nicht im Code nachgeprüft.
+- **Betroffene Komponenten:** `mirror/MirrorGuard.kt` (`GuardKind.MASS_CHANGE`, `Guard.massChange`, `GuardPolicy`, `GuardStore`, `Choice.CHANGE_ANYWAY`), `mirror/MirrorEngine.kt` (`runInner`), `ui/HomeParts.kt` (`GuardBody`), `diag/Diagnostics.kt`, `MirrorGuardTest`
+- **Abhängigkeiten:** DEC-127, DEC-128, DEC-138
 ---
 
 ## 9. Android und Hintergrundprozesse
@@ -2011,7 +2113,9 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
 - **Umsetzungsentscheidungen (Development SYNC-20261109-055, mitgeteilt via -059):** (a) Das Lernen im Modus `WIFI` bleibt still, erzeugt aber nie Vertrauen (Punkt 7). (b) Hostwechsel im Editor: kein Lernen und kein Neuvertrauen, solange der Host ungespeichert ist (Lernen/Neuvertrauen nur, wenn der Host der Verbindung dem gespeicherten Host des Profils entspricht). (c) Einrichtungsausnahme: unter `SETUP` wird bei `GUID` ohne bekannte Kennung in jedem Netz angemeldet (Restrisiko R1 aus -058), bei `BOTH` nur im eingetragenen WLAN. (d) Abgewiesene Profile (und Fehler der Vorab-Prüfung) warten ohne Timer (eine Meldung je Profil); nicht erreichbare PCs setzen den Timer nur, wenn kein Profil lief bzw. bei Verbindungsabbruch mitten im Lauf (DEC-126/DEC-048 unverändert). **Verworfen:** Host-Tabelle (DB v9); Rückfrage bei jedem Hostwechsel (offen, Inhaberentscheid) – für bestehende Profile inzwischen entschieden, siehe DEC-208. Quelle: -055 «Durchgeführte Arbeiten», nicht im Code nachgeprüft.
 - **Betroffene Komponenten:** `sync/PcIdentity.kt` (`PcAccess.SETUP`, `WRONG_NET`), `sync/NetworkRules.kt` (`learnNetOk`), `smb/SmbSession.kt` (`currentIdentity`), `sync/SyncWorker.kt` (`precheckPc`), `ui/ProfileScreen.kt` (`save`, `runTest`, `setPcMode`), `ui/ProfileParts.kt`
 - **Aktualisierung (2026-11-15, DEC-287, Benutzerentscheid, Umsetzung SYNC-20261115-351):** Mit dem Wegfall der WLAN-Erkennung über den Namen entfällt die Bedingung «WLAN-Name» beim Lernen (Punkt 3, `learnNetOk` bei `BOTH`) und die Entscheidung `WRONG_NET`; gelernt wird weiterhin nur nach dem Speichern und in «Verbindung testen». Stand bis zur Umsetzung: 0.17.x.
-- **Abhängigkeiten:** DEC-204 (ändert Punkte 1 und 5), DEC-103, DEC-126; geändert durch DEC-287
+- **Aktualisierung (2026-11-20, DEC-305, 0.24.5):** Der Import einer Sicherung übernimmt die PC-Kennung nur aus einer bestätigten Datei (Format 2, Export-Passwort geprüft); sonst gilt «PC noch nicht erkannt», bis der PC im Profil mit «Verbindung testen» bestätigt ist. Das Lernen erfolgt einmal je Host und gilt für alle Profile desselben PCs.
+- **Aktualisierung (2026-11-21, 0.25.1, SYNC-20261121-538):** Das Neuvertrauen («Anderem PC vertrauen») erfolgt nur nach ausdrücklicher Bestätigung (nur «Verbindung testen», `SETUP`) und Anmeldung mit genau der bestätigten Kennung, und gilt dann je Host: für alle Profile desselben Hosts mit gespeicherter Kennung, auch einer anderen alten. Die Rückfrage kommt damit nach einmaliger Bestätigung nicht erneut. Speicherfehler und 0 geänderte Zeilen werden protokolliert. Restfall: scheitert nach der Bestätigung das Verbinden mit der Freigabe, wird nichts gespeichert und die Rückfrage kommt beim nächsten Test erneut. Dateien: `data/SyncDao.kt` (`trustNewPcGuid(host, newGuid)`), `smb/PcStore.kt`, `smb/PcLogin.kt` (`commit`); aus Auftrag, nicht im Code nachgeprüft.
+- **Abhängigkeiten:** DEC-204 (ändert Punkte 1 und 5), DEC-103, DEC-126; geändert durch DEC-287, DEC-305
 
 ### DEC-206: Laufanimation: Einzelbilder als feste Quell-Assets
 - **Status:** Accepted (im Code laut Development SYNC-20261109-066, Version 0.13.11, ungebaut)
@@ -2055,6 +2159,7 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
 - **Begründung:** Vorgabe des Inhabers.
 - **Alternativen:** —
 - **Konsequenzen:** Mit targetSdk 36 (Android 16) ignoriert Android die Sperre auf grossen Bildschirmen (≥ 600 dp).
+- **Aktualisierung (2026-11-20, 0.25.0, SYNC-20261120-533):** Das Hochformat gilt nur noch auf Telefonen (kleinste Breite unter 600 dp). Tablets und Desktop-Fenster drehen frei und sind in der Grösse anpassbar (Mindestgrösse 360 × 480 dp). Startseite ab 840 dp Fensterbreite zweispaltig (links Zustand und Meldungen, rechts Profile und Tools; je Spalte höchstens 560 dp, zusammen höchstens 1180 dp, Abstand 24 dp, unabhängig scrollend; einspaltig, wenn eine Spalte bei der gewählten Schrift unter 360 dp fiele, Schrift 1,0). Alle anderen Seiten einspaltig mit höchstens 720 dp Inhaltsbreite, mittig; Dialoge höchstens 560 dp. Umsetzung: `ui/WideLayout.kt`, `ScreenScaffold` (`ui/Common.kt`), `ui/HomeScreen.kt`, `ui/MainActivity.kt`, `AndroidManifest.xml`; Test `WideLayoutTest`. Aus Auftrag, nicht im Code nachgeprüft.
 - **Betroffene Komponenten:** `AndroidManifest.xml`
 - **Abhängigkeiten:** DEC-109
 
@@ -2499,7 +2604,7 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
 - **Status:** Implemented
 - **Datum:** 2026-11-08 (2026-11-03)
 - **Kategorie:** UI
-- **Entscheidung:** „App-Einstellungen“ heisst „Sprache & Sicherung“ und enthält (seit 0.9.1 in dieser Reihenfolge) Sprache, Länderordner (Heimatland) und die Sicherung (Export/Import), die vorher unter „Diagnose“ lag.
+- **Entscheidung:** „App-Einstellungen“ heisst „Sprache & Sicherung“ und enthält (seit 0.9.1 in dieser Reihenfolge) Sprache, Länderordner (Heimatland) und die Sicherung (Export/Import), die vorher unter „Diagnose“ lag. **Aktualisierung (2026-11-20, DEC-301, 0.22.0):** Die Seite heisst «Sprache & Farben»; die Sicherung liegt wieder unter «Diagnose & Sicherung». Das Heimatland wird dort ausgewählt (DEC-302, 0.23.0).
 - **Begründung:** UX-Prüfung (ähnliche Menünamen, Sicherung schwer zu finden; wichtig für den Umzug auf die Play-Variante); Reihenfolge vom Inhaber gewünscht.
 - **Alternativen:** —
 - **Konsequenzen:** Doku und Testanleitung verweisen auf den neuen Ort.
@@ -3057,7 +3162,7 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
 - **Abhängigkeiten:** DEC-264
 
 ### DEC-269: Papierkorb-Ansicht: Seitenfilter «Anzeigen» und erweiterter Wiederherstellen-Dialog
-- **Status:** Implemented *(0.16.38, laut Auftrag SYNC-20261112-278 und Development, -277; Quelle der Wahrheit: `.claude/ux/papierkorb-filter.md`; Review/QA/UX-Review-Freigabe von Documentation nicht geprüft)*
+- **Status:** Implemented *(0.16.38, laut Auftrag SYNC-20261112-278 und Development, -277; Quelle der Wahrheit war `.claude/ux/papierkorb-filter.md`, am 2026-11-20 auf Wunsch des Inhabers gelöscht (veraltet, umgesetzt); Review/QA/UX-Review-Freigabe von Documentation nicht geprüft)*
 - **Datum:** 2026-11-12
 - **Kategorie:** UI / Papierkorb
 - **Entscheidung:** Benutzerfreigabe 2026-11-12 (Chat UX), Variante A, Punkte 1, 2, 3, 5, 6 und 4A. (1) Wertfeld **«Anzeigen»** (Handy und PC / Nur Handy / Nur PC) über «Tag»; Standard beides; gilt nur für die offene Ansicht. (2) Die Karte oben bleibt ungefiltert. (3) Massenauswahl wirkt nur auf sichtbare Einträge. (4) Wechselt Seitenfilter oder Tag, wird die Auswahl aufgehoben, wenn sie ausgeblendete Einträge enthält (auch nach «Neu einlesen» bereinigt). (5) Auswahlleiste und Löschdialog nennen die betroffenen Seiten. (6) Der Wiederherstellen-Dialog nennt, dass immer auf Handy und PC zurückgeschrieben wird, die Zahl ersetzter und neu anzulegender Dateien (neutral nach Synchronisierungsstand: «Laut Synchronisierungsstand vorhanden/nicht vorhanden: n Dateien», nicht je Seite) und bei aktivem Filter einen Hinweis. (7) «Wo?» im Aufräumen-Sheet ist passend zum Filter vorbelegt, die Bestätigung bleibt unverändert. (8) Die Schaltflächen «Papierkorb aufräumen…» und «Neu einlesen» stehen je in einer Zeile (SYNC-20261112-275).
@@ -3233,7 +3338,9 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
 - **Konsequenzen:** Quelle: Auftrag SYNC-20261114-336 (Architecture), Benutzerentscheid 2026-11-14 aus der Analyse SYNC-20261114-320; von Documentation nicht im Code nachgeprüft.
 - **Aktualisierung (0.19.1, Entscheid Benutzer im Chat Development, SYNC-20261114-341, Variante B):** Als Kennzeichen dient die Erstellungszeit des Freigabe-Stamms in Sekunden (`SmbSession.volumeStamp()`), nicht eine Seriennummer: smbj 0.13.0 bietet `FileFsVolumeInformation` nicht öffentlich an (Reflection verworfen). Folge: weniger eindeutig; Fehlalarm, wenn der Stamm auf demselben Laufwerk neu angelegt wird oder ein Server (z. B. Samba) die Zeit nicht stabil liefert (dann wiederholt Nachfrage, nie Datenverlust). Fehlt die Angabe, wird nie blockiert. Details: SYNC-ENGINE.md Abschnitt 20.
 - **Betroffene Komponenten:** mirror/MirrorGuard, smb/SmbSession.kt
-- **Abhängigkeiten:** — (Schutzbremse allgemein: Abschnitt 8)
+- **Aktualisierung (2026-11-20, DEC-307, 0.24.8):** Zusätzlich zur Erstellungszeit des Freigabe-Stamms prüft die Schutzbremse Seriennummer und Erstellungszeit des Datenträgers am Basisordner (SmbSession.volumeId(), smbj 0.14.0 DiskShare.getVolumeInfo()); angehalten wird, wenn mindestens ein Kennzeichen vergleichbar und abweichend ist, ohne Aussage nie; bestehende Profile lösen still ab.
+- **Aktualisierung (2026-11-21, 0.25.7, SYNC-20261121-543, Freigabe Inhaber):** Falschalarm nach jedem Upload behoben: Ein Server mit Verzeichniszeit statt Erstellungszeit (der Inhaber bestätigt ein NAS) änderte die «Erstellungszeit» bei jedem Upload. Ist die Seriennummer des Datenträgers gemerkt und lesbar, entscheidet allein sie (gleich = dasselbe Laufwerk, verschieden = anderes Laufwerk); sonst gilt der Zeitvergleich wie bisher. Dies ändert die Regel «mindestens ein Kennzeichen abweichend» aus 0.24.8 für den Fall mit lesbarer Seriennummer. Restrisiko: Ein getauschtes Laufwerk mit gleicher Seriennummer wird nicht erkannt. Dateien: `mirror/MirrorGuard.kt` (`VolumeCheck.decide`, `VolumeStamp.serialOf`), Test `VolumeCheckTest`; aus Auftrag, nicht im Code nachgeprüft.
+- **Abhängigkeiten:** — (Schutzbremse allgemein: Abschnitt 8); ergänzt durch DEC-307
 
 ### DEC-285: Computername aus der Anmeldeaushandlung nicht umsetzen; fachlich verworfene Ansätze
 - **Status:** Rejected *(Benutzerentscheid 2026-11-14, Auftrag SYNC-20261114-336)*
@@ -3309,7 +3416,8 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
 - **Alternativen:** Variante B (nur Zeile in den Einstellungen) zu versteckt; Variante C (Hinweis in der alten App) braucht ein Update der alten App. Checkliste: Hinweis-Zähler (zu unauffällig) oder blockierender Assistent (mühsam).
 - **Konsequenzen:** Der Umzug braucht keine Datenübernahme anderer Art. Texte DE/EN stehen in SYNC-20261114-343 und -326. Quelle: UX-Specialist (SYNC-20261115-355); Code nicht nachgeprüft.
 - **Betroffene Komponenten:** `ui/HomeScreen.kt`, `backup/BackupManager`
-- **Abhängigkeiten:** DEC-089, DEC-103, DEC-110, DEC-135, DEC-286
+- **Aktualisierung (2026-11-20, DEC-296, 0.20.0, Entfernung 0.24.3):** Die eigenständige Karte «Nach dem Import» (`ImportChecklistCard`, `ImportChecklistTest`) war seit 0.20.0 verwaist: Die Sammelkachel «Meldungen» (DEC-296) hat die Checkliste als Seite mit dem Etikett «Tip» (Stufe 6) übernommen (UX-Aufträge -416/-417, Review -417 E bestanden), zusammengefasst als «2 Profile warten auf die erste Synchronisierung» mit «Jetzt starten»; nach dem Start verschwindet sie. Der tote Code wurde mit SYNC-20261120-503 entfernt. Die Snackbar «Alle Profile bereit» blieb offen. Quelle: Pflichtangabe des Benutzers im Chat Documentation; nicht im Code nachgeprüft.
+- **Abhängigkeiten:** DEC-089, DEC-103, DEC-110, DEC-135, DEC-286; ergänzt durch DEC-296
 
 ### DEC-291: Weitere freigegebene UX-Hinweise: Papierkorb-Zustand, Anleitung «Erforderlich», Konflikt-Auflösung, Speicher-Tipp, Updates über Google Play
 - **Status:** Implemented *(0.19.2 und 0.19.5 laut Development SYNC-20261115-352 bis -354 und -367; offen: Aktion «Offene Wiederherstellungen» im Papierkorb-Hinweis; UX-Review offen; nicht im Code nachgeprüft)*
@@ -3337,7 +3445,7 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
   2. B11b: Hat ein Server ohne Verschlüsselung einmal signiert (kein Gast, nicht anonym, Stufe «Wenn möglich» oder «Aus»), verlangt LeoSync die Signierung künftig (`withSigningRequired`); die Rücknahme geschieht nur durch bewusste Benutzeraktion («Ohne Signierung erlauben», Karte «Signierung nicht mehr verfügbar», DEC-288).
 - **Begründung:** smbj 0.13.0 nimmt Klartext-Antworten an, wenn keine Signierpflicht gilt, und setzt diese bei gesetztem Serverflag `ENCRYPT_DATA` selbst auf false; `withSigningRequired` allein wirkt dort nicht (Belege: Bytecode-Prüfung in SYNC-20261115-360). Bezug: B11 aus SYNC-20261114-320, DEC-277.
 - **Alternativen:** B11b streichen (verworfen: wirkt doch, wo keine Verschlüsselung besteht); nur `withSigningRequired` für alle Stufen (verworfen: bei `ENCRYPT_DATA` wirkungslos); Fork von smbj (verworfen: Pflegeaufwand).
-- **Konsequenzen:** Sitzungen ohne Verschlüsselung und ohne Signierung bleiben protokollbedingt fälschbar (Restrisiko, SYNC-ENGINE.md §17 R-SMB6). Der Verschlüsselungsstatus wird erst nach erfolgreichem TREE_CONNECT geschrieben. **Korrektur 0.19.6 (SYNC-20261115-371):** Die Prüfung gilt je Verbindung statt je Sitzung: Ab der Anmeldung wird jedes eingehende Paket geprüft, auch mit SessionId 0 und fremder SessionId, hinter dem Compound-Handler von smbj (jeder Teil eines zusammengesetzten Pakets einzeln), bei allen Stufen. **Veröffentlichung:** Das Repository LeoToolset/LeoSync (einschliesslich der Texte zu dieser Lücke: dieser Eintrag, SYNC-ENGINE.md 10.2/§17, Aufträge -360, -365, -366) darf der Inhaber veröffentlichen, sobald eine Version mit der Korrektur -371 (ab 0.19.6) in den geschlossenen Play-Test hochgeladen ist (Benutzerentscheid 2026-11-15 zu -378, Variante B). Die frühere Sperre («erst nach dem Play-Release der behebenden Version», Benutzerentscheid zu -345) galt für das ganze Repository (Korrektur aus -369), nicht nur für die Texte zur Lücke; sie ist damit ersetzt. PATCHNOTES nennen die Lücke weiterhin nur allgemein.
+- **Konsequenzen:** Sitzungen ohne Verschlüsselung und ohne Signierung bleiben protokollbedingt fälschbar (Restrisiko, SYNC-ENGINE.md §17 R-SMB6). Der Verschlüsselungsstatus wird erst nach erfolgreichem TREE_CONNECT geschrieben. **Korrektur 0.19.6 (SYNC-20261115-371):** Die Prüfung gilt je Verbindung statt je Sitzung: Ab der Anmeldung wird jedes eingehende Paket geprüft, auch mit SessionId 0 und fremder SessionId, hinter dem Compound-Handler von smbj (jeder Teil eines zusammengesetzten Pakets einzeln), bei allen Stufen. **Veröffentlichung:** Das Repository LeoToolset/LeoSync (einschliesslich der Texte zu dieser Lücke: dieser Eintrag, SYNC-ENGINE.md 10.2/§17, Aufträge -360, -365, -366) darf der Inhaber veröffentlichen, sobald eine Version mit der Korrektur -371 (ab 0.19.6) in den geschlossenen Play-Test hochgeladen ist (Benutzerentscheid 2026-11-15 zu -378, Variante B). Die frühere Sperre («erst nach dem Play-Release der behebenden Version», Benutzerentscheid zu -345) galt für das ganze Repository (Korrektur aus -369), nicht nur für die Texte zur Lücke; sie ist damit ersetzt. **Erledigt 2026-11-17:** Die Bedingung (Version ab 0.19.6 im geschlossenen Play-Test) ist erfüllt, die Push-Sperre beendet (DEC-298). PATCHNOTES nennen die Lücke weiterhin nur allgemein.
 - **Betroffene Komponenten:** `smb/SessionGuard.kt` (`PacketPolicy`, `SessionGuard`, `SigningPolicy`, `SigningStatus`), `smb/SmbSession.kt`, `ui/ProtectCards.kt`
 - **Abhängigkeiten:** DEC-222, DEC-277, DEC-283, DEC-288
 
@@ -3371,6 +3479,21 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
 - **Konsequenzen:** Ersetzt die Kartenreihenfolge aus 0.19.12 (DEC-295, DEC-288); ergänzt DEC-270. Hilfe angepasst (Startseite, «Meldungen»). Quelle: Architecture (SYNC-20261115-402, -410), UX-Specialist (-401, -408), Development (-409, -414, -416, -418); von Documentation nicht im Code nachgeprüft.
 - **Betroffene Komponenten:** `sync/Problems.kt` (`ProblemKind`, `ProblemStore`, `ProblemGrouping`), `ui/MessagePager.kt`, `ui/MessagesCard.kt`, `ui/HomeScreen.kt` (`HomeStatus`), `sync/SyncWorker.kt`, `sync/SyncScheduler.kt`, `sync/Notifications.kt`
 - **Abhängigkeiten:** DEC-270, DEC-288, DEC-290, DEC-295
+
+### DEC-301: LeoSync-Farbschema mit Option «Systemfarben», Seiten «Sprache & Farben» und «Diagnose & Sicherung»
+- **Status:** Implemented *(0.22.0 laut Development SYNC-20261120-484, Umsetzung -478; UX -471/-479 (Variante A); compileDebugKotlin ok; PaletteContrastTest 6, ColorModeTest 3, StringsParityTest 5 grün; nicht im Code nachgeprüft)*
+- **Datum:** 2026-11-20
+- **Kategorie:** UI / Designsystem
+- **Entscheidung:**
+  1. **Eigenes Farbschema** (`LeoSyncPalette`, hell und dunkel; `LeoSyncTheme`, `LeoSyncExtraColors` über `LocalLeoSyncExtraColors`). Hell oder dunkel folgt immer den Handy-Einstellungen.
+  2. **Option «Systemfarben (ab Android 12)»** in der Karte «Farben» (`ColorMode`, `ColorModeState`; Einstellung `colorMode` in `GlobalSettings`, **nicht in der Sicherung**): Die Farben folgen dem Hintergrundbild.
+  3. **Seiten:** «Sprache & Sicherung» heisst «Sprache & Farben» (Sprache, Farben, Länderordner/Heimatland); die Sicherung (Export/Import) wandert nach «Diagnose & Sicherung» (ändert DEC-176).
+  4. **Warnfarben vereinheitlicht:** Warnfarben und Hunde-Ring (`DogStatus`) einheitlich; Gelb nur noch für den Knopf «Synchronisieren».
+- **Begründung:** UX-Prüfung (Konzept -471, Entscheid -479, Variante A): einheitliche Farbsprache und Wunsch nach Systemfarben; Sicherung gehört zur Diagnose.
+- **Alternativen:** Nur Systemfarben (verworfen: Kontrast und Wiedererkennung); andere Varianten siehe UX-Konzept -471.
+- **Konsequenzen:** Ändert DEC-176 (Seitenname, Platz der Sicherung) und ergänzt DEC-296 (Farben der Meldungen). Hilfe: der Weg zur Sicherung heisst «Einstellungen → Diagnose & Sicherung». Quelle: UX-Specialist (SYNC-20261120-471, -479), Development (-478, -484); von Documentation nicht im Code nachgeprüft.
+- **Betroffene Komponenten:** `ui/LeoSyncPalette.kt`, `ui/ColorMode.kt`, `ui/Common.kt`, `ui/HomeParts.kt`, `ui/MessagesCard.kt`, `ui/LogScreen.kt`, `ui/DogStatus.kt`, `ui/SettingsScreen.kt` (`ColorsCard`, `appPage`, `diagnosePage`), `ui/HomeScreen.kt`, `data/GlobalSettings.kt`, `App.kt`
+- **Abhängigkeiten:** DEC-176, DEC-296
 
 ---
 
@@ -3600,7 +3723,8 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
 - **Alternativen:** immer ohne Passwort exportieren (nicht gewählt).
 - **Konsequenzen:** Ordner-Profile verlieren die SAF-Freigabe (Hinweis nach dem Import). Vom Inhaber erfolgreich getestet.
 - **Betroffene Komponenten:** `backup/BackupCodec.kt`, `backup/BackupManager.kt`, `ui/BackupSection.kt`, `GlobalSettings.exportable/importFrom`, `SyncDao`
-- **Abhängigkeiten:** DEC-004, DEC-092, DEC-110
+- **Aktualisierung (2026-11-20, DEC-304, DEC-305, 0.24.2/0.24.5):** Mit Export-Passwort entsteht Format 2 mit Prüfsumme; der Import lehnt eine veränderte Datei vor dem Schreiben ab, Format 1 bleibt lesbar. PC-Kennungen übernimmt der Import nur aus einer bestätigten Datei.
+- **Abhängigkeiten:** DEC-004, DEC-092, DEC-110; ergänzt durch DEC-304, DEC-305
 
 ### DEC-200: Sicherheitsprüfung mit claude-security
 - **Status:** Rejected *(Inhaber 2026-11-08: wird nicht umgesetzt, siehe Anhang A Punkt 22; Korrektur durch Documentation, SYNC-20261114-324)*
@@ -3625,6 +3749,51 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
 - **Betroffene Komponenten:** `smb/SmbSession.kt`, `smb/PcLogin.kt`, `data/Entities.kt`, `data/AppDatabase.kt`, `backup/BackupCodec.kt`, `SmbConfigTest`
 - **Abhängigkeiten:** DEC-204, DEC-205
 
+### DEC-304: Sicherung Format 2: Prüfsumme gegen nachträgliche Veränderung (ergänzt DEC-089)
+- **Status:** Implemented *(0.24.2 laut Development SYNC-20261120-506; BackupCodecTest 33 grün; nicht im Code nachgeprüft)*
+- **Datum:** 2026-11-20
+- **Kategorie:** Sicherheit
+- **Entscheidung:**
+  1. Eine mit Export-Passwort erstellte Sicherung hat **Format 2** mit den Feldern `payload`, `crypto`, `mac` (ohne Passwort flach). Die Prüfsumme ist `HMAC-SHA256` über `leosync-backup/2` + LF + `payload`; der MAC-Schlüssel ist `HMAC(k, leosync-backup-mac-v2)` mit `k` = PBKDF2-Schlüssel.
+  2. Die gespeicherten Passwörter der Freigaben und der Prüfwert sind über `AAD = leosync-backup/2` an das Format gebunden.
+  3. Wurde die Datei verändert oder ist sie beschädigt, lehnt der Import sie mit richtigem Export-Passwort ab, **bevor** etwas geschrieben wird. Unzulässige oder unvollständige Verschlüsselungsparameter werden mit verständlicher Meldung abgelehnt; Obergrenze der Iterationen `MAX_ITERATIONS` (zunächst 5 000 000, seit 0.24.5 1 000 000, DEC-305).
+  4. **Format 1** bleibt lesbar (ohne Prüfsumme, also nicht gegen Veränderung geschützt). Ältere App-Versionen erkennen Format 2 nicht.
+- **Begründung:** Eine veränderte Sicherung konnte Ziel, Benutzer und PC-Kennung der Profile umlenken (Review zu SYNC-20261120-506, Restrisiken in -514).
+- **Alternativen:** Variante B (nicht beauftragt).
+- **Konsequenzen:** Akzeptierte Restrisiken: Format-1-Dateien sind ungeschützt; Import ohne bestätigtes Passwort (siehe DEC-305); Wiedereinspielen einer echten älteren Sicherung wird nicht erkannt. Quelle: Development (SYNC-20261120-506), Architecture (-514); von Documentation nicht im Code nachgeprüft.
+- **Betroffene Komponenten:** `backup/BackupCodec.kt` (`encode`, `parse`, `mac`, `aadFor`, `MAX_ITERATIONS`), `strings_engine.xml` (`backup_err_tampered`, `backup_err_iterations`), `BackupCodecTest`
+- **Abhängigkeiten:** DEC-089, DEC-305
+
+### DEC-305: Vertrauen in einen PC nur aus bestätigter Sicherungsdatei (ergänzt DEC-205, DEC-289)
+- **Status:** Implemented *(0.24.5 laut Development SYNC-20261120-515; Entscheid Benutzer im Chat Architecture am 2026-11-20 «1B und 2 Ja», Festhalten SYNC-20261120-516; ImportTrustTest 7, BackupCodecTest 41 grün; nicht im Code nachgeprüft)*
+- **Datum:** 2026-11-20
+- **Kategorie:** Sicherheit
+- **Entscheidung:**
+  1. **Bestätigt** ist nur eine Sicherung im Format 2, deren Prüfsumme mit dem Export-Passwort geprüft wurde (`ParsedBackup.verified`). Nicht bestätigt: Datei ohne Export-Passwort, geschützte Datei mit fehlendem oder falschem Passwort, Format 2 ohne `crypto`, jede Datei im Format 1.
+  2. Aus einer nicht bestätigten Datei übernimmt der Import die PC-Kennung (`pcGuid`, `pcGuidHost`) **nicht**; die Profile sind im Zustand «PC noch nicht erkannt» (DEC-289) und senden nichts, bis der PC im Profil bestätigt ist («Verbindung testen»). Die Bestätigung gilt für alle Profile desselben PCs (Lernen einmal je Host, `PcLearnPeers`, `RoomPcStore.learn`). Läufe melden bis dahin `smb_err_pc_unknown`.
+  3. Die Vorschau des Imports zeigt je Profil PC, Freigabe und Benutzer und warnt bei nicht bestätigter Datei; bei Format 1 Hinweis auf einen neuen Export. Das Ergebnis nennt die Profile, deren PC bestätigt werden muss. Der Dialog «Passwort neu eingeben» meldet bei unbekanntem PC, dass das Profil geöffnet werden muss (statt «Passwort falsch»).
+  4. Obergrenze der Iterationen aus der Datei: 1 000 000 (bisher 5 000 000).
+  5. **Akzeptierte Restrisiken:** (a) Beim Bestätigen im Profil sendet der Benutzer die Zugangsdaten bewusst an den angezeigten Host (wie bei der Ersteinrichtung); ein unauffällig veränderter Host kann übersehen werden. (b) Das Wiedereinspielen einer echten älteren Sicherung wird nicht erkannt (ausserhalb der Bedrohung).
+- **Begründung:** Ein Fotoprofil aus einer veränderten, nicht bestätigten Datei lud ohne weitere Handlung des Benutzers auf den Host aus der Datei; die PC-Erkennung schützte nicht, weil die Kennung aus derselben Datei stammte. Bei Format 1 ging zusätzlich die NTLM-Antwort des echten SMB-Passworts dorthin. Voraussetzung: Der Angreifer kann die Datei am Ablageort verändern und sein Host ist vom Handy aus erreichbar.
+- **Alternativen:** Nur Warnung und Anzeige der Ziele (verworfen: verhindert den automatischen Upload nicht); nichts ändern (verworfen).
+- **Konsequenzen:** Nach dem Import einer nicht bestätigten Datei sendet LeoSync nichts, bis der PC bestätigt ist; Export mit Export-Passwort wird in der Hilfe empfohlen. DEC-205 (PC-Kennung nur beim Speichern und in «Verbindung testen» lernen) bleibt; das Mitlernen je Host ergänzt es. Quelle: Architecture (SYNC-20261120-514, -516), Development (-515); von Documentation nicht im Code nachgeprüft.
+- **Betroffene Komponenten:** `backup/BackupCodec.kt` (`ParsedBackup.verified`, `verifiedFile`, `ImportTrust`, `MAX_ITERATIONS`), `backup/BackupManager.kt` (`importInner`, `ImportResult.confirmPc/withoutPassword`), `smb/PcStore.kt` (`RoomPcStore.learn`, `PcLearnPeers`), `data/SyncDao.kt` (`learnPcGuidIfEmpty`), `ui/BackupSection.kt`, `ui/HomeScreen.kt`, `ImportTrustTest`, `BackupCodecTest`
+- **Abhängigkeiten:** DEC-204, DEC-205, DEC-289, DEC-304
+
+### DEC-306: Pause nach Fehlanmeldung je PC und Konto (24 Stunden, Variante B)
+- **Status:** Implemented *(0.24.6 laut Development SYNC-20261120-517; Entscheid Benutzer im Chat Architecture am 2026-11-20 «Ja, Variante B»; LoginPauseTest 25, PcLoginPauseTest 14 grün; nicht im Code nachgeprüft)*
+- **Datum:** 2026-11-20
+- **Kategorie:** Sicherheit / Hintergrundläufe
+- **Entscheidung:**
+  1. Nach einer **serverseitig abgelehnten Anmeldung** (falsches oder fehlendes Passwort, gesperrtes Konto; eine Gastsitzung gilt als Fehlversuch) sendet LeoSync im Hintergrund nur noch **höchstens einmal in 24 Stunden** Zugangsdaten je PC und Konto, unabhängig von der Zahl der Profile und der Auslöser (WLAN, neue Fotos, Ordner-Prüfung, Sicherheitsnetz).
+  2. Die übrigen Profile desselben Kontos zeigen weiter «Anmeldung fehlgeschlagen» (Überspring-Text «Anmeldung pausiert», `skip_login_paused`).
+  3. **Vom Benutzer ausgelöste Wege** (Start von Hand, «Erneut versuchen», «Verbindung testen», neu gespeicherte Zugangsdaten) versuchen es sofort; eine gelungene Anmeldung hebt die Pause auf. **Benutzerentscheid:** Auch ein Fehlschlag von «Verbindung testen» im Profil-Editor setzt die Pause für das Konto (alle Profile desselben PCs und Kontos), bewusst so.
+  4. Benachrichtigung nur beim ersten Fehlschlag. Speicherung ausserhalb der Datenbank (SharedPreferences `login_pause`, nicht in der Sicherung).
+- **Begründung:** Jeder automatische Lauf meldete sich je Profil einzeln erneut an; mehrere Profile desselben Kontos ergaben mehrere Fehlversuche je Lauf mit möglicher Folge Kontosperre am PC bzw. IP-Sperre am NAS (abhängig von dessen Einstellungen, nicht geprüft).
+- **Alternativen:** Variante A (nicht gewählt).
+- **Konsequenzen:** Die Sperre sitzt zentral in `smb/PcLogin.connect`; die Worker brechen bei abgelehnter Anmeldung ab. Der Dialog «Passwort neu eingeben» der Startseite war nicht betroffen. Quelle: Architecture (SYNC-20261120-516 Nachtrag), Development (-517); von Documentation nicht im Code nachgeprüft.
+- **Betroffene Komponenten:** `sync/LoginPause.kt` (neu), `smb/PcLogin.kt`, `smb/SmbSession.kt` (`loginPause`), `sync/SyncEngine.kt`, `sync/SyncWorker.kt`, `sync/Errors.kt`, `sync/Problems.kt`, `mirror/MirrorEngine.kt`, `mirror/RestoreManager.kt`, `mirror/TrashCleaner.kt`, `mirror/FolderFreer.kt`, `sync/SpaceFreer.kt`, `ui/PreviewScreen.kt`, `ui/ProfileScreen.kt`, `LoginPauseTest`, `PcLoginPauseTest`
+- **Abhängigkeiten:** DEC-204, DEC-205, DEC-305
 ---
 
 ## 14. Verteilung: Updates, Play Store und Support
@@ -3787,13 +3956,28 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
   1. **Update-Kompatibilität entfällt** (DEC-286, kein Selbst-Update). Die alte GitHub-App `com.sync2pc.app` fragt weiter `Apop85/Sync2PC` ab und findet das letzte alte Release, bewusst ohne Hinweis; ein Brücken-Release ist verworfen.
   2. **Produktseite** neu `https://leotoolset.github.io/leosync/` (Hilfe: `hilfe.html`, `en/help.html`, Anker `#verschluesselung` bzw. `#encryption`); die Seiten auf `apop85.github.io` leiten per `meta refresh` weiter und bleiben bestehen. `HELP_URL` in der App zeigt seit 0.19.3 auf die neue Adresse.
   3. **Arbeitsordner bleibt Sync2PC.** Der Klon `C:\Users\rbald\Documents\GitHub\LeoSync` (Remote `LeoToolset/LeoSync`) ist nur Veröffentlichungsordner; der Inhaber überträgt den Stand vor dem Push (keine Regelwerksänderung).
-  4. **Umfang der Veröffentlichung:** `coordination/` und `.claude/` werden vollständig veröffentlicht (Transparenz, Wunsch des Inhabers). Ausnahme: Aufträge und Doku-Abschnitte zu noch nicht behobenen Sicherheitslücken (derzeit SYNC-20261115-360, -365, -366 und die daraus entstehenden Texte in SYNC-ENGINE.md 10.2/§17, DEC-292) veröffentlicht der Inhaber erst, wenn die behebende Version im Play Store ist. Die Prüfung vom 2026-11-15 fand keine Zugangsdaten; persönliche Angaben (eine E-Mail-Adresse, private IP-Adressen des Heimnetzes, der Windows-Benutzerpfad) werden bewusst mitveröffentlicht.
+  4. **Umfang der Veröffentlichung:** `coordination/` und `.claude/` werden vollständig veröffentlicht (Transparenz, Wunsch des Inhabers). Ausnahme: Aufträge und Doku-Abschnitte zu noch nicht behobenen Sicherheitslücken (derzeit SYNC-20261115-360, -365, -366 und die daraus entstehenden Texte in SYNC-ENGINE.md 10.2/§17, DEC-292) veröffentlicht der Inhaber erst, wenn die behebende Version im Play Store ist. **Erledigt 2026-11-17:** Die Ausnahme ist durch DEC-298 ersetzt (Bedingung: Version ab 0.19.6 im geschlossenen Play-Test, erfüllt). Die Prüfung vom 2026-11-15 fand keine Zugangsdaten; persönliche Angaben (eine E-Mail-Adresse, private IP-Adressen des Heimnetzes, der Windows-Benutzerpfad) werden bewusst mitveröffentlicht.
   5. **Offen, später anzuhängen:** Archivierung von `Apop85/Sync2PC` (Inhaberschritt nach Anleitung C in -345); Umfang weiterer Veröffentlichungen.
 - **Begründung:** Benutzerentscheid; Transparenz.
 - **Alternativen:** Brücken-Release für die alte App: verworfen.
 - **Konsequenzen:** Adressen in `PRIVACY_GER.md`, `PRIVACY_EN.md`, `README.md`, `build.md` und `docs/hilfe/` sind nachgeführt, wo die alte Adresse oder das Repository `Apop85/Sync2PC` genannt war (die Download-Zeile in `README.md` nennt die alten GitHub-Releases bewusst weiter als Geschichte). Quelle: Auftrag SYNC-20261115-369 (Architecture); von Documentation nicht im Code nachgeprüft.
 - **Betroffene Komponenten:** `ui/HomeParts.kt` (`HELP_URL`), `diag/Redactor`
 - **Abhängigkeiten:** DEC-197, DEC-286, DEC-292
+
+### DEC-298: Volle Veröffentlichung von `coordination/` und `.claude/` mit Auflagen; Push-Sperre beendet
+- **Status:** Accepted *(Benutzerentscheid 2026-11-17, Aufträge SYNC-20261117-460 (Project Manager), -462 (Architecture, Prüfbericht -459); Werkzeug zur Übertragung in -461 offen; nicht im Code nachgeprüft)*
+- **Datum:** 2026-11-17
+- **Kategorie:** Verteilung / Arbeitsregeln
+- **Entscheidung:**
+  1. Das öffentliche Repository `LeoToolset/LeoSync` enthält auch `coordination/` und `.claude/` (Aufträge, Rollenprompts, Skills, Agents) aus Gründen der **vollständigen Transparenz** (Begründung des Inhabers; die Sicherheitsaufträge sind laut Inhaber abgearbeitet). Das bestätigt und ersetzt die Ausnahme in DEC-293 Punkt 4 (Zurückhalten der Aufträge zu den Lücken bis zum Play-Release).
+  2. **Umfang** nach `.gitignore` des Veröffentlichungsordners; ausgeschlossen sind u. a. App-Screenshots, Sicherungen, Archiv, Verlaufsablage, Protokolle, Schlüsseldateien, Builds und lokale Konfiguration. **Geschwärzt** werden beim Übertragen in den Veröffentlichungsordner der lokale Windows-Benutzername und der SMB-Kontoname (Werkzeug aus SYNC-20261117-461). Es **bleiben**: das öffentliche Testpasswort `qa-test-1`, private Heimnetz-Adressen und der Klarname (PRIVACY).
+  3. **Vor dem ersten Push** lief eine Prüfung auf Zugangsdaten und private Daten durch Architecture (SYNC-20261117-459).
+  4. **Bedingung erfüllt:** Eine Version ab 0.19.6 ist im geschlossenen Play-Test (Bestätigung des Inhabers 2026-11-17). Damit endet die Push-Sperre aus SYNC-20261115-369/-378 (DEC-292, DEC-293).
+- **Begründung:** Wunsch des Inhabers nach vollständiger Transparenz.
+- **Alternativen:** `coordination/` und `.claude/` nicht veröffentlichen (Empfehlung R3 in SYNC-20261114-345; Abweichung bewusst, der Auftrag -345 bleibt unverändert).
+- **Konsequenzen:** Der Ablauf «Veröffentlichen» (Trockenlauf, dann Übertragung) wird nach Angaben von Development aus -461 in `build.md` beschrieben (offen). Für künftige Screenshots und Bildlisten empfiehlt Architecture Beispiel-IPs aus `192.0.2.x` (RFC 5737); `192.193.10.7` gehört einem fremden Netz. Quelle: Project Manager (-460), Architecture (-459, -462); von Documentation nicht im Code nachgeprüft.
+- **Betroffene Komponenten:** Veröffentlichungsordner `C:\Users\rbald\Documents\GitHub\LeoSync`, `.gitignore`, Übertragungswerkzeug (-461)
+- **Abhängigkeiten:** DEC-292, DEC-293
 
 ---
 
@@ -4578,7 +4762,7 @@ Die Punkte 1 bis 4 beruhen nicht auf dieser Session, sondern auf dem aktuellen D
 
 *Session 5 zusätzlich:*
 
-38. **Bibliothek dcerpc** (DEC-192): bringt Guava und Apache Commons mit; smbj und BouncyCastle sind ausgeschlossen, d. h. dcerpc läuft gegen die eigene smbj-Version (0.13.0 statt der vorgesehenen 0.12.2). Ein smbj-Update oder fehlende R8-Regeln können das Auflisten der Freigaben brechen, ohne dass Unit-Tests es bemerken.
+38. **Bibliothek dcerpc** (DEC-192): bringt Guava und Apache Commons mit; smbj und BouncyCastle sind ausgeschlossen, d. h. dcerpc läuft gegen die eigene smbj-Version (0.13.0 statt der vorgesehenen 0.12.2; seit 0.24.8 smbj 0.14.0, DEC-307). Ein smbj-Update oder fehlende R8-Regeln können das Auflisten der Freigaben brechen, ohne dass Unit-Tests es bemerken.
 39. **Prüfstufe „Komplett“** liest jede Datei vollständig zurück: bei grossen Videos doppelte Dauer und mehr Akku; bei der Erstsicherung zusätzlich das 6-Stunden-Limit des dataSync-Dienstes (Android 15+).
 40. **Fehlererkennung über Texte:** `friendlyError` erkennt SMB-Fehler an Statusnamen in Ausnahmetexten; andere smbj-Versionen oder Formulierungen fallen auf den technischen Text zurück.
 41. **`RunStatus` und SQL:** Die Konstanten und die Textwerte in DAO-Abfragen (`'OK'`, `'PARTIAL'` …) müssen identisch bleiben.

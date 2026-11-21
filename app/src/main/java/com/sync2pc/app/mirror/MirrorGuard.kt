@@ -11,15 +11,33 @@ import kotlin.random.Random
  *  - der Basisordner auf dem PC oder dem Handy fehlt bzw. leer ist, obwohl schon synchronisiert wurde,
  *  - mehr als 20 % der synchronisierten Dateien in den Papierkorb kämen,
  *  - nach einem Ordnerwechsel die Stichprobe nicht passt ("Ist das wirklich der richtige Ordner?"),
- *  - hinter der Freigabe ein anderes Laufwerk liegt (Erstellungszeit des Freigabe-Stamms weicht ab, B12).
+ *  - hinter der Freigabe ein anderes Laufwerk liegt (Erstellungszeit des Freigabe-Stamms weicht ab, B12),
+ *  - ungewöhnlich viele bereits synchronisierte Dateien durch geänderte Versionen ersetzt würden (MASS_CHANGE, SYNC-20261120-505).
  */
-enum class GuardKind { REMOTE_MISSING, LOCAL_MISSING, MASS_DELETE, CHECK_FOLDER, VOLUME_CHANGED }
+enum class GuardKind { REMOTE_MISSING, LOCAL_MISSING, MASS_DELETE, CHECK_FOLDER, VOLUME_CHANGED, MASS_CHANGE }
+
+/** Seite, auf der die ersetzenden (geänderten) Dateien liegen: PHONE = Handy-Dateien ersetzen PC-Dateien (Upload), PC = Download */
+enum class ChangeSide { PHONE, PC, BOTH }
 
 /**
- * Offene Entscheidung eines Profils. [count]/[total] nur bei MASS_DELETE; [folder] = ganzer Unterordner, der
- * verschwinden würde (0.4.2), leer = viele Löschungen insgesamt.
+ * Offene Entscheidung eines Profils. [count]/[total] nur bei MASS_DELETE und MASS_CHANGE; [folder] = ganzer Unterordner,
+ * der verschwinden würde (0.4.2), leer = viele Löschungen insgesamt. Bei MASS_CHANGE trägt [folder] stattdessen
+ * "<ChangeSide>,<1|0>" (Seite der Änderungen, 1 = die ersetzten Versionen kommen in den Papierkorb); so bleibt das
+ * gespeicherte Format unverändert (kein neues Feld, [GuardStore.get] bleibt kompatibel).
  */
-data class Guard(val profileId: Long, val kind: GuardKind, val count: Int = 0, val total: Int = 0, val folder: String = "")
+data class Guard(val profileId: Long, val kind: GuardKind, val count: Int = 0, val total: Int = 0, val folder: String = "") {
+    /** Nur MASS_CHANGE: Seite der geänderten Dateien (ohne gültige Angabe BOTH) */
+    val changeSide: ChangeSide
+        get() = try { ChangeSide.valueOf(folder.substringBefore(',')) } catch (e: Exception) { ChangeSide.BOTH }
+
+    /** Nur MASS_CHANGE: kommen die ersetzten Versionen in den Papierkorb? (ohne gültige Angabe false = vorsichtige Richtung) */
+    val changeTrashed: Boolean get() = folder.substringAfter(',', "0") == "1"
+
+    companion object {
+        fun massChange(profileId: Long, count: Int, total: Int, side: ChangeSide, trashed: Boolean) =
+            Guard(profileId, GuardKind.MASS_CHANGE, count, total, "${side.name},${if (trashed) 1 else 0}")
+    }
+}
 
 /** Seite eines Ordner-Profils */
 enum class Side { LOCAL, REMOTE }
@@ -50,6 +68,28 @@ object GuardPolicy {
         if (toTrash >= MAX_DELETE_FILES) return true
         if (synced <= SMALL_FOLDER_FILES) return toTrash >= synced
         return toTrash * 100 > synced * percent.coerceIn(1, 100)
+    }
+
+    /**
+     * Ist diese Aktion eine «Ersetzung» für die Massenänderung (SYNC-20261120-505)? Nur eine Übertragung (UPLOAD/DOWNLOAD), die nicht
+     * aus einer vom Benutzer entschiedenen Konfliktzeile stammt ([decided]), für deren Pfad ein Sync-Stand besteht ([hasState]) und
+     * deren Zieldatei beim Einlesen vorhanden war ([targetExists]). Neue Dateien, RECORD/DROP, Löschungen und KEEP_BOTH zählen nie.
+     */
+    fun isReplacement(transfer: Boolean, decided: Boolean, hasState: Boolean, targetExists: Boolean): Boolean =
+        transfer && !decided && hasState && targetExists
+
+    /**
+     * Anhalten wegen vieler ersetzter Dateien? Gleiche Schwellen wie [massDelete]: ab 100 Ersetzungen immer; bei höchstens 5
+     * synchronisierten Dateien nur, wenn alle ersetzt würden; sonst mehr als [percent] % der synchronisierten Dateien.
+     * Unabhängig vom Versionsschutz (der Papierkorb verfällt nach der Papierkorb-Frist).
+     */
+    fun massChange(replaced: Int, synced: Int, percent: Int = MASS_DELETE_PERCENT): Boolean = massDelete(replaced, synced, percent)
+
+    /** Seite der Änderungen: [uploads] = Handy-Dateien ersetzen PC-Dateien, [downloads] = umgekehrt */
+    fun changeSide(uploads: Int, downloads: Int): ChangeSide = when {
+        downloads == 0 -> ChangeSide.PHONE
+        uploads == 0 -> ChangeSide.PC
+        else -> ChangeSide.BOTH
     }
 
     /**
@@ -117,6 +157,28 @@ object VolumeStamp {
         return if (s < 315_532_800L) null else s // 1980-01-01
     }
 
+    /**
+     * Zweites Kennzeichen (SYNC-20261120-522): "Seriennummer(hex)/Erstellungszeit(Sekunden)" des Datenträgers. Null bei Seriennummer 0
+     * oder unbrauchbarer Zeit (fehlend, vor 1980) = keine Aussage.
+     */
+    fun volumeId(serial: Int, createdMillis: Long?): String? {
+        val sec = fromMillis(createdMillis) ?: return null
+        if (serial == 0) return null
+        return "%08x/%d".format(serial, sec)
+    }
+
+    /** Ebene der Abfrage voranstellen (SYNC-20261120-531): "b:" = Basisordner, "r:" = Freigabe-Stamm */
+    fun withLevel(id: String, fromBase: Boolean): String = (if (fromBase) "b:" else "r:") + id
+
+    /** Seriennummer (hex) einer Kennung "[b:|r:]Seriennummer/Zeit"; null bei unlesbarer Form */
+    fun serialOf(id: String): String? {
+        val body = if (id.length > 2 && id[1] == ':') id.substring(2) else id
+        return body.substringBefore('/', "").takeIf { it.isNotEmpty() && body.contains('/') }
+    }
+
+    /** Nur Kennungen derselben Ebene sind vergleichbar; alte Kennungen ohne Ebene (0.24.8) nie (werden still neu gemerkt) */
+    fun sameLevel(a: String, b: String): Boolean = a.length > 2 && b.length > 2 && a[1] == ':' && b[1] == ':' && a[0] == b[0]
+
     /** Fingerabdruck Pfad|Freigabe|Unterordner: ein Wechsel setzt den gemerkten Wert zurueck (still neu merken) */
     fun fingerprint(smbPath: String, remoteSubfolder: String): String =
         smbPath.trim().lowercase() + "|" + remoteSubfolder.trim('\\', '/').lowercase()
@@ -135,6 +197,33 @@ object VolumeCheck {
         storedFingerprint == null || storedStamp == null || storedFingerprint != fingerprint -> Action.REMEMBER
         storedStamp == stamp -> Action.PROCEED
         else -> Action.HALT
+    }
+
+    /**
+     * Regel mit zwei Kennzeichen (SYNC-20261120-522): Stamm-Erstellungszeit ([stamp]) und Datenträger-Kennung ([id]). [storedFingerprint]
+     * gilt für beide gemerkten Werte; ein anderer Fingerabdruck macht sie unvergleichbar. Ein Kennzeichen ist nur vergleichbar, wenn es
+     * gemerkt UND jetzt lesbar ist. Mindestens eines vergleichbar und abweichend -> HALT. Sonst REMEMBER, wenn etwas neu zu merken ist
+     * (erstes Mal, anderer Fingerabdruck, oder ein jetzt lesbares Kennzeichen war noch nicht gemerkt, z. B. neu nach einem Update),
+     * sonst PROCEED. Ohne lesbares Kennzeichen immer PROCEED.
+     */
+    fun decide(
+        storedFingerprint: String?, storedStamp: Long?, storedId: String?, fingerprint: String, stamp: Long?, id: String?,
+    ): Action {
+        if (stamp == null && id == null) return Action.PROCEED
+        val sameFp = storedFingerprint != null && storedFingerprint == fingerprint
+        val cmpStamp = if (sameFp) storedStamp else null
+        val cmpId = if (sameFp) storedId else null
+        // SYNC-20261121-543 (Freigabe Inhaber): Viele Server (Samba/NAS ohne Erstellungszeit) liefern als Erstellungszeit die Zeit des
+        // Verzeichnisses; sie ändert sich bei jedem Upload in den Stamm (Falschalarm nach jedem Upload). Ist die Seriennummer des
+        // Datenträgers gemerkt UND jetzt lesbar, entscheidet allein sie (gleich = dasselbe Laufwerk, auch bei abweichender Zeit;
+        // verschieden = anderes Laufwerk). Nur ohne lesbare Seriennummer gilt der Zeitvergleich wie bisher.
+        val storedSerial = cmpId?.let { VolumeStamp.serialOf(it) }
+        val nowSerial = id?.let { VolumeStamp.serialOf(it) }
+        if (storedSerial != null && nowSerial != null) {
+            if (storedSerial != nowSerial) return Action.HALT
+        } else if ((cmpStamp != null && stamp != null && cmpStamp != stamp) || (cmpId != null && id != null && cmpId != id)) return Action.HALT
+        val missing = !sameFp || (stamp != null && cmpStamp == null) || (id != null && cmpId == null)
+        return if (missing) Action.REMEMBER else Action.PROCEED
     }
 }
 
@@ -172,9 +261,37 @@ class GuardStore(context: Context) {
         return v.substring(0, i) to (v.substring(i + 1).toLongOrNull() ?: return null)
     }
 
-    fun rememberVolume(profileId: Long, fingerprint: String, stamp: Long) {
-        prefs.edit().putString("volume_$profileId", "$fingerprint;$stamp").commit()
+    /** Gemerkte Datenträger-Kennung (SYNC-20261120-522): Fingerabdruck und Kennung; null = noch nichts. Nicht in der Sicherung. */
+    fun volumeId(profileId: Long): Pair<String, String>? {
+        val v = prefs.getString("volumeId_$profileId", null) ?: return null
+        val i = v.lastIndexOf(';')
+        if (i <= 0 || i == v.length - 1) return null
+        return v.substring(0, i) to v.substring(i + 1)
     }
+
+    /**
+     * Beide Kennzeichen merken (mit commit). Nicht lesbare ([stamp]/[id] null) werden nicht überschrieben, ausser bei [replace]
+     * (Antwort «übernehmen»): dann werden sie entfernt, damit kein veralteter Wert des alten Laufwerks einen Fehlalarm auslöst.
+     */
+    fun rememberVolume(profileId: Long, fingerprint: String, stamp: Long?, id: String?, replace: Boolean = false) {
+        val e = prefs.edit()
+        if (stamp != null) e.putString("volume_$profileId", "$fingerprint;$stamp") else if (replace) e.remove("volume_$profileId")
+        if (id != null) e.putString("volumeId_$profileId", "$fingerprint;$id") else if (replace) e.remove("volumeId_$profileId")
+        e.commit()
+    }
+
+    /**
+     * Diagnose (SYNC-20261121-543): die letzten drei Laufwerks-Prüfungen je Profil, eine Zeile je Prüfung, neueste zuletzt:
+     * "Zeit|Entscheidung|angenommen|Stamm gemerkt|Stamm jetzt|Kennung gemerkt|Kennung jetzt" (leere Felder = nicht lesbar/nichts gemerkt).
+     * Nur Zahlen und Kennungen, keine Namen; die Diagnose-Ausgabe maskiert sie. Nicht in der Sicherung.
+     */
+    fun noteVolumeCheck(profileId: Long, line: String) {
+        val old = prefs.getString("volumeNote_$profileId", null)?.split('\n').orEmpty().filter { it.isNotBlank() }
+        prefs.edit().putString("volumeNote_$profileId", (old + line).takeLast(3).joinToString("\n")).commit()
+    }
+
+    fun volumeNotes(profileId: Long): List<String> =
+        prefs.getString("volumeNote_$profileId", null)?.split('\n').orEmpty().filter { it.isNotBlank() }
 
     /** «Ist das richtige Laufwerk – weiter»: der naechste Lauf uebernimmt das neue Kennzeichen (einmal) */
     fun acceptVolumeOnce(profileId: Long) { prefs.edit().putBoolean("volumeAccept_$profileId", true).commit() }
@@ -183,7 +300,7 @@ class GuardStore(context: Context) {
     /** Alles zu einem Profil vergessen (Profil gelöscht, Sync-Status zurückgesetzt) */
     fun forget(profileId: Long) {
         prefs.edit().remove("block_$profileId").remove("check_$profileId")
-            .remove("allowDelete_$profileId").remove("keepFiles_$profileId").remove("volume_$profileId").remove("volumeAccept_$profileId").apply()
+            .remove("allowDelete_$profileId").remove("allowChange_$profileId").remove("keepFiles_$profileId").remove("volume_$profileId").remove("volumeId_$profileId").remove("volumeAccept_$profileId").remove("volumeNote_$profileId").apply()
     }
 
     /** Nach einem Ordnerwechsel: Seiten, deren Stichprobe beim nächsten Lauf noch aussteht */
@@ -200,6 +317,14 @@ class GuardStore(context: Context) {
     /** "Trotzdem löschen": Die Schutzbremse für viele Löschungen greift beim nächsten Lauf einmal nicht */
     fun allowDeleteOnce(profileId: Long) { prefs.edit().putBoolean("allowDelete_$profileId", true).apply() }
     fun takeAllowDelete(profileId: Long): Boolean = takeFlag("allowDelete_$profileId")
+
+    /**
+     * "Trotzdem übertragen" (MASS_CHANGE, SYNC-20261120-505): Die Schutzbremse für viele ersetzte Dateien greift beim nächsten Lauf
+     * einmal nicht. Sofort dauerhaft (commit), nicht apply: Prozessende direkt nach der Antwort darf die Freigabe nicht verlieren,
+     * und [takeAllowChange] verbraucht sie ebenfalls dauerhaft.
+     */
+    fun allowChangeOnce(profileId: Long) { prefs.edit().putBoolean("allowChange_$profileId", true).commit() }
+    fun takeAllowChange(profileId: Long): Boolean = takeFlag("allowChange_$profileId")
 
     /** "Nicht löschen": Der nächste Lauf übernimmt keine Löschungen, sondern stellt wieder her bzw. behält */
     fun keepFilesOnce(profileId: Long) { prefs.edit().putBoolean("keepFiles_$profileId", true).apply() }
@@ -238,7 +363,7 @@ object FolderCheck {
                     val host = com.sync2pc.app.smb.SmbTarget.parse(profile.smbPath)?.host
                         ?: return@withContext Result.UNAVAILABLE
                     if (!com.sync2pc.app.smb.SmbSession.isReachable(host)) return@withContext Result.UNAVAILABLE
-                    val ok = com.sync2pc.app.smb.SmbSession.open(profile).use { s ->
+                    val ok = com.sync2pc.app.smb.SmbSession.open(profile, com.sync2pc.app.sync.PcAccess.USER).use { s ->
                         val base = s.path()
                         s.dirExists(base) && GuardPolicy.matches(
                             sample, dirs, Side.REMOTE,
@@ -269,6 +394,8 @@ object MirrorGuard {
         RESET_AS_NEW,
         /** Anderes Laufwerk (B12): ist das richtige, weiter. Neues Kennzeichen uebernehmen, der naechste Lauf prueft den PC-Ordner gegen den Sync-Stand */
         ACCEPT_VOLUME,
+        /** Viele ersetzte Dateien (MASS_CHANGE): einmal wie geplant übertragen */
+        CHANGE_ANYWAY,
     }
 
     suspend fun resolve(context: Context, profileId: Long, choice: Choice) {
@@ -276,6 +403,7 @@ object MirrorGuard {
         when (choice) {
             Choice.DELETE_ANYWAY -> store.allowDeleteOnce(profileId)
             Choice.KEEP_FILES -> store.keepFilesOnce(profileId)
+            Choice.CHANGE_ANYWAY -> store.allowChangeOnce(profileId)
             Choice.ACCEPT_FOLDER -> store.setPendingCheck(profileId, emptySet())
             Choice.ACCEPT_VOLUME -> {
                 store.acceptVolumeOnce(profileId)
@@ -302,6 +430,7 @@ object MirrorGuard {
             GuardKind.MASS_DELETE -> com.sync2pc.app.R.string.guard_title_mass
             GuardKind.CHECK_FOLDER -> com.sync2pc.app.R.string.profile_folder_warning_title
             GuardKind.VOLUME_CHANGED -> com.sync2pc.app.R.string.guard_title_volume
+            GuardKind.MASS_CHANGE -> com.sync2pc.app.R.string.guard_title_change
         }
     )
 
@@ -328,5 +457,20 @@ object MirrorGuard {
         else com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.guard_text_mass, profileName, g.count, g.total)
         GuardKind.CHECK_FOLDER -> com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.guard_text_check, profileName)
         GuardKind.VOLUME_CHANGED -> com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.guard_text_volume, profileName)
+        GuardKind.MASS_CHANGE -> com.sync2pc.app.l10n.str(
+            com.sync2pc.app.R.string.guard_text_change, profileName, g.count, g.total, sideText(g.changeSide),
+            com.sync2pc.app.l10n.str(
+                if (g.changeTrashed) com.sync2pc.app.R.string.guard_versions_trash else com.sync2pc.app.R.string.guard_versions_gone))
     }
+
+    /** Kurzer Text der Seite der Änderungen (Handy / PC / Handy und PC) */
+    fun sideText(side: ChangeSide): String = sideMsg(side).text()
+
+    /** Wie [sideText], als Kennung für Meldungen (Simulation) */
+    fun sideMsg(side: ChangeSide): com.sync2pc.app.l10n.Msg = com.sync2pc.app.l10n.Msg.of(
+        when (side) {
+            ChangeSide.PHONE -> com.sync2pc.app.R.string.guard_side_phone
+            ChangeSide.PC -> com.sync2pc.app.R.string.guard_side_pc
+            ChangeSide.BOTH -> com.sync2pc.app.R.string.guard_side_both
+        })
 }

@@ -38,7 +38,6 @@
     <string name="trash_modified_at">geändert %1$s</string>
     <string name="trash_deleted_on">gelöscht am %1$s</string>
     <string name="trash_reserved">zum Wiederherstellen vorgemerkt</string>
-    <string name="trash_selected">%1$s ausgewählt · %2$s</string>
     <string name="trash_clear_selection">Auswahl aufheben</string>
     <string name="trash_restore">Wiederherstellen</string>
     <string name="trash_purged_pc_pending">Handy geleert – PC wird bei der nächsten Synchronisierung mit PC geleert</string>

@@ -21,6 +21,9 @@ data class Country(val iso: String, val names: Map<String, String>) {
     fun name(lang: String = Texts.locale.language): String = names[lang] ?: names["en"] ?: nameDe
 }
 
+/** Eintrag der Heimatland-Auswahl: Kürzel (z. B. "CH") und Name in der App-Sprache */
+data class CountryEntry(val iso: String, val name: String)
+
 /**
  * Offline-Ländererkennung aus GPS-Koordinaten.
  * Datenquelle: Natural Earth "Admin 0 – Countries" 1:50m (Public Domain),
@@ -57,6 +60,10 @@ class CountryLookup private constructor(private val shapes: List<Shape>) {
     private val byIso: Map<String, Country> by lazy {
         shapes.map { it.country }.filter { it.iso.isNotEmpty() }.associateBy { it.iso.uppercase() }
     }
+
+    /** Alle Länder für die Heimatland-Auswahl (SYNC-20261120-481): ISO + Name in der App-Sprache, alphabetisch nach Name */
+    fun allCountries(lang: String = Texts.locale.language, locale: Locale = Texts.locale): List<CountryEntry> =
+        sortedEntries(byIso.values, lang, locale)
 
     /** Name für den Ordner in der App-Sprache; unbekanntes Kürzel -> [fallback] (z. B. alter Name aus dem Cache) */
     fun nameFor(iso: String?, fallback: String?): String? =
@@ -127,6 +134,15 @@ class CountryLookup private constructor(private val shapes: List<Shape>) {
 
     companion object {
         const val ASSET = "geo/countries.geojson"
+
+        /** Rein (getestet): Länder mit Kürzel, Name in [lang], sortiert nach Name ([locale]-Reihenfolge, ohne Doppelte) */
+        fun sortedEntries(countries: Collection<Country>, lang: String, locale: Locale): List<CountryEntry> {
+            val collator = java.text.Collator.getInstance(locale).apply { strength = java.text.Collator.PRIMARY }
+            return countries.filter { it.iso.length == 2 }
+                .map { CountryEntry(it.iso.uppercase(), it.name(lang)) }
+                .distinctBy { it.iso }
+                .sortedWith { a, b -> collator.compare(a.name, b.name).let { c -> if (c != 0) c else a.iso.compareTo(b.iso) } }
+        }
         @Volatile private var instance: CountryLookup? = null
 
         /**

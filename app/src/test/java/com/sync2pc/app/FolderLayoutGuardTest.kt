@@ -45,11 +45,24 @@ class FolderLayoutGuardTest {
     }
 
     @Test fun enumCodesAreStableAndParseIsStrict() {
-        assertEquals(listOf("MONTH_SUFFIX", "COUNTRY_FOLDER", "COUNTRY_SUBFOLDER"), FolderLayout.entries.map { it.code })
+        assertEquals(listOf("MONTH_SUFFIX", "COUNTRY_FOLDER", "COUNTRY_SUBFOLDER",
+            "MONTH_ONLY", "YEAR_ONLY", "YEAR_COUNTRY_SUFFIX", "YEAR_COUNTRY_SUBFOLDER", "FLAT"), FolderLayout.entries.map { it.code })
         assertEquals(FolderLayout.MONTH_SUFFIX, FolderLayout.of("unbekannt"))
         assertEquals(FolderLayout.MONTH_SUFFIX, FolderLayout.of(null))
         assertNull(FolderLayout.parse("unbekannt"))
         assertEquals(FolderLayout.COUNTRY_FOLDER, FolderLayout.parse("COUNTRY_FOLDER"))
         assertEquals(FolderLayout.MONTH_SUFFIX, Profile().layout())
+    }
+
+    // SYNC-20261117-454 (Entscheid 3): Sperre gilt für alle Codes, auch für den Länder-Schalter (Teil des Codes)
+    @Test fun lockAppliesToNewCodesAndCountrySwitch() {
+        for (s in FolderLayout.entries) for (i in FolderLayout.entries) {
+            val w = FolderLayoutGuard.apply(incoming(i.code), stored.copy(folderLayout = s.code), locked = true)
+            assertEquals("$s <- $i", s.code, w.folderLayout)
+        }
+        // Schalter aus bei gesperrtem V1 (MONTH_ONLY) wird nicht übernommen
+        assertEquals("MONTH_SUFFIX", FolderLayoutGuard.apply(incoming("MONTH_ONLY"), stored, locked = true).folderLayout)
+        // ungesperrt: neuer Code wird übernommen
+        assertEquals(FolderLayout.FLAT, FolderLayoutGuard.apply(incoming("FLAT"), stored, locked = false).layout())
     }
 }

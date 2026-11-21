@@ -5,7 +5,8 @@
     <string name="decision_title">Folder selection</string>
     <string name="decision_apply_all">Apply all</string>
     <string name="decision_none">No open decisions.</string>
-    <string name="decision_hint">For these months there are already renamed folders on the PC. Choose where the files should go. The choice applies to all files of the group and is remembered.</string>
+    <string name="decision_hint">For these months or years, renamed folders already exist on the PC. Choose where the files should go. The choice applies to all files of the group and is remembered.</string>
+    <string name="decision_whole_year">%1$s, whole year</string>
     <plurals name="decision_files">
         <item quantity="one">%1$s file (%2$s)</item>
         <item quantity="other">%1$s files (%2$s)</item>
@@ -14,7 +15,7 @@
     <string name="decision_new_folder">New folder: %1$s</string>
     <string name="decision_custom_name">Custom name…</string>
     <string name="decision_folder_name">Folder name (must contain %1$s)</string>
-    <string name="decision_none_hint">LeoSync asks here when there are several renamed folders on the PC for one month.</string>
+    <string name="decision_none_hint">LeoSync asks here when there are renamed folders on the PC for a month or a year.</string>
     <string name="decision_choose_first">Choose a folder to apply.</string>
     <plurals name="decision_snack_one">
         <item quantity="one">%1$s file will be transferred to %2$s</item>
@@ -42,7 +43,7 @@
     <string name="conflict_title">Conflicts</string>
     <string name="conflict_all_newer">All: newer</string>
     <string name="conflict_none">No open conflicts.</string>
-    <string name="conflict_hint">These files were changed on the phone and on the PC. Choose which version wins. The other version is moved to the folder “%1$s”, not deleted. The choice is applied at the next sync on Wi-Fi.</string>
+    <string name="conflict_hint">These files were changed on the phone and on the PC. Choose which version wins. The other version is moved to the folder “%1$s”, not deleted. The choice is applied at the next sync.</string>
     <string name="conflict_newer">(newer)</string>
     <string name="conflict_same_age">(same age)</string>
     <string name="conflict_keep_phone">Keep phone</string>
@@ -51,12 +52,12 @@
     <string name="conflict_keep_phone_hint">Keep phone: the PC version goes to %1$s.</string>
     <string name="conflict_keep_pc_hint">Keep PC: the phone version goes to %1$s.</string>
     <string name="conflict_keep_both_hint">Keep both: both files stay; the phone version gets the name suffix %1$s.</string>
-    <string name="conflict_snack_phone">%1$s: phone version kept (applies at the next sync on Wi-Fi)</string>
-    <string name="conflict_snack_pc">%1$s: PC version kept (applies at the next sync on Wi-Fi)</string>
-    <string name="conflict_snack_both">%1$s: both versions kept (applies at the next sync on Wi-Fi)</string>
+    <string name="conflict_snack_phone">%1$s: phone version kept (applies at the next sync)</string>
+    <string name="conflict_snack_pc">%1$s: PC version kept (applies at the next sync)</string>
+    <string name="conflict_snack_both">%1$s: both versions kept (applies at the next sync)</string>
     <plurals name="conflict_snack_all">
-        <item quantity="one">%1$s conflict decided: newer version kept (applies at the next sync on Wi-Fi)</item>
-        <item quantity="other">%1$s conflicts decided: newer version kept (applies at the next sync on Wi-Fi)</item>
+        <item quantity="one">%1$s conflict decided: newer version kept (applies at the next sync)</item>
+        <item quantity="other">%1$s conflicts decided: newer version kept (applies at the next sync)</item>
     </plurals>
     <plurals name="conflict_all_confirm">
         <item quantity="one">%1$s conflict: the newer version is kept, the other goes to %2$s. Continue?</item>

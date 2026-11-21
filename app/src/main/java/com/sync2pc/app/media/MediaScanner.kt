@@ -22,8 +22,6 @@ data class MediaItem(
     val baseName: String get() = displayName.substringBeforeLast('.')
 }
 
-data class FolderInfo(val relativePath: String, val count: Int)
-
 /** Liest Fotos/Videos über den MediaStore (schnell, keine Dateisystem-Traversierung). */
 object MediaScanner {
     private const val TYPE_IMAGE = MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE
@@ -123,22 +121,4 @@ object MediaScanner {
             "${typeSelection(true, true)} AND ${MediaStore.MediaColumns.DATE_ADDED} > ?",
             arrayOf(sinceSec.toString()), null
         )?.use { it.count > 0 } ?: false
-
-    /** Alle Ordner mit Fotos/Videos inkl. Anzahl – für die Ordnerauswahl. */
-    fun listFolders(context: Context): List<FolderInfo> {
-        val counts = HashMap<String, Int>()
-        context.contentResolver.query(
-            filesUri,
-            arrayOf(MediaStore.MediaColumns.RELATIVE_PATH),
-            "${typeSelection(true, true)}",
-            null, null
-        )?.use { c ->
-            val i = c.getColumnIndexOrThrow(MediaStore.MediaColumns.RELATIVE_PATH)
-            while (c.moveToNext()) {
-                val p = c.getString(i) ?: continue
-                counts[p] = (counts[p] ?: 0) + 1
-            }
-        }
-        return counts.map { FolderInfo(it.key, it.value) }.sortedBy { it.relativePath.lowercase() }
-    }
 }

@@ -81,6 +81,7 @@ import com.sync2pc.app.data.ProfileWizard.Step
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.produceState
 import com.sync2pc.app.data.ProfileType
 import com.sync2pc.app.data.SmbEncryption
 import com.sync2pc.app.data.SyncDirection
@@ -93,6 +94,7 @@ import com.sync2pc.app.mirror.MirrorGuard
 import com.sync2pc.app.mirror.Side
 import com.sync2pc.app.smb.SmbSession
 import com.sync2pc.app.smb.SmbTarget
+import com.sync2pc.app.sync.ExclusiveRun
 import com.sync2pc.app.sync.PcCheckMode
 import com.sync2pc.app.sync.PcDecision
 import com.sync2pc.app.sync.PcEditorRules
@@ -102,6 +104,9 @@ import com.sync2pc.app.sync.WifiHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** Heimatland im Assistenten noch nicht gewählt (SYNC-20261120-481); "" ist «Kein Heimatland» */
+private const val HOME_NOT_PICKED = "?"
 
 @Composable
 fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Unit = {}) {
@@ -146,8 +151,8 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
     LaunchedEffect(profileId) {
         // Ein zum Löschen vorgemerktes Profil (Rückgängig-Frist, bis 15 s) zählt nicht: sein Name ist sofort wieder frei (SYNC-20261112-252)
         otherNames = withContext(Dispatchers.IO) {
-            val gone = PendingProfileDelete.pending.value?.id
-            dao.profiles().filter { it.id != profileId && it.id != gone }.map { it.name }
+            val gone = PendingProfileDelete.hiddenIds()
+            dao.profiles().filter { it.id != profileId && it.id !in gone }.map { it.name }
         }
     }
     // Android-Systemdialog zur Ordnerauswahl. Die Auswahl wird in einen MediaStore-Pfad
@@ -200,7 +205,12 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
     val perms = remember(permTick) { PermStatus.read(ctx) }
     // Andere Profile mit Zugangsdaten -> zum Übernehmen anbieten
     val allProfiles by remember { dao.profilesFlow() }.collectAsState(initial = emptyList())
+    // Nicht lesbare Passwörter (Schlüssel weg/ungültig) werden nicht als Quelle mit leerem Passwort angeboten
     val credentialSources = allProfiles.filter { it.id != profileId && it.smbUser.isNotBlank() }
+    val credentialPasswords = remember(credentialSources) {
+        credentialSources.associate { it.id to CredentialCrypto.decryptResult(it.smbPasswordEnc) }
+    }
+    val readableCredentialSources = credentialSources.filter { credentialPasswords[it.id] is DecryptResult.Ok }
 
     // Ordnerstruktur der Fotos (SYNC-20261109-085): gesperrt nach dem ersten Sync (aus der DB) oder während eines Laufs
     val wm = remember { androidx.work.WorkManager.getInstance(ctx) }
@@ -218,7 +228,24 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
     val layoutOwner = ProfileWizard.layoutOwner(p, allProfiles)
     // Eigene Wahl getrennt merken (nur Auswahl in der Zeile "Ordnerstruktur" bzw. gespeicherter Wert); die Vorlage des
     // Eigentümers überschreibt sie nur in der Anzeige und geht bei Zieländerung wieder verloren (SYNC-20261109-089)
-    var ownLayout by remember { mutableStateOf<com.sync2pc.app.data.FolderLayout?>(null) }
+    // rememberSaveable (SYNC-20261120-467): bei Sprach-, Theme- und Schriftwechsel (Activity-Neustart) bleibt die Wahl erhalten;
+    // sonst fiele effectiveLayout auf V1 zurück und überschriebe p.folderLayout
+    var ownLayout by rememberSaveable(stateSaver = androidx.compose.runtime.saveable.Saver<com.sync2pc.app.data.FolderLayout?, String>(
+        save = { it?.code ?: "" },
+        restore = { com.sync2pc.app.data.FolderLayout.parse(it.ifEmpty { null }) },
+    )) { mutableStateOf<com.sync2pc.app.data.FolderLayout?>(null) }
+    // Heimatland (SYNC-20261120-481, UX -480 §5): global; noch nicht festgelegt -> Pflichtauswahl bei Struktur mit Land. Die Wahl wird erst
+    // beim Speichern des Profils global geschrieben (ohne Dialog). homePick = String (kein State-Objekt, vgl. Fehler 0.21.1) und bleibt
+    // über Konfigurationswechsel erhalten; "?" = nichts gewählt, "" = «Kein Heimatland», sonst Ländercode
+    val homeSettings = remember { com.sync2pc.app.data.GlobalSettings(ctx) }
+    var homeStored by remember { mutableStateOf(homeSettings.homeCountryIso) }
+    var homePick by rememberSaveable { mutableStateOf(HOME_NOT_PICKED) }
+    var homeScrollTick by remember { mutableStateOf(0) }
+    val geoAvailable by produceState(true) {
+        value = withContext(Dispatchers.IO) { com.sync2pc.app.geo.CountryLookup.get(ctx).isAvailable }
+    }
+    val homeIso: String? = homeStored ?: homePick.takeIf { it != HOME_NOT_PICKED }
+    fun homeNeeded(): Boolean = ProfileWizard.homeCountryNeeded(p, homeStored, homePick != HOME_NOT_PICKED, geoAvailable)
     // SYNC-20261115-354: Standort in Fotos erst bei der Wahl der Länderordner (Erklärung vor dem Systemdialog)
     var askLocationFor by remember { mutableStateOf<com.sync2pc.app.data.FolderLayout?>(null) }
     var locationAskedPending by remember { mutableStateOf<com.sync2pc.app.data.FolderLayout?>(null) }
@@ -252,8 +279,9 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
                     ownLayout = it.layout()
                     p = it
                     // SYNC-20261115-377: unlesbares Passwort nicht still zu «leer» machen (sonst Anmeldung mit leerem Passwort)
-                    pwUnreadable = CredentialCrypto.decryptResult(it.smbPasswordEnc) !is DecryptResult.Ok
-                    password = CredentialCrypto.decrypt(it.smbPasswordEnc)
+                    val pwResult = CredentialCrypto.decryptResult(it.smbPasswordEnc)
+                    pwUnreadable = pwResult !is DecryptResult.Ok
+                    password = (pwResult as? DecryptResult.Ok)?.plain.orEmpty()
                     baseline = it
                     basePassword = password
                     trashText = it.trashRetentionDays.toString()
@@ -268,7 +296,7 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
     fun pcModeNow(): PcCheckMode = PcCheckMode.GUID
 
     /** Was fehlt im Schritt noch? ([ProfileWizard.missing]) */
-    fun missingFor(s: Step): String? = ProfileWizard.missing(p, s)
+    fun missingFor(s: Step): String? = ProfileWizard.missing(p, s, homeNeeded())
 
     fun withPassword(): Profile =p.copy(
         smbPasswordEnc = PasswordKeep.encFor(p.smbPasswordEnc, pwUnreadable, password) { CredentialCrypto.encrypt(it) },
@@ -346,8 +374,8 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
             val toSave = withPassword().let { it.copy(name = ProfileNames.normalize(it.name), verifyUpload = it.mustVerify()) }
             // SYNC-20261111-235: Name einmalig (Stand aus der Datenbank, nicht aus dem Editor); bestehende Doppelnamen nur melden
             val nameVerdict = withContext(Dispatchers.IO) {
-                val gone = PendingProfileDelete.pending.value?.id // vorgemerktes Löschen: Name frei
-                val names = dao.profiles().filter { it.id != toSave.id && it.id != gone }.map { it.name }
+                val gone = PendingProfileDelete.hiddenIds() // vorgemerktes Löschen: Name frei
+                val names = dao.profiles().filter { it.id != toSave.id && it.id !in gone }.map { it.name }
                 otherNames = names
                 ProfileNames.verdict(toSave.name, if (toSave.id == 0L) null else baseline?.name, names)
             }
@@ -397,7 +425,14 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
                 val finalProfile = toSave.copy(
                     pcGuid = if (keep) db!!.pcGuid else "", pcGuidHost = if (keep) db!!.pcGuidHost else "", smbEncryption = lvl.level.name,
                 )
+                // Heimatland (SYNC-20261120-481): gewählte Angabe global festlegen, VOR dem Profil (ein automatischer Lauf soll es schon kennen)
+                if (homeStored == null && homePick != HOME_NOT_PICKED) {
+                    homeSettings.homeCountryIso = homePick
+                    homeStored = homeSettings.homeCountryIso
+                }
                 val id = if (isNew) dao.insertProfile(finalProfile) else { dao.updateProfile(finalProfile); toSave.id }
+                // SYNC-20261120-517: gespeicherte Zugangsdaten bzw. Ziel heben die Pause nach einer Fehlanmeldung für diesen PC und dieses Konto auf
+                SmbSession.loginPause?.clear(com.sync2pc.app.sync.LoginPauseRule.keyOf(finalProfile))
                 if (lvl.userChose) com.sync2pc.app.smb.EncryptionAuto.setUserChose(ctx, id)
                 if (changedSides.isNotEmpty()) MirrorGuard.afterFolderChange(
                     ctx, id, changedSides, resetState = folderChoice == FolderChoice.RESET, checked = checked,
@@ -429,6 +464,7 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
         // der Assistent springt zum ersten unvollständigen Schritt und zeigt den Hinweis
         if (profileId == 0L) ProfileWizard.steps(p).firstOrNull { missingFor(it) != null }?.let { bad ->
             step = bad; showMissing = true
+            if (bad == Step.TARGET && homeNeeded()) homeScrollTick++
             return
         }
         // SYNC-20261111-235: Name leer oder von einem anderen Profil belegt: vor allen Rückfragen stoppen (saveNow prüft nochmals gegen die Datenbank)
@@ -640,7 +676,7 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
             if (show(Step.TARGET)) item {
                 SectionCard(str(R.string.profile_target)) {
                     // 0.10.0: ein Knopf statt eines Chips pro Profil; gleiche Zugangsdaten erscheinen nur einmal
-                    if (credentialSources.isNotEmpty()) OutlinedButton(onClick = { showCredentialPicker = true }) {
+                    if (readableCredentialSources.isNotEmpty()) OutlinedButton(onClick = { showCredentialPicker = true }) {
                         Text(str(R.string.profile_copy_credentials_button))
                     }
                     OutlinedTextField(
@@ -692,18 +728,22 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
                         else -> null
                     },
                     adoptedFrom = layoutOwner?.takeIf { layoutEditable }?.name,
+                    homeIso = homeIso, homeEditable = homeStored == null,
+                    homeError = wizard && showMissing && step == Step.TARGET && homeNeeded(), homeScrollTick = homeScrollTick,
+                    onHomePick = { homePick = it },
                     // Bei gleichem Ziel gilt die Vorlage des Eigentümers: Auswahl gesperrt (Anzeige mit Hinweis)
                     pickable = layoutOwner == null || !layoutEditable,
                     onPick = { l ->
-                        // Länderordner brauchen den Aufnahmeort: zuerst erklären, dann der Systemdialog
-                        if (l != com.sync2pc.app.data.FolderLayout.MONTH_SUFFIX && !PermStatus.read(ctx).mediaLocation) askLocationFor = l
+                        // Länderordner brauchen den Aufnahmeort: zuerst erklären, dann der Systemdialog; Strukturen ohne Land
+                        // (Jahr\MM, Nur Jahr, Struktur beibehalten) und V1 fragen nicht (SYNC-20261117-454)
+                        if (l.asksLocation && !PermStatus.read(ctx).mediaLocation) askLocationFor = l
                         else { ownLayout = l; p = p.copy(folderLayout = l.code) }
                     },
                 )
             }
 
             // Entzogen oder nie erteilt: Zeile im Profil mit «Erteilen» (nicht in der Einrichtungskarte)
-            if (!isMirror && show(Step.TARGET) && p.layout() != com.sync2pc.app.data.FolderLayout.MONTH_SUFFIX && !perms.mediaLocation) item {
+            if (!isMirror && show(Step.TARGET) && p.layout().asksLocation && !perms.mediaLocation) item {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Text(str(R.string.loc_missing), color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
                     TextButton(onClick = { askLocationFor = p.layout() }) { Text(str(R.string.loc_grant)) }
@@ -851,7 +891,9 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
             if (wizard) item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val missingText = missingFor(step)
-                    if (showMissing && missingText != null) Text(missingText, color = MaterialTheme.colorScheme.error)
+                    // Heimatland fehlt: die Meldung steht schon am Feld (mit Symbol und rotem Rand), nicht doppelt (SYNC-20261120-492)
+                    val homeMsgAtField = step == Step.TARGET && homeNeeded() && missingText == str(R.string.wizard_missing_home)
+                    if (showMissing && missingText != null && !homeMsgAtField) Text(missingText, color = MaterialTheme.colorScheme.error)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (stepIndex > 0) OutlinedButton(onClick = { showMissing = false; step = steps[stepIndex - 1] }) {
                             Text(str(R.string.common_back))
@@ -859,7 +901,7 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
                         Spacer(Modifier.weight(1f))
                         if (stepIndex < steps.lastIndex) {
                             val next: () -> Unit = {
-                                if (missingText != null) { showMissing = true }
+                                if (missingText != null) { showMissing = true; if (step == Step.TARGET && homeNeeded()) homeScrollTick++ }
                                 else if (step == Step.NAME && ProfileNames.verdict(p.name, null, otherNames) == ProfileNames.Verdict.TAKEN) {
                                     // SYNC-20261111-235: Prüfung direkt bei «Weiter»; Fehlertext steht am Namensfeld
                                     showNameError = true
@@ -1105,8 +1147,8 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
 
     // Zugangsdaten übernehmen (0.10.0): Auswahl aus den zusammengefassten Zugangsdaten der anderen Profile
     if (showCredentialPicker) {
-        val groups = remember(credentialSources) {
-            CredentialGroups.group(credentialSources) { CredentialCrypto.decrypt(it.smbPasswordEnc) }
+        val groups = remember(readableCredentialSources) {
+            CredentialGroups.group(readableCredentialSources) { (credentialPasswords[it.id] as? DecryptResult.Ok)?.plain.orEmpty() }
         }
         AlertDialog(
             onDismissRequest = { showCredentialPicker = false },
@@ -1126,7 +1168,8 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
                                     // Server/Freigabe nur vorschlagen, wenn noch leer
                                     smbPath = p.smbPath.ifBlank { src.smbPath },
                                 )
-                                password = CredentialCrypto.decrypt(src.smbPasswordEnc)
+                                password = (credentialPasswords[src.id] as? DecryptResult.Ok)?.plain.orEmpty()
+                                pwUnreadable = false
                                 testResult = null
                                 showCredentialPicker = false
                                 Toast.makeText(ctx, str(R.string.profile_credentials_copied, g.user), Toast.LENGTH_SHORT).show()
@@ -1164,12 +1207,16 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
         confirmButton = {
             TextButton(onClick = {
                 scope.launch {
-                    withContext(Dispatchers.IO) {
-                        dao.clearSynced(profileId); dao.clearMirrorState(profileId); dao.clearConflicts(profileId)
-                        GuardStore(ctx).forget(profileId)
+                    // SYNC-20261120-501: nie neben einem laufenden Sync; die Sperre bleibt gehalten, bis alles geschrieben ist
+                    val outcome = withContext(Dispatchers.IO) {
+                        ExclusiveRun.run(SyncScheduler.gate(ctx), { SyncScheduler.enqueueDeferred(ctx, it) }) {
+                            dao.resetSyncState(profileId) // eine Transaktion
+                            GuardStore(ctx).forget(profileId) // Merker erst nach erfolgreicher Transaktion
+                        }
                     }
                     confirmReset = false
-                    Toast.makeText(ctx, str(R.string.profile_reset_done), Toast.LENGTH_SHORT).show()
+                    val msg = if (outcome is ExclusiveRun.Outcome.Busy) R.string.sync_running_try_later else R.string.profile_reset_done
+                    Toast.makeText(ctx, str(msg), Toast.LENGTH_SHORT).show()
                 }
             }) { Text(str(R.string.profile_reset_button)) }
         },

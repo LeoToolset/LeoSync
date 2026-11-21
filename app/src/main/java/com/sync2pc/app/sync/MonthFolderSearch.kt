@@ -32,6 +32,23 @@ object MonthFolderSearch {
         return out.values.toList()
     }
 
+    /**
+     * Jahres-Codes (SYNC-20261117-454, Konzept -450 Punkt 6): alle Jahresvarianten in der Basis als relative Pfade,
+     * also Ordner, deren Name mit der Jahreszahl [year] beginnt (`2026`, `2026 - Ägypten`, `2026 Urlaub`), und deren
+     * direkte Unterordner (`2026\Ägypten`). [listDirs] liefert die Unterordner-Namen eines Pfads relativ zur Basis
+     * ("" = Basis); der Aufrufer cached.
+     */
+    fun yearRelated(year: Int, listDirs: (String) -> List<String>): List<String> {
+        val out = LinkedHashMap<String, String>()
+        fun add(p: String) { out.putIfAbsent(p.lowercase(), p) }
+        for (top in listDirs("")) {
+            if (FolderNames.yearOf(top) != year) continue
+            add(top)
+            for (sub in listDirs(top)) add("$top\\$sub")
+        }
+        return out.values.toList()
+    }
+
     /** Lage einer Datei auf dem PC: Jahresordner (voller Pfad) und die Ordner darunter bis zur Datei */
     data class Location(val yearPath: String, val dirs: List<String>) {
         /** Relativer Pfad des Ordners unterhalb des Jahres */

@@ -252,6 +252,34 @@ class PcLoginTest {
         assertTrue(log.contains("close#1"))
     }
 
+    // ---- SYNC-20261121-538: Bestätigung speichern, Fehler nicht verschlucken ohne die Sitzung zu beenden --------------
+
+    @Test fun commitSurvivesStoreFailureAndZeroRows() {
+        val c = run(profile("GUID", a, host), FakeTransport(b, b), FakeStore(profile("GUID", a, host)), PcAccess.SETUP, ask = { _, _, _ -> true })
+        assertEquals(Triple(host, a, b), c.trust)
+        val failing = object : PcStore {
+            override fun profile(id: Long): Profile? = null
+            override fun learn(id: Long, host: String, guid: String, mode: String) = 0
+            override fun trust(host: String, oldGuid: String, newGuid: String): Int = throw IllegalStateException("db zu")
+        }
+        PcLogin.commit(c, failing) // darf nicht werfen
+        val zero = object : PcStore {
+            override fun profile(id: Long): Profile? = null
+            override fun learn(id: Long, host: String, guid: String, mode: String) = 0
+            override fun trust(host: String, oldGuid: String, newGuid: String): Int = 0
+        }
+        PcLogin.commit(c, zero) // darf nicht werfen
+    }
+
+    @Test fun trustIsOnlyPlannedAfterExplicitConfirmation() {
+        assertRejected(PcDecision.CHANGED) {
+            run(profile("GUID", a, host), FakeTransport(b), FakeStore(profile("GUID", a, host)), PcAccess.SETUP, ask = { _, _, _ -> false })
+        }
+        assertRejected(PcDecision.CHANGED) {
+            run(profile("GUID", a, host), FakeTransport(b), FakeStore(profile("GUID", a, host)), PcAccess.USER, ask = { _, _, _ -> true })
+        }
+    }
+
     // ---- Vorab-Prüfung ohne Anmeldung, Host-Zwischenspeicher (F5) ---------------------------------
 
     @Test fun precheckNeverAuthenticatesAndClosesTheConnection() {

@@ -90,22 +90,38 @@ fun DecisionScreen(onBack: () -> Unit) {
     fun segments(d: PendingDecision): Int =
         TargetResolver.decisionSegments(
             profiles.firstOrNull { it.id == d.profileId }?.layout() ?: FolderLayout.MONTH_SUFFIX, d.groupKey)
+    /** Jahres-Codes (SYNC-20261117-454): Monat 0 = «ganzes Jahr», Pfade relativ zur Basis statt zum Jahr */
+    fun wholeYear(d: PendingDecision) = d.month == 0
+    /** Anzeige eines gespeicherten bzw. gewählten relativen Pfads: Monats-Codes mit vorangestelltem Jahr */
+    fun shown(d: PendingDecision, rel: String) = if (wholeYear(d)) rel else "${d.year}\\$rel"
     /** Wert des Felds "Eigener Name": Eingabe, sonst Vorgabe (V2 mit Land: "<Länderordner>\MM - "); Anzeige und Prüfung nutzen denselben Wert (SYNC-20261109-091) */
     fun customText(d: PendingDecision): String = custom[key(d)]
-        ?: (d.defaultName.substringBeforeLast('\\', "").let { if (it.isEmpty()) "" else "$it\\" } + "%02d - ".format(d.month))
-    /** Eigene Eingabe als bereinigter relativer Pfad; null = ungültig (Segmentzahl, Monatszahl, leer, "..") */
+        ?: d.defaultName.substringBeforeLast('\\', "").let { parent ->
+            when {
+                parent.isNotEmpty() -> "$parent\\" + if (wholeYear(d)) "" else "%02d - ".format(d.month)
+                wholeYear(d) -> "${d.year} "
+                else -> "%02d - ".format(d.month)
+            }
+        }
+    /** Eigene Eingabe als bereinigter relativer Pfad; null = ungültig (Segmentzahl, Monats- bzw. Jahreszahl, leer, "..") */
     fun customPath(d: PendingDecision, text: String): String? =
-        FolderNames.validateDecisionPath(text, d.month, segments(d))
+        FolderNames.validateDecisionPath(text, d.month, segments(d), d.year)
     /** Fehlertext zur eigenen Eingabe mit erwarteter Form; null = gültig */
     fun customError(d: PendingDecision, text: String): String? {
         val two = segments(d) == 2
         val month = "%02d".format(d.month)
-        return when (FolderNames.decisionPathProblem(text, d.month, segments(d))) {
+        val year = d.year.toString()
+        return when (FolderNames.decisionPathProblem(text, d.month, segments(d), d.year)) {
             null -> null
-            FolderNames.DecisionPathProblem.SEGMENTS ->
-                if (two) str(R.string.decision_err_two, d.defaultName) else str(R.string.decision_err_one, month)
+            FolderNames.DecisionPathProblem.SEGMENTS -> when {
+                wholeYear(d) && two -> str(R.string.decision_err_two_year, d.defaultName)
+                wholeYear(d) -> str(R.string.decision_err_one_year, year)
+                two -> str(R.string.decision_err_two, d.defaultName)
+                else -> str(R.string.decision_err_one, month)
+            }
             FolderNames.DecisionPathProblem.EMPTY_OR_DOTS -> str(R.string.decision_err_empty)
             FolderNames.DecisionPathProblem.MONTH -> str(R.string.decision_err_month, month)
+            FolderNames.DecisionPathProblem.YEAR -> str(R.string.decision_err_year, year)
         }
     }
     fun selectedFolder(d: PendingDecision): String? {
@@ -133,7 +149,7 @@ fun DecisionScreen(onBack: () -> Unit) {
                 // O2: Rückmeldung, wohin die Dateien kommen (die Karte verschwindet sonst wortlos)
                 val msg = if (done.size == 1) {
                     val (d, folder) = done[0]
-                    plural(R.plurals.decision_snack_one, d.fileCount, d.fileCount, "${d.year}\\$folder")
+                    plural(R.plurals.decision_snack_one, d.fileCount, d.fileCount, shown(d, folder))
                 } else {
                     val files = done.sumOf { it.first.fileCount }
                     plural(R.plurals.decision_snack_all, files, files, plural(R.plurals.decision_n_groups, done.size, done.size))
@@ -197,7 +213,9 @@ fun DecisionScreen(onBack: () -> Unit) {
                 val profileName = profiles.firstOrNull { it.id == d.profileId }?.name
                 val country = com.sync2pc.app.geo.CountryLookup.displayName(d.countryIso, d.countryName)
                 SectionCard(
-                    "${monthNames[d.month - 1]} ${d.year}" + (country?.let { " · $it" } ?: "") +
+                    (if (wholeYear(d)) str(R.string.decision_whole_year, d.year.toString())
+                        else "${monthNames.getOrElse(d.month - 1) { "%02d".format(d.month) }} ${d.year}") +
+                        (country?.let { " · $it" } ?: "") +
                         " · " + plural(R.plurals.decision_files, d.fileCount, d.fileCount, Notifications.formatBytes(d.totalBytes))
                 ) {
                     if (profiles.size > 1 && profileName != null) Hint(str(R.string.decision_profile, profileName))
@@ -209,7 +227,7 @@ fun DecisionScreen(onBack: () -> Unit) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(selected = sel == o, onClick = { choice[k] = o })
-                            Text(if (o == d.defaultName && o !in candidates(d)) str(R.string.decision_new_folder, "${d.year}\\$o") else "${d.year}\\$o")
+                            Text(if (o == d.defaultName && o !in candidates(d)) str(R.string.decision_new_folder, shown(d, o)) else shown(d, o))
                         }
                     }
                     Row(
@@ -225,10 +243,12 @@ fun DecisionScreen(onBack: () -> Unit) {
                         OutlinedTextField(
                             txt, { custom[k] = it },
                             label = {
-                                Text(
-                                    if (twoLevels) str(R.string.decision_folder_path, d.defaultName, "%02d".format(d.month))
-                                    else str(R.string.decision_folder_name, "%02d".format(d.month))
-                                )
+                                Text(when {
+                                    wholeYear(d) && twoLevels -> str(R.string.decision_folder_path_year, d.defaultName, d.year.toString())
+                                    wholeYear(d) -> str(R.string.decision_folder_name_year, d.year.toString())
+                                    twoLevels -> str(R.string.decision_folder_path, d.defaultName, "%02d".format(d.month))
+                                    else -> str(R.string.decision_folder_name, "%02d".format(d.month))
+                                })
                             },
                             isError = customError(d, txt) != null,
                             supportingText = customError(d, txt)?.let { e -> { Text(e) } },

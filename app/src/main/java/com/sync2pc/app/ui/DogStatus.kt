@@ -73,16 +73,12 @@ private val ATTENTION_HEIGHT = 112.dp
 private val AREA_HEIGHT = RUNNING_HEIGHT
 
 // Statusfarben des Kreises hinter Leo (SYNC-20261109-054, Orientierung am Herobild der Webseite)
-private val COLOR_OK = Color(0xFF3DBE6B)
-private val COLOR_WAIT = Color(0xFF7EC8F2)
-private val COLOR_PAUSED = Color(0xFF9AA3AE)
-private val COLOR_ATTENTION = Color(0xFFE5484D)
-
-private fun circleColor(state: DogState): Color = when (state) {
-    DogState.RUNNING, DogState.SLEEPING -> COLOR_OK
-    DogState.WAITING -> COLOR_WAIT
-    DogState.PAUSED -> COLOR_PAUSED
-    DogState.ATTENTION -> COLOR_ATTENTION
+// Farben kommen aus LocalLeoSyncExtraColors (SYNC-20261120-478; OK neu #48A887)
+private fun circleColor(state: DogState, extra: LeoSyncExtraColors): Color = when (state) {
+    DogState.RUNNING, DogState.SLEEPING -> extra.dogOk
+    DogState.WAITING -> extra.dogWait
+    DogState.PAUSED -> extra.dogPaused
+    DogState.ATTENTION -> extra.dogAttention
 }
 
 /**
@@ -94,7 +90,7 @@ private fun circleColor(state: DogState): Color = when (state) {
 private fun StatusCircle(state: DogState) {
     val ctx = LocalContext.current
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val base = circleColor(state)
+    val base = circleColor(state, LocalLeoSyncExtraColors.current)
     val animationsOff = remember {
         Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     }

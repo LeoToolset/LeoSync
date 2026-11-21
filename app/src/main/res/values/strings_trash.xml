@@ -38,7 +38,6 @@
     <string name="trash_modified_at">modified %1$s</string>
     <string name="trash_deleted_on">deleted on %1$s</string>
     <string name="trash_reserved">scheduled for restore</string>
-    <string name="trash_selected">%1$s selected · %2$s</string>
     <string name="trash_clear_selection">Clear selection</string>
     <string name="trash_restore">Restore</string>
     <string name="trash_purged_pc_pending">Phone emptied – the PC will be emptied at the next sync with the PC</string>

@@ -4,8 +4,6 @@ import com.sync2pc.app.data.RunStatus
 
 import android.content.Context
 import android.net.Uri
-import android.os.Environment
-import android.os.StatFs
 import com.sync2pc.app.R
 import com.sync2pc.app.media.AndroidMediaProbe
 import com.sync2pc.app.media.BudgetedSource
@@ -61,8 +59,8 @@ private typealias Kind = PlanKind
  *  - nur auf einer Seite geändert/neu   -> in Sync-Richtung kopieren
  *  - auf beiden Seiten geändert         -> gleich? merken : Konflikt (fragen bzw. neuere gewinnt)
  *  - auf einer Seite gelöscht           -> optional übernehmen (Papierkorb der Gegenseite), sonst wiederherstellen
- * Ersetzte oder gelöschte Dateien landen immer in "@LeoSync-Bin/<Datum>/…". Endgültig gelöscht
- * werden sie erst nach Ablauf der Papierkorb-Frist des Profils (trashRetentionDays, 0 = nie).
+ * Gelöschte Dateien landen in "@LeoSync-Bin/<Datum>/…"; ersetzte nur bei einseitiger Änderung und aktivem Versionsschutz (keepVersions).
+ * Endgültig gelöscht werden sie erst nach Ablauf der Papierkorb-Frist des Profils (trashRetentionDays, 0 = nie).
  */
 class MirrorEngine(
     private val context: Context,
@@ -75,6 +73,8 @@ class MirrorEngine(
     private val interruptReason: () -> Msg? = { null },
     /** Simulation (dryRun): höchstens so viele Einträge anzeigen */
     private val previewLimit: Int = Int.MAX_VALUE,
+    /** AUTO = Hintergrundlauf (unterliegt der Pause nach einer Fehlanmeldung, SYNC-20261120-517), USER = vom Benutzer ausgelöst (Start von Hand, Simulation) */
+    private val pcAccess: com.sync2pc.app.sync.PcAccess = com.sync2pc.app.sync.PcAccess.AUTO,
 ) : SyncRunner {
 
     companion object {
@@ -128,6 +128,8 @@ class MirrorEngine(
     private val dao = AppDatabase.get(context).dao()
     private val guards = GuardStore(context)
     private val identities = DownloadIdentities(context)
+    /** Identität der Handy-Quelldatei beim Neubeginn eines Uploads (SYNC-20261120-498) */
+    private val uploadIdentities = UploadIdentities(context)
     private val dir: SyncDirection = profile.dir()
     /** Löschungen übernehmen? (einmal aus nach "Nicht löschen" bei der Schutzbremse) */
     private var propagate = profile.propagateDeletes
@@ -135,15 +137,21 @@ class MirrorEngine(
 
 
     /** key = relativer Pfad in Kleinbuchstaben, rel = Originalschreibweise */
-    private data class Action(val key: String, val rel: String, val kind: Kind, val trashOther: Boolean = false)
-
-    /** Erledigter Konflikt; [expected] = die Entscheidung, die der Plan ausführt (null = Seite fehlt, unbedingt löschen) */
-    private data class DoneConflict(val key: String, val relPath: String, val expected: String?)
+    /**
+     * [conflict] = die gespeicherte Konfliktzeile mit der Entscheidung, aus der diese Aktion stammt (sonst null). Sie wird
+     * unmittelbar vor der Übertragung dieser Datei beansprucht (SYNC-20261120-499), nicht schon vor Phase A.
+     */
+    private data class Action(
+        val key: String, val rel: String, val kind: Kind, val trashOther: Boolean = false, val conflict: MirrorConflict? = null,
+    )
 
     private lateinit var tree: LocalTree
     private var smb: SmbSession? = null
     private var local: Map<String, Pair<String, LocalEntry>> = emptyMap()
     private var remote: Map<String, Pair<String, RemoteEntry>> = emptyMap()
+    /** Beim Einlesen gefundene Teildateien (".s2ptmp", relativer Pfad -> Eintrag) für die Bereinigung am Laufende (SYNC-20261120-475) */
+    private var localTemps: List<Pair<String, LocalEntry>> = emptyList()
+    private var remoteTemps: List<Pair<String, RemoteEntry>> = emptyList()
     /** Ein Inhaltsvergleich wurde abgebrochen (WLAN weg): Der Lauf endet ohne etwas auszuführen (R-I3) */
     private var hashAborted = false
     private var lastCompareEmit = 0L
@@ -232,7 +240,7 @@ class MirrorEngine(
             // Übernahme ab); nie in der Simulation, nie ein Fehler des Laufs, höchstens einmal je Lauf
             if (!dryRun) tree.ensureTrashNoMedia(create = false)
             smb = try {
-                SmbSession.open(profile)
+                SmbSession.open(profile, pcAccess)
             } catch (e: Exception) {
                 if (dryRun) { message = Msg.of(R.string.eng_offline_preview, com.sync2pc.app.sync.userErrorMsg(e)); null }
                 else { if (isNetworkError(e)) connectionFailed = true; throw e }
@@ -244,13 +252,28 @@ class MirrorEngine(
             if (s != null && profile.id != 0L) {
                 val fp = VolumeStamp.fingerprint(profile.smbPath, profile.remoteSubfolder)
                 val stamp = s.volumeStamp()
+                val volId = s.volumeId() // SYNC-20261120-522: Seriennummer/Erstellungszeit des Datenträgers
                 val stored = guards.volume(profile.id)
+                val storedId = guards.volumeId(profile.id)
+                val stampStored = stored?.takeIf { it.first == fp }?.second
+                // SYNC-20261120-531: nur vergleichen, wenn gemerkte und jetzige Kennung von derselben Ebene (Basisordner/Stamm) stammen;
+                // sonst still neu merken (Basisordner wurde erst im ersten Lauf angelegt)
+                val idStored = storedId?.takeIf { it.first == fp }?.second?.takeIf { volId != null && VolumeStamp.sameLevel(it, volId) }
                 val accept = !dryRun && guards.takeVolumeAccept(profile.id)
-                val action = if (accept && stamp != null) VolumeCheck.Action.REMEMBER
-                    else VolumeCheck.decide(stored?.first, stored?.second, fp, stamp)
+                val canAccept = accept && (stamp != null || volId != null)
+                // Antwort «übernehmen» nicht verlieren, wenn jetzt kein Kennzeichen lesbar ist (sonst zweite Bestätigung nötig)
+                if (accept && !canAccept) guards.acceptVolumeOnce(profile.id)
+                val action = if (canAccept) VolumeCheck.Action.REMEMBER
+                    else VolumeCheck.decide(
+                        if (stampStored != null || idStored != null) fp else (stored?.first ?: storedId?.first),
+                        stampStored, idStored, fp, stamp, volId)
+                // SYNC-20261121-543: Diagnose, warum die Rückfrage wiederkehrt (gemerkt gegen jetzt, je Lauf; die Simulation schreibt nichts)
+                if (!dryRun) guards.noteVolumeCheck(profile.id,
+                    "${System.currentTimeMillis()}|${action.name}|${if (canAccept) "ja" else "nein"}|${stampStored ?: ""}|${stamp ?: ""}|${storedId?.takeIf { it.first == fp }?.second ?: ""}|${volId ?: ""}")
                 when (action) {
                     VolumeCheck.Action.HALT -> return block(Guard(profile.id, GuardKind.VOLUME_CHANGED))
-                    VolumeCheck.Action.REMEMBER -> if (!dryRun && stamp != null) guards.rememberVolume(profile.id, fp, stamp)
+                    VolumeCheck.Action.REMEMBER -> if (!dryRun && (stamp != null || volId != null))
+                        guards.rememberVolume(profile.id, fp, stamp, volId, replace = canAccept)
                     VolumeCheck.Action.PROCEED -> {}
                 }
             }
@@ -277,12 +300,18 @@ class MirrorEngine(
             }
 
             // recover: liegengebliebene ".s2pold" aufräumen bzw. zurückholen (nicht in der Simulation)
-            val localListed = tree.listRecursive(skipTrash, recover = !dryRun).filterKeys { filter.accepts(it) }
+            val localRaw = tree.listRecursive(skipTrash, recover = !dryRun)
+            val localListed = localRaw.filterKeys { filter.accepts(it) }
             local = localListed.entries.associate { it.key.lowercase() to (it.key to it.value) }
+            // SYNC-20261120-475: Teildateien (".s2ptmp") sind aus dem Abgleich ausgeschlossen (FileFilter), werden aber für die
+            // Bereinigung am Laufende getrennt vorgemerkt (Papierkorb-Zweige sind per skipTrash nie enthalten)
+            if (!dryRun) localTemps = localRaw.filterKeys { TempCleanup.isTempName(it) }.map { it.key to it.value }
             var remoteListed = emptyMap<String, RemoteEntry>()
             if (s != null) {
-                remoteListed = if (baseExists) s.listRecursive(s.path(), skipTrash).filterKeys { filter.accepts(it) } else emptyMap()
+                val remoteRaw = if (baseExists) s.listRecursive(s.path(), skipTrash) else emptyMap()
+                remoteListed = remoteRaw.filterKeys { filter.accepts(it) }
                 remote = remoteListed.entries.associate { it.key.lowercase() to (it.key to it.value) }
+                if (!dryRun) remoteTemps = remoteRaw.filterKeys { TempCleanup.isTempName(it) }.map { it.key to it.value }
             }
             // SYNC-20261114-337 (B5/B6): nur melden, die Planung bleibt unverändert
             reportNameCollisions(localListed.keys, R.string.eng_on_phone)
@@ -316,11 +345,12 @@ class MirrorEngine(
             // --- 2. Planen -------------------------------------------------------
             emit(str(R.string.eng_comparing), 0, 0, 0, 0, null)
             val actions = ArrayList<Action>()
-            // Erledigte Konflikte erst nach der Schutzbremse entfernen (sonst ginge die Entscheidung verloren)
-            val doneConflicts = ArrayList<DoneConflict>()
+            // Erledigte Konflikte ohne Aktion (Seite fehlt, Pfad ausgeschlossen) erst nach der Schutzbremse entfernen. Konflikte mit
+            // Entscheidung bleiben bis zur Übertragung ihrer Datei gespeichert (SYNC-20261120-499, siehe transferWorker)
+            val doneConflicts = ArrayList<String>()
             // SYNC-20261115-399: Konflikte für Pfade, die der Filter jetzt ausschliesst (z. B. .thumbnails): erledigt, es wird nichts übertragen
             // oder gelöscht (die Pfade fehlen in beiden Listen; mit Sync-Stand plant der Planer nur DROP)
-            for (c in conflicts.values) if (!filter.accepts(c.relPath)) doneConflicts += DoneConflict(c.relPath.lowercase(), c.relPath, null)
+            for (c in conflicts.values) if (!filter.accepts(c.relPath)) doneConflicts += c.relPath
             val keys = (local.keys + remote.keys + states.keys).toSortedSet()
             for (k in keys) {
                 currentCoroutineContext().ensureActive()
@@ -344,21 +374,21 @@ class MirrorEngine(
                         }
                         when (c.resolution) {
                             null -> continue // wartet weiterhin auf Entscheidung
-                            ConflictResolution.KEEP_LOCAL -> actions += Action(k, rel, Kind.UPLOAD, trashOther = true)
-                            ConflictResolution.KEEP_REMOTE -> actions += Action(k, rel, Kind.DOWNLOAD, trashOther = true)
-                            else -> actions += Action(k, rel, Kind.KEEP_BOTH)
+                            ConflictResolution.KEEP_LOCAL -> actions += Action(k, rel, Kind.UPLOAD, trashOther = true, conflict = c)
+                            ConflictResolution.KEEP_REMOTE -> actions += Action(k, rel, Kind.DOWNLOAD, trashOther = true, conflict = c)
+                            else -> actions += Action(k, rel, Kind.KEEP_BOTH, conflict = c)
                         }
-                        doneConflicts += DoneConflict(k, c.relPath, c.resolution)
                         continue
                     }
                     // Eine Seite ist inzwischen weg -> Konflikt erledigt, normal weiter (unbedingt löschen)
-                    doneConflicts += DoneConflict(k, c.relPath, null)
+                    doneConflicts += c.relPath
                 }
                 val planned = plan(k, rel, l?.second, r?.second, st)
                 // Vergleich wegen WLAN-Verlust abgebrochen: Ergebnis wäre "nicht gleich" ohne Beweis -> nichts ausführen
                 if (hashAborted) break
                 planned?.let { actions += it }
             }
+            val decided = actions.filter { it.conflict != null }
             skipInvalidWindowsNames(actions)
             // B2 (-340): Umbenennen/Verschieben erkennen; Paare zählen nicht als Löschung (Schutzbremse) und nicht als Übertragung
             val renamePlans = if (dryRun && smb == null) emptyList() else detectRenames(actions, states, conflicts)
@@ -372,22 +402,54 @@ class MirrorEngine(
             val trashRels = actions.filter { it.kind == Kind.TRASH_LOCAL || it.kind == Kind.TRASH_REMOTE }.map { it.rel }
             val toTrash = trashRels.size
             val allowed = !dryRun && guards.takeAllowDelete(profile.id) // einmalige Freigabe immer verbrauchen
+            // SYNC-20261120-505: Freigabe «Trotzdem übertragen» (Massenänderung) ebenfalls hier, an derselben Stelle, verbrauchen
+            val allowedChange = !dryRun && guards.takeAllowChange(profile.id)
             val vanished = GuardPolicy.vanishedFolder(trashRels, states.keys)
-            if ((GuardPolicy.massDelete(toTrash, states.size, profile.massDeletePercent) || vanished != null) && !allowed) {
+            val deleteStops = GuardPolicy.massDelete(toTrash, states.size, profile.massDeletePercent) || vanished != null
+            if (deleteStops && !allowed) {
                 val g = Guard(profile.id, GuardKind.MASS_DELETE, toTrash, states.size,
                     folder = if (GuardPolicy.massDelete(toTrash, states.size, profile.massDeletePercent)) "" else vanished.orEmpty())
-                if (!dryRun) return block(g)
+                if (!dryRun) {
+                    // Pro Lauf nur eine Bremse: die Prüfung der Massenänderung wurde nicht erreicht, ihre Freigabe bleibt für den
+                    // Folgelauf erhalten (sonst fragte nach der Antwort auf die Löschungen die Änderung erneut und umgekehrt: Endlosschleife)
+                    if (allowedChange) guards.allowChangeOnce(profile.id)
+                    return block(g)
+                }
                 massWarn = Msg.of(R.string.eng_would_stop,
                     if (g.folder.isNotEmpty()) Msg.of(R.string.eng_would_trash_folder, g.folder)
                     else Msg.of(R.string.eng_would_trash_files, toTrash, states.size))
             }
-            if (!dryRun) for (d in doneConflicts) {
-                if (d.expected == null) { dao.deleteConflict(profile.id, d.relPath); continue }
-                // Entscheidung des Benutzers: nur löschen, wenn sie noch genau so gespeichert ist. Hat er inzwischen
-                // «Rückgängig» gedrückt, wird die Aktion nicht ausgeführt (SYNC-20261111-172)
-                if (dao.deleteConflictIf(profile.id, d.relPath, d.expected) == 0) {
-                    actions.removeAll { it.key == d.key }
-                    log("I", Msg.of(R.string.eng_conflict_undone, d.relPath))
+            // SYNC-20261120-505: Schutzbremse Massenänderung (nach der Prüfung der Löschungen, höchstens eine Bremse je Lauf, unabhängig
+            // vom Versionsschutz). Ersetzung = UPLOAD/DOWNLOAD mit Sync-Stand und vorhandener Zieldatei, ohne entschiedene Konflikte.
+            if (massWarn == null) {
+                var uploads = 0; var downloads = 0; var allTrashed = true
+                for (a in actions) {
+                    val isUpload = a.kind == Kind.UPLOAD
+                    val targetExists = if (isUpload) remote[a.key] != null else local[a.key] != null
+                    if (!GuardPolicy.isReplacement(isUpload || a.kind == Kind.DOWNLOAD, a.conflict != null, states[a.key] != null, targetExists)) continue
+                    if (isUpload) uploads++ else downloads++
+                    if (!a.trashOther) allTrashed = false
+                }
+                val replaced = uploads + downloads
+                if (GuardPolicy.massChange(replaced, states.size, profile.massDeletePercent) && !allowedChange) {
+                    val side = GuardPolicy.changeSide(uploads, downloads)
+                    if (!dryRun) {
+                        // Die Löschfreigabe wird bewusst NICHT weitergereicht (Review 505): sie ist nicht an die bestätigte Menge
+                        // gebunden und könnte nach Stunden eine andere Löschmenge abdecken. Folge: höchstens eine zusätzliche
+                        // Rückfrage zu den Löschungen; die Änderungsfreigabe wird bei der Löschbremse erhalten (s. o.), damit
+                        // das endet (Löschen -> Änderung -> Löschen -> beides frei).
+                        return block(Guard.massChange(profile.id, replaced, states.size, side, allTrashed))
+                    }
+                    massWarn = Msg.of(R.string.eng_would_stop, Msg.of(R.string.eng_would_change, replaced, states.size, MirrorGuard.sideMsg(side)))
+                }
+            }
+            if (!dryRun) {
+                for (rel in doneConflicts) dao.deleteConflict(profile.id, rel)
+                // Entschiedene Konflikte, deren Aktion die Planung nicht ausführt (z. B. ungültiger Windows-Name): wie bisher
+                // erledigt, aber nur mit der gespeicherten Entscheidung (nie eine inzwischen rückgängig gemachte Zeile)
+                for (a in decided) {
+                    val c = a.conflict ?: continue
+                    if (a !in actions) c.resolution?.let { dao.deleteConflictIf(profile.id, c.relPath, it) }
                 }
             }
 
@@ -427,6 +489,8 @@ class MirrorEngine(
             }
 
             if (status == RunStatus.OK && (failed.get() > 0 || spaceShortage)) status = RunStatus.PARTIAL
+            // SYNC-20261120-475: Merker und verwaiste Teildateien aufräumen, nur nach echtem Lauf mit OK/PARTIAL; nie ein Laufabbruch
+            if (TempCleanup.runEligible(status, dryRun)) tidyUp(status, transfers)
             val summary = message ?: com.sync2pc.app.sync.RunSummary.mirror(
                 up.get(), down.get(), trashed.get(), newConflicts, failed.get(), spaceShortage, deferred.get(), renamed.get()
             )
@@ -455,6 +519,63 @@ class MirrorEngine(
         } finally {
             smb?.close()
         }
+    }
+
+    /**
+     * Aufräumen am Ende eines echten Laufs mit Status OK oder PARTIAL (SYNC-20261120-475), unter [MirrorLock]:
+     *  - Teil 1b: Identitätseinträge ([DownloadIdentities]) dieses Profils entfernen, deren Pfad nicht als Download geplant war
+     *    (geplante, aber gescheiterte Downloads behalten ihren Eintrag; offene Wiederherstellungen ebenso);
+     *  - Teil 2: verwaiste Teildateien (".s2ptmp") auf Handy und PC löschen ([TempCleanup], Bedingungen dort).
+     * Fehler hier sind höchstens Warnungen und beenden den Lauf nie. Ist der Stand der offenen Wiederherstellungen nicht
+     * lesbar, wird gar nichts aufgeräumt (sichere Richtung).
+     */
+    private suspend fun tidyUp(status: String, transfers: List<Action>) {
+        try {
+            val pending = dao.pendingRestores(profile.id).map { it.origPath.lowercase() }.toSet()
+            val toPhone = transfers.filter { it.kind == Kind.DOWNLOAD || it.kind == Kind.KEEP_BOTH }
+            val toPc = transfers.filter { it.kind == Kind.UPLOAD || it.kind == Kind.KEEP_BOTH }
+            // Identitäten: Schlüssel = relativer Pfad in Kleinbuchstaben (wie TransferIntegrity.identityKey)
+            val stale = IdentityCleanup.staleKeys(
+                identities.allKeys(), profile.id, toPhone.map { it.key }.toSet() + pending, status, dryRun)
+            identities.removeKeys(stale)
+            // Upload-Identitäten (-498) gleich: Einträge dieses Profils entfernen, deren Pfad nicht als Upload geplant war
+            uploadIdentities.removeKeys(IdentityCleanup.staleKeys(
+                uploadIdentities.allKeys(), profile.id, toPc.map { it.key }.toSet() + pending, status, dryRun))
+            // Teildateien: Vergleichsform der Zieldateien, die dieser Lauf überträgt; offene Wiederherstellungen schützen beide Seiten
+            val pendingNorm = pending.map { TempCleanup.norm(it) }
+            val plannedPhone = toPhone.map { TempCleanup.norm(it.rel) }.toSet() + pendingNorm
+            val plannedPc = toPc.map { TempCleanup.norm(it.rel) }.toSet() + pendingNorm +
+                renamedByRun.values.map { TempCleanup.norm(it.first) }
+            val now = System.currentTimeMillis()
+            val phone = TempCleanup.sweep(
+                localTemps.map { (rel, e) -> TempCleanup.Cand(rel, rel, e.modified, rel) }, plannedPhone, now, status, dryRun,
+                revalidate = { rel -> tree.find(rel)?.modified },
+                delete = { rel -> tree.find(rel)?.let { localTouched = true; tree.delete(it.docId) } },
+                failed = { c, e -> log("W", Msg.of(R.string.eng_tmp_remove_failed, c.shown, com.sync2pc.app.sync.shortError(e))) },
+            )
+            logTempRemoved(phone.map { it.shown }, Msg.of(R.string.eng_on_phone))
+            val s = smb
+            if (s != null) {
+                val pc = TempCleanup.sweep(
+                    remoteTemps.map { (rel, e) -> TempCleanup.Cand(rel, rel, e.modified, rel) }, plannedPc, now, status, dryRun,
+                    revalidate = { rel -> s.stat(remotePath(s, rel))?.modified },
+                    delete = { rel -> s.delete(remotePath(s, rel)) },
+                    failed = { c, e -> log("W", Msg.of(R.string.eng_tmp_remove_failed, c.shown, com.sync2pc.app.sync.shortError(e))) },
+                )
+                logTempRemoved(pc.map { it.shown }, Msg.of(R.string.eng_on_pc))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("MirrorEngine", "Aufräumen fehlgeschlagen", e)
+        }
+    }
+
+    /** Verlaufszeilen (Stufe I): einzeln bis [TempCleanup.SUMMARY_FROM] - 1, sonst eine Sammelzeile mit Anzahl */
+    private suspend fun logTempRemoved(paths: List<String>, where: Msg) {
+        if (paths.isEmpty()) return
+        if (paths.size < TempCleanup.SUMMARY_FROM) paths.forEach { log("I", Msg.of(R.string.eng_tmp_removed, where, it)) }
+        else log("I", Msg.plural(R.plurals.eng_tmp_removed_many, paths.size, paths.size, where))
     }
 
     // ---- Planung einer Datei ---------------------------------------------------------
@@ -839,32 +960,58 @@ class MirrorEngine(
                     countDone(sh, size)
                     continue
                 }
-                var attempt = 0
-                while (true) {
-                    try {
-                        // Tote Verbindung (Leerlauf-Trennung, kurzer WLAN-Aussetzer) -> neu aufbauen
-                        val s = session?.takeIf { it.isAlive() }
-                            ?: SmbSession.open(profile).also { try { session?.close() } catch (ignored: Exception) {}; session = it }
-                        executeTransfer(a, s) { b ->
-                            sh.inflight[a.key] = b
-                            emitShared(sh, a.rel)
-                        }
-                        break
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        if (isNetworkError(e)) {
-                            try { session?.close() } catch (ignored: Exception) {}
-                            session = null
-                            if (attempt++ == 0) { delay(2_000); continue } // Upload/Download setzt an der Abbruchstelle fort
-                            sh.stop.set(true)
-                            connectionFailed = true
-                            throw e // Netz wirklich weg -> Lauf unterbrechen
-                        }
-                        failed.incrementAndGet()
-                        log("E", "✗ ${a.rel}: ${com.sync2pc.app.sync.shortError(e)}")
-                        break
+                // Konfliktentscheidung erst jetzt beanspruchen, einmal je Datei (nie bei der Wiederholung unten), atomar und nur mit der
+                // gespeicherten Entscheidung. 0 = Benutzer hat inzwischen «Rückgängig» gedrückt: Aktion nicht ausführen (SYNC-20261120-499)
+                val claim = a.conflict
+                var claimed = false
+                if (ConflictClaim.mustClaim(claim != null, claimed)) {
+                    val rows = claim?.resolution?.let { dao.deleteConflictIf(profile.id, claim.relPath, it) } ?: 0
+                    if (!ConflictClaim.mayExecute(rows)) {
+                        if (needs > 0) sh.budget.addAndGet(needs)
+                        log("I", Msg.of(R.string.eng_conflict_undone, claim?.relPath ?: a.rel))
+                        countDone(sh, size)
+                        continue
                     }
+                    claimed = true
+                }
+                var end = ClaimEnd.INTERRUPTED // gilt, solange keine Ausnahme die Übertragung beendet hat
+                try {
+                    var attempt = 0
+                    while (true) {
+                        try {
+                            // Tote Verbindung (Leerlauf-Trennung, kurzer WLAN-Aussetzer) -> neu aufbauen
+                            val s = session?.takeIf { it.isAlive() }
+                                ?: SmbSession.open(profile, pcAccess).also { try { session?.close() } catch (ignored: Exception) {}; session = it }
+                            executeTransfer(a, s) { b ->
+                                sh.inflight[a.key] = b
+                                emitShared(sh, a.rel)
+                            }
+                            end = if (a.key in deferredKeys) ClaimEnd.DEFERRED else ClaimEnd.DONE
+                            break
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            // SYNC-20261120-517: Anmeldung mitten im Lauf abgelehnt (oder pausiert): Lauf beenden, nicht für jede weitere Datei erneut anmelden
+                            if (e is com.sync2pc.app.smb.SmbLoginPausedException || com.sync2pc.app.sync.LoginPauseRule.isServerRejection(e)) {
+                                sh.stop.set(true); throw e
+                            }
+                            if (isNetworkError(e)) {
+                                try { session?.close() } catch (ignored: Exception) {}
+                                session = null
+                                if (attempt++ == 0) { delay(2_000); continue } // Upload/Download setzt an der Abbruchstelle fort
+                                sh.stop.set(true)
+                                connectionFailed = true
+                                throw e // Netz wirklich weg -> Lauf unterbrechen
+                            }
+                            failed.incrementAndGet()
+                            log("E", "✗ ${a.rel}: ${com.sync2pc.app.sync.shortError(e)}")
+                            end = ClaimEnd.FAILED
+                            break
+                        }
+                    }
+                } finally {
+                    // Ohne Erfolg die beanspruchte Entscheidung wieder eintragen, damit der nächste Lauf sie ausführt (auch bei Abbruch)
+                    if (claimed && claim != null && ConflictClaim.mustRestore(end)) restoreClaim(claim)
                 }
                 sh.inflight.remove(a.key)
                 countDone(sh, size)
@@ -998,17 +1145,23 @@ class MirrorEngine(
         val path = remotePath(s, rel)
         s.ensureDir(path.substringBeforeLast('\\', ""))
         val ctx = currentCoroutineContext()
+        // Fortsetzen nur mit gespeicherter Identität der Handy-Quelldatei vom Neubeginn (R-T1/R-I6, -498), kein Uhrenvergleich
+        val idKey = TransferIntegrity.identityKey(profile.id, rel)
+        val current = TransferIntegrity.Stamp(l.size, l.modified)
         s.upload(
             finalPath = path, size = l.size,
             openInput = { off -> tree.openInput(l.docId, off) },
             onProgress = onBytes, checkCancel = { ctx.ensureActive() },
             modifiedMillis = l.modified, replaceExisting = replaceExisting,
-            // Fortsetzen einer angefangenen .s2ptmp nur mit Prüfung gegen die Handy-Datei (0.4.1)
+            // Zusätzlich Teil-Hash der Handy-Datei nach dem Fortsetzen (0.4.1)
             expectedHash = { PartialHash.compute(l.size) { off, len -> tree.readAt(l.docId, off, len) } },
+            mayResume = { tmpSize -> TransferIntegrity.mayResume(tmpSize, uploadIdentities.get(idKey), current) },
+            onFresh = { if (!uploadIdentities.put(idKey, current)) throw IOException(str(R.string.eng_err_identity_store_up)) },
             // Handy-Datei während der Übertragung geändert/gewachsen? Dann Temp-Datei verwerfen, zurückstellen (-202)
             sourceChanged = if (watchSource) ({ !unchanged(findNow(rel, l), l) }) else null,
             targetUnchanged = if (checkTarget) ({ unchanged(s.stat(path), expectedRemote) }) else null,
         )
+        uploadIdentities.remove(idKey)
         val rs = s.stat(path) ?: throw IOException(str(R.string.eng_err_after_upload_missing))
         if (rs.size != l.size) throw IOException(str(R.string.eng_err_after_upload_size))
         record(key, l, rs)
@@ -1110,9 +1263,25 @@ class MirrorEngine(
         }
     }
 
+    /** Schlüssel der Dateien, die dieser Lauf zurückgestellt hat (Änderung während des Laufs); erkennt «nicht ausgeführt» (SYNC-20261120-499) */
+    private val deferredKeys: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /**
+     * Beanspruchte Konfliktentscheidung wieder eintragen (SYNC-20261120-499): dieselbe Zeile mit denselben gespeicherten Werten,
+     * aber nur wenn für den Pfad inzwischen keine Zeile existiert. Läuft auch beim Abbruch (NonCancellable) und wirft nie.
+     */
+    private suspend fun restoreClaim(c: MirrorConflict) {
+        try {
+            withContext(NonCancellable) { dao.restoreConflictIfAbsent(c) }
+        } catch (e: Exception) {
+            android.util.Log.w("MirrorEngine", "Konfliktentscheidung konnte nicht wieder eingetragen werden: ${c.relPath}", e)
+        }
+    }
+
     /** Datei wurde seit dem Einlesen geändert -> nicht überschreiben; der nächste Lauf sieht beide Stände */
     private suspend fun skipChanged(rel: String, where: Msg) {
         deferred.incrementAndGet()
+        deferredKeys.add(rel.lowercase())
         log("W", Msg.of(R.string.eng_changed_during_run, rel, where))
     }
 
@@ -1218,9 +1387,13 @@ class MirrorEngine(
         preview += PreviewEntry(label, a.rel, a.kind == Kind.CONFLICT)
     }
 
+    /**
+     * Freier Platz auf dem Laufwerk des gewählten Handy-Ordners (SYNC-20261120-508). Nicht bestimmbar (anderer Anbieter, Nummern-Kennung,
+     * Android 10 bei SD-Karte, Fehler) = sehr grosser Wert, also kein Budget: nie fälschlich «Speicher knapp»; dann entscheidet der
+     * Schreibfehler der einzelnen Datei.
+     */
     private fun freeSpace(): Long = try {
-        @Suppress("DEPRECATION")
-        StatFs(Environment.getExternalStorageDirectory().path).availableBytes
+        LocalTree.freeBytes(context, tree.treeUri) ?: Long.MAX_VALUE / 2
     } catch (e: Exception) { Long.MAX_VALUE / 2 }
 
     private suspend fun finish(status: String, message: Msg): SyncRun {

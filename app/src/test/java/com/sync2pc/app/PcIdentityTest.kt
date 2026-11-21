@@ -221,9 +221,10 @@ class PcIdentityTest {
             assertEquals(e.message, friendlyError(RuntimeException("outer", e)))
             assertEquals(e.message, userErrorMsg(e).text())
         }
-        // die Meldungen unterscheiden sich
+        // die Meldungen unterscheiden sich; WRONG_NET meldet wie UNKNOWN «PC noch nicht erkannt» (SYNC-20261120-519)
         val texts = all.map { PcIdentityException(it, host).message }
-        assertEquals(4, texts.toSet().size)
+        assertEquals(3, texts.toSet().size)
+        assertEquals(PcIdentityException(PcDecision.UNKNOWN, host).message, PcIdentityException(PcDecision.WRONG_NET, host).message)
     }
 
     // --- SYNC-20261109-079: Rückfrage beim Hostwechsel eines bestehenden Profils ---

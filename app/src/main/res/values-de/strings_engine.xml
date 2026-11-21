@@ -29,6 +29,7 @@
     <string name="skip_pc_unreachable">PC nicht erreichbar: %1$s</string>
     <string name="skip_pc_not_recognised">PC nicht erkannt: %1$s</string>
     <string name="skip_pc_failed">Verbindung zum PC nicht möglich: %1$s</string>
+    <string name="skip_login_paused">Anmeldung pausiert nach einem Fehlversuch: %1$s. LeoSync versucht es höchstens einmal täglich von selbst.</string>
     <string name="wait_for_pc">Warte auf PC (%1$s) – Versuch %2$s/%3$s…</string>
     <string name="summary_failed">Synchronisierung fehlgeschlagen – %1$s</string>
     <plurals name="summary_transferred">
@@ -76,6 +77,13 @@
         <item quantity="other">In „%1$s“ würde der ganze Ordner „%2$s“ in den Papierkorb verschoben (insgesamt %3$s Dateien). Wurde er wirklich gelöscht? Bis du entscheidest, ruht dieses Profil.</item>
     </plurals>
     <string name="guard_text_mass">In „%1$s“ würden %2$s von %3$s Dateien in den Papierkorb verschoben. Wurde wirklich so viel gelöscht? Bis du entscheidest, ruht dieses Profil.</string>
+    <string name="guard_title_change">Viele Dateien würden ersetzt</string>
+    <string name="guard_text_change">In „%1$s“ würden %2$s von %3$s Dateien durch geänderte Versionen ersetzt (geändert auf: %4$s). %5$s Wurde wirklich so viel geändert? Bis du entscheidest, ruht dieses Profil.</string>
+    <string name="guard_versions_trash">Die ersetzten Versionen kommen in den Papierkorb.</string>
+    <string name="guard_versions_gone">Die ersetzten Versionen sind danach endgültig weg, es gibt keinen Papierkorb.</string>
+    <string name="guard_side_phone">Handy</string>
+    <string name="guard_side_pc">PC</string>
+    <string name="guard_side_both">Handy und PC</string>
     <string name="guard_text_check">Der gewählte Ordner von „%1$s“ passt nicht zum bisherigen Abgleichstand. Bis du entscheidest, ruht dieses Profil.</string>
 
     <!-- Fehler und Meldungen (Update, SMB, Sicherung, Handy-Ordner) -->
@@ -90,6 +98,7 @@
     <string name="err_friendly_credential_unreadable">Das gespeicherte Passwort ist nicht mehr lesbar (z. B. nach einem Systemupdate oder einer Wiederherstellung). Bitte im Profil neu eingeben.</string>
     <string name="err_friendly_credential_unavailable">Der sichere Speicher für das Passwort ist gerade nicht verfügbar. Es wird später erneut versucht.</string>
     <string name="err_friendly_guest_session">Der PC hat die Anmeldung nur als Gast angenommen (falsches Passwort oder fremdes Gerät). Es wurden keine Dateien übertragen.</string>
+    <string name="err_friendly_login_paused">Anmeldung pausiert nach einem Fehlversuch: %1$s. LeoSync versucht es höchstens einmal täglich von selbst.</string>
     <string name="err_friendly_share_missing">Diese Freigabe gibt es auf dem PC nicht. Prüfe die Schreibweise oder wähle sie mit „Ordner auf dem PC wählen…“.</string>
     <string name="err_friendly_folder_missing">Der Ordner wurde auf dem PC nicht gefunden. Wurde er umbenannt oder verschoben?</string>
     <string name="err_friendly_access">Kein Zugriff auf diesen Ordner. Erlaube dem Benutzer auf dem PC Lesen und Schreiben (Eigenschaften → Freigabe).</string>
@@ -104,8 +113,7 @@
     <string name="smb_err_resume">Fortgesetzter Upload passt nicht zur Datei – wird neu übertragen</string>
     <string name="smb_err_pc_changed">Unter %1$s antwortet ein anderer PC als bisher. Es wurden keine Anmeldedaten gesendet. Mit „Verbindung testen“ prüfen und den neuen PC übernehmen.</string>
     <string name="smb_err_pc_unknown">Der PC unter %1$s ist noch nicht erkannt. Es wurden keine Anmeldedaten gesendet. Profil öffnen und „Verbindung testen“ tippen (oder das Profil speichern), damit die App den PC kennenlernt.</string>
-    <string name="smb_err_pc_wrong_net">Der PC unter %1$s ist noch nicht erkannt, und das aktuelle WLAN steht nicht in der Liste des Profils (oder der WLAN-Name ist nicht lesbar). Es wurden keine Anmeldedaten gesendet. Im eingetragenen WLAN „Verbindung testen“ tippen, den Standortzugriff erlauben oder die PC-Kennung auf „Nur PC-Kennung“ stellen.</string>
-    <string name="smb_err_pc_no_id">Der PC unter %1$s liefert keine Kennung und kann nicht erkannt werden. Es wurden keine Anmeldedaten gesendet. Die PC-Kennung auf „Nur WLAN-Name“ stellen.</string>
+    <string name="smb_err_pc_no_id">Der PC unter %1$s liefert keine Kennung und kann nicht erkannt werden. Es wurden keine Anmeldedaten gesendet. Ein PC ohne Kennung kann mit LeoSync nicht verwendet werden.</string>
     <string name="smb_err_encryption_required">Für dieses Profil ist die Verschlüsselung erforderlich, aber der PC unter %1$s bietet keine SMB-3-Verschlüsselung an. Es wurden keine Anmeldedaten gesendet. Die Verschlüsselung im Profil ändern oder am PC die SMB-Verschlüsselung aktivieren.</string>
     <string name="smb_err_encryption_not_established">Für dieses Profil ist die Verschlüsselung erforderlich, aber die Verbindung zu %1$s konnte nicht verschlüsselt werden. Die Verbindung wurde getrennt, es wurden keine Daten übertragen. Die Verschlüsselung im Profil ändern oder am PC die SMB-Verschlüsselung prüfen.</string>
     <string name="smb_test_missing_folder">Verbunden, aber Ordner „%1$s“ existiert nicht (wird bei der ersten Synchronisierung angelegt).</string>
@@ -118,11 +126,16 @@
     <string name="backup_err_version">Sicherung hat Format-Version %1$s – diese App kennt bis Version %2$s. Bitte LeoSync aktualisieren.</string>
     <string name="backup_err_json">Die Datei ist keine LeoSync-Sicherung (kein gültiges JSON).</string>
     <string name="backup_err_format">Die Datei ist keine LeoSync-Sicherung.</string>
+    <string name="backup_err_tampered">Die Sicherung wurde verändert oder ist beschädigt. Es wurde nichts importiert.</string>
+    <string name="backup_err_iterations">Die Sicherung ist ungültig (Verschlüsselungsparameter ausserhalb des zulässigen Bereichs). Es wurde nichts importiert.</string>
     <plurals name="stale_pending">
         <item quantity="one">%1$s: %2$s neue Datei wartet, letzte Sicherung %3$s</item>
         <item quantity="other">%1$s: %2$s neue Dateien warten, letzte Sicherung %3$s</item>
     </plurals>
     <string name="stale_last">%1$s: letzte Sicherung %2$s</string>
+    <string name="stale_no_access">%1$s: kein Zugriff auf Fotos und Videos, letzte Sicherung %2$s</string>
+    <string name="err_media_access_none">Kein Zugriff auf Fotos und Videos. Es wurde nichts gesichert. Zugriff in den Handy-Einstellungen erlauben (LeoSync, Berechtigungen).</string>
+    <string name="err_media_access_partial">Nur ausgewählte Fotos und Videos sind für LeoSync freigegeben. Es wurde nichts gesichert. Zugriff auf alle Fotos und Videos in den Handy-Einstellungen erlauben.</string>
     <string name="space_profile_id">Profil %1$s</string>
     <string name="tree_err_unreadable">Handy-Ordner nicht lesbar</string>
     <string name="tree_err_mkdir">Ordner „%1$s“ konnte nicht angelegt werden</string>
@@ -147,6 +160,7 @@
     <string name="eng_would_stop">⚠ Der Lauf würde anhalten und nachfragen: %1$s</string>
     <string name="eng_would_trash_folder">Der Ordner „%1$s“ käme ganz in den Papierkorb</string>
     <string name="eng_would_trash_files">%1$s von %2$s Dateien kämen in den Papierkorb</string>
+    <string name="eng_would_change">%1$s von %2$s Dateien würden durch geänderte Versionen ersetzt (geändert auf: %3$s)</string>
     <string name="eng_actions_first">%1$s Aktionen – die ersten %2$s simuliert</string>
     <string name="eng_actions_all">%1$s Aktionen simuliert</string>
     <string name="eng_wifi_lost">Abgebrochen: WLAN nicht mehr verbunden</string>
@@ -176,6 +190,7 @@
     <string name="eng_err_after_download_missing">Datei nach Download nicht gefunden</string>
     <string name="eng_err_after_download_size">Grösse nach Download stimmt nicht</string>
     <string name="eng_err_identity_store">Der Stand des Downloads konnte nicht gespeichert werden. Später erneut versuchen.</string>
+    <string name="eng_err_identity_store_up">Der Stand des Uploads konnte nicht gespeichert werden. Später erneut versuchen.</string>
     <string name="eng_conflict_reopened">Konflikt wieder offen: %1$s wurde seit deiner Entscheidung geändert</string>
     <string name="run_renamed">%1$s umbenannt/verschoben</string>
     <string name="eng_pv_rename">⇄ Umbenannt/verschoben</string>
@@ -210,6 +225,12 @@
     <string name="eng_purge_local_failed">Papierkorb auf dem Handy nicht geleert: %1$s</string>
     <string name="eng_purge_remote_failed">Papierkorb auf dem PC nicht geleert: %1$s</string>
     <string name="eng_purged_expired">🗑 Papierkorb: %1$s Ordner älter als %2$s Tage endgültig gelöscht</string>
+    <string name="eng_tmp_removed">Verwaiste Teildatei entfernt (%1$s): %2$s</string>
+    <plurals name="eng_tmp_removed_many">
+        <item quantity="one">%1$s verwaiste Teildatei entfernt (%2$s)</item>
+        <item quantity="other">%1$s verwaiste Teildateien entfernt (%2$s)</item>
+    </plurals>
+    <string name="eng_tmp_remove_failed">Verwaiste Teildatei nicht entfernt: %1$s – %2$s</string>
     <string name="eng_pv_upload_trash">↑ Handy → PC (PC-Version in Papierkorb)</string>
     <string name="eng_pv_upload">↑ Handy → PC</string>
     <string name="eng_pv_download_trash">↓ PC → Handy (Handy-Version in Papierkorb)</string>
@@ -238,6 +259,7 @@
     <string name="eng_too_young">%1$s noch zu jung (&lt; %2$s min)</string>
     <string name="eng_connecting">Verbinde…</string>
     <string name="eng_no_geo">Länderdaten fehlen – Ordner ohne Länderzusatz</string>
+    <string name="eng_home_unset">Heimatland nicht festgelegt: Für Fotoprofile mit Länderordnern ist kein Heimatland festgelegt. Lege es in «Sprache &amp; Farben» fest, damit Fotos von zu Hause ohne Länderordner abgelegt werden.</string>
     <string name="eng_no_media_location">Berechtigung „Medien-Standort“ fehlt – GPS wird nicht ausgewertet</string>
     <string name="eng_analysing">Analysiere…</string>
     <plurals name="eng_new_files_first">
@@ -276,4 +298,10 @@
     <string name="decision_err_two">Bitte &lt;Land&gt;\&lt;MM&gt; angeben, z. B. „%1$s“. Der letzte Ordner muss die Monatszahl enthalten.</string>
     <string name="decision_err_empty">Ordnernamen dürfen nicht leer sein, „.“ oder „..“ lauten.</string>
     <string name="decision_err_month">Der letzte Ordner muss die Monatszahl %1$s enthalten.</string>
+    <!-- Ordnerauswahl der Jahres-Strukturen (SYNC-20261117-454): Pfade unter dem Zielordner -->
+    <string name="decision_folder_name_year">Ordnername (muss mit %1$s beginnen)</string>
+    <string name="decision_folder_path_year">Ordnerpfad, z. B. %1$s (der erste Ordner muss mit %2$s beginnen)</string>
+    <string name="decision_err_one_year">Bitte genau einen Ordnernamen angeben, der mit %1$s beginnt, z. B. „%1$s Urlaub“.</string>
+    <string name="decision_err_two_year">Bitte &lt;Jahr&gt;\&lt;Land&gt; angeben, z. B. „%1$s“. Der erste Ordner muss mit der Jahreszahl beginnen.</string>
+    <string name="decision_err_year">Der erste Ordner muss mit der Jahreszahl %1$s beginnen.</string>
 </resources>

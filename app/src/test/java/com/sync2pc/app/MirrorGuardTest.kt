@@ -1,6 +1,9 @@
 package com.sync2pc.app
 
 import com.sync2pc.app.data.MirrorState
+import com.sync2pc.app.mirror.ChangeSide
+import com.sync2pc.app.mirror.Guard
+import com.sync2pc.app.mirror.GuardKind
 import com.sync2pc.app.mirror.GuardPolicy
 import com.sync2pc.app.mirror.Side
 import com.sync2pc.app.sync.PartialHash
@@ -46,6 +49,69 @@ class MirrorGuardTest {
         assertTrue(GuardPolicy.massDelete(6, 100, percent = 5))
         // 100 % = nur noch die festen Regeln (ab 100 Dateien, ganze Unterordner)
         assertFalse(GuardPolicy.massDelete(99, 99, percent = 100))
+    }
+
+    // ---- Massenänderung (MASS_CHANGE, SYNC-20261120-505): gleiche Schwellen wie massDelete ----
+
+    @Test fun massChangeAbove20Percent() {
+        assertFalse(GuardPolicy.massChange(20, 100))   // genau 20 % -> noch kein Halt
+        assertTrue(GuardPolicy.massChange(21, 100))
+        assertFalse(GuardPolicy.massChange(0, 100))
+        assertFalse(GuardPolicy.massChange(5, 0))      // nichts synchronisiert: keine Ersetzung mit Stand möglich
+    }
+
+    @Test fun massChangeSmallProfilesOnlyWhenAll() {
+        assertFalse(GuardPolicy.massChange(1, 3))
+        assertFalse(GuardPolicy.massChange(4, 5))
+        assertTrue(GuardPolicy.massChange(3, 3))
+        assertTrue(GuardPolicy.massChange(5, 5))
+        assertTrue(GuardPolicy.massChange(1, 1))
+        assertFalse(GuardPolicy.massChange(1, 6))      // ab 6 Dateien gilt die Prozentgrenze
+        assertTrue(GuardPolicy.massChange(2, 6))
+    }
+
+    @Test fun massChangeFrom100AlwaysAsk() {
+        assertFalse(GuardPolicy.massChange(99, 10_000))
+        assertTrue(GuardPolicy.massChange(100, 10_000))
+        assertTrue(GuardPolicy.massChange(100, 100, percent = 100)) // auch bei 100 % im Profil
+    }
+
+    @Test fun massChangePercentPerProfile() {
+        assertFalse(GuardPolicy.massChange(30, 100, percent = 50))
+        assertTrue(GuardPolicy.massChange(51, 100, percent = 50))
+        assertTrue(GuardPolicy.massChange(6, 100, percent = 5))
+    }
+
+    @Test fun replacementCountsOnlyTransfersWithStateAndExistingTarget() {
+        assertTrue(GuardPolicy.isReplacement(transfer = true, decided = false, hasState = true, targetExists = true))
+        // neue Datei (kein Stand) bzw. Ziel fehlt (Wiederherstellung, Löschung überstimmt) -> keine Ersetzung
+        assertFalse(GuardPolicy.isReplacement(true, decided = false, hasState = false, targetExists = true))
+        assertFalse(GuardPolicy.isReplacement(true, decided = false, hasState = true, targetExists = false))
+        // vom Benutzer entschiedener Konflikt, RECORD/DROP/Löschung/KEEP_BOTH (keine Übertragung)
+        assertFalse(GuardPolicy.isReplacement(true, decided = true, hasState = true, targetExists = true))
+        assertFalse(GuardPolicy.isReplacement(false, decided = false, hasState = true, targetExists = true))
+    }
+
+    @Test fun changeSideFromDirections() {
+        assertEquals(ChangeSide.PHONE, GuardPolicy.changeSide(uploads = 7, downloads = 0))
+        assertEquals(ChangeSide.PC, GuardPolicy.changeSide(uploads = 0, downloads = 7))
+        assertEquals(ChangeSide.BOTH, GuardPolicy.changeSide(uploads = 3, downloads = 4))
+    }
+
+    @Test fun massChangeGuardCarriesSideAndTrashFlag() {
+        val g = Guard.massChange(5, 120, 400, ChangeSide.PC, trashed = false)
+        assertEquals(GuardKind.MASS_CHANGE, g.kind)
+        assertEquals(120, g.count); assertEquals(400, g.total)
+        assertEquals(ChangeSide.PC, g.changeSide)
+        assertFalse(g.changeTrashed)
+        // Rundreise über das gespeicherte Format "ART;Anzahl;Gesamt;Rest" (GuardStore.set/get)
+        val parts = "${g.kind.name};${g.count};${g.total};${g.folder}".split(';', limit = 4)
+        val back = Guard(5, GuardKind.valueOf(parts[0]), parts[1].toInt(), parts[2].toInt(), parts[3])
+        assertEquals(g, back)
+        assertTrue(Guard.massChange(5, 1, 1, ChangeSide.BOTH, trashed = true).changeTrashed)
+        // ohne Angabe: vorsichtige Richtung (Seite BOTH, kein Papierkorb)
+        val bare = Guard(5, GuardKind.MASS_CHANGE, 1, 1)
+        assertEquals(ChangeSide.BOTH, bare.changeSide); assertFalse(bare.changeTrashed)
     }
 
     @Test fun vanishedSubfolder() {

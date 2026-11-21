@@ -65,18 +65,23 @@ class PcGuidDaoTest {
         assertEquals("", get(id2).pcGuid)
     }
 
-    @Test fun trustNewGuidOnlyForSameHostAndOldId() = runBlocking {
+    /** SYNC-20261121-538: einmal bestätigen genügt je PC: alle Profile desselben Hosts mit gespeicherter, abweichender Kennung */
+    @Test fun trustNewGuidForAllProfilesOfTheSameHostWithAStoredId() = runBlocking {
+        val new = "cccccccc-dddd-eeee-ffff-000000000001"
         val same1 = insert(a, host); val same2 = insert(a, host)
         val otherId = insert(b, host)
+        val upper = insert(a, host.uppercase())
         val otherHost = insert(a, "192.168.1.99")
         val empty = insert()
-        val n = db.dao().trustNewPcGuid(host, a, "cccccccc-dddd-eeee-ffff-000000000001")
-        assertEquals(2, n)
-        assertEquals("cccccccc-dddd-eeee-ffff-000000000001", get(same1).pcGuid)
-        assertEquals("cccccccc-dddd-eeee-ffff-000000000001", get(same2).pcGuid)
-        assertEquals("andere Kennung bleibt", b, get(otherId).pcGuid)
+        val n = db.dao().trustNewPcGuid(host, new)
+        assertEquals(4, n)
+        assertEquals(new, get(same1).pcGuid)
+        assertEquals(new, get(same2).pcGuid)
+        assertEquals("andere alte Kennung desselben Hosts wird mit übernommen", new, get(otherId).pcGuid)
+        assertEquals("Schreibweise des Hosts egal", new, get(upper).pcGuid)
         assertEquals("anderer Host bleibt", a, get(otherHost).pcGuid)
         assertEquals("leer bleibt leer", "", get(empty).pcGuid)
+        assertEquals("zweiter Aufruf ändert nichts", 0, db.dao().trustNewPcGuid(host, new))
     }
 
     @Test fun clearOnlyAffectsTheGivenProfile() = runBlocking {

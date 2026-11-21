@@ -17,7 +17,8 @@ import java.util.concurrent.TimeUnit
 /**
  * Erinnerung "lange nicht gesichert" (0.2.0): einmal täglich prüfen, ob ein aktives Profil seit
  * [GlobalSettings.staleWarnDays] Tagen keinen erfolgreichen Lauf hatte.
- * Bildordner melden sich nur, wenn tatsächlich neue Fotos/Videos warten (kein Fehlalarm ohne neue Bilder).
+ * Bildordner melden sich nur, wenn tatsächlich neue Fotos/Videos warten (kein Fehlalarm ohne neue Bilder); ohne vollen
+ * Medienzugriff melden sie sich immer (SYNC-20261120-497, [MediaAccess.staleLine]).
  * Die Erinnerung wiederholt sich alle [REPEAT_DAYS] Tage, solange der Zustand anhält.
  */
 object StaleCheck {
@@ -55,9 +56,16 @@ object StaleCheck {
             val last = dao.lastSuccessAt(p.id) ?: baseline
             if (last > limit) continue
             if (p.type() == ProfileType.PHOTOS) {
-                val pending = PendingCheck.readyFiles(context, p, s.minFileAgeMinutes)
-                if (pending == 0) continue
-                lines += com.sync2pc.app.l10n.plural(com.sync2pc.app.R.plurals.stale_pending, pending, p.name, pending, com.sync2pc.app.l10n.TimeFormat.date(last))
+                // SYNC-20261120-497: ohne vollen Medienzugriff zählt «0 wartende Dateien» nicht als «nichts zu tun»: Zeile ausgeben
+                val access = MediaAccess.level(context)
+                val pending = if (access == MediaAccessLevel.FULL) PendingCheck.readyFiles(context, p, s.minFileAgeMinutes) else 0
+                when (MediaAccess.staleLine(access, pending)) {
+                    MediaAccess.StaleLine.SKIP -> continue
+                    MediaAccess.StaleLine.NO_ACCESS ->
+                        lines += com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.stale_no_access, p.name, com.sync2pc.app.l10n.TimeFormat.date(last))
+                    MediaAccess.StaleLine.PENDING ->
+                        lines += com.sync2pc.app.l10n.plural(com.sync2pc.app.R.plurals.stale_pending, pending, p.name, pending, com.sync2pc.app.l10n.TimeFormat.date(last))
+                }
             } else {
                 lines += com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.stale_last, p.name, com.sync2pc.app.l10n.TimeFormat.date(last))
             }

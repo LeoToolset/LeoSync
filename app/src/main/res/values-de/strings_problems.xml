@@ -14,6 +14,8 @@
     <string name="prob_title_access_unencrypted">Freigabe verlangt Verschlüsselung</string>
     <string name="prob_title_pc_full">PC-Speicher voll</string>
     <string name="prob_title_phone_full">Handy-Speicher voll</string>
+    <string name="prob_title_media_access">Zugriff auf Fotos und Videos fehlt</string>
+    <string name="msg_grant_access">Zugriff erlauben</string>
     <string name="prob_title_guest">Nur als Gast angemeldet</string>
     <string name="prob_title_negotiation">Verbindungsaufbau fehlgeschlagen</string>
     <string name="prob_title_pc_folder_missing">Ordner auf dem PC fehlt</string>
@@ -21,7 +23,7 @@
     <string name="prob_title_restore_failed">Wiederherstellung fehlgeschlagen</string>
     <string name="prob_title_unknown">Synchronisierung fehlgeschlagen</string>
     <string name="prob_title_conflicts">Konflikte warten</string>
-    <string name="prob_title_month_folders">Monatsordner entscheiden</string>
+    <string name="prob_title_month_folders">Ordner entscheiden</string>
     <string name="prob_title_delete_confirm">Löschungen bestätigen</string>
     <string name="prob_title_pc_unreachable">PC nicht erreichbar</string>
     <string name="prob_title_partial">Einzelne Dateien fehlgeschlagen</string>
@@ -31,7 +33,6 @@
     <string name="prob_level_4">Entscheidung zu Dateien</string>
     <string name="prob_level_5">Vorübergehend</string>
     <string name="prob_level_tip">Tipp</string>
-    <string name="msg_title_errors">Fehler</string>
     <string name="msg_title_messages">Meldungen</string>
     <string name="msg_counter">%1$d von %2$d</string>
     <string name="msg_prev">Vorherige Meldung</string>
@@ -52,6 +53,7 @@
     <string name="msg_pw_text">Ein Passwort für alle Profile mit diesem Konto. LeoSync probiert zuerst ein Profil, damit das Konto nicht durch wiederholte Fehlversuche gesperrt wird.</string>
     <string name="msg_pw_ok">Speichern und testen</string>
     <string name="msg_pw_failed">Anmeldung fehlgeschlagen. Das Passwort wurde für die anderen Profile nicht gespeichert.</string>
+    <string name="msg_pw_pc_unknown">Der PC unter %1$s ist noch nicht erkannt, deshalb wurde nichts gesendet. Das Profil öffnen, dort das Passwort eingeben und „Verbindung testen“ tippen.</string>
     <string name="msg_pw_done">Passwort gespeichert. Wird erneut versucht …</string>
     <string name="msg_unreachable_text">Der PC war seit einem Tag oder länger nicht erreichbar.</string>
     <plurals name="msg_status_count">

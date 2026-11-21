@@ -40,17 +40,23 @@ fun isPendingOrTrashed(e: Throwable): Boolean =
  * Der technische Text ([shortError]) bleibt im Verlauf (aufklappen) und in der Diagnose.
  */
 fun friendlyError(e: Throwable): String? =
-    pcIdentityOf(e)?.message ?: encryptionOf(e)?.message ?: friendlyErrorId(e)?.let { com.sync2pc.app.l10n.str(it) }
+    pcIdentityOf(e)?.message ?: encryptionOf(e)?.message ?: pausedOf(e)?.message ?: friendlyErrorId(e)?.let { com.sync2pc.app.l10n.str(it) }
 
 /** Als Kennung (Verlauf, 0.12.0): verständlicher Text in der aktiven Sprache, sonst der technische Text wörtlich */
 fun userErrorMsg(e: Throwable): com.sync2pc.app.l10n.Msg =
     pcIdentityOf(e)?.toMsg()
         ?: encryptionOf(e)?.toMsg()
+        ?: pausedOf(e)?.toMsg()
         ?: friendlyErrorId(e)?.let { com.sync2pc.app.l10n.Msg.of(it) } ?: com.sync2pc.app.l10n.Msg.lit(shortError(e))
 
 /** "PC nicht sicher erkannt" (Text mit Host als Argument, deshalb ausserhalb von [friendlyErrorId]) */
 private fun pcIdentityOf(e: Throwable): PcIdentityException? =
     generateSequence(e) { t -> t.cause?.takeIf { it !== t } }.take(9).firstOrNull { it is PcIdentityException } as? PcIdentityException
+
+/** «Anmeldung pausiert nach einem Fehlversuch» (SYNC-20261120-517; Text mit Host als Argument) */
+private fun pausedOf(e: Throwable): com.sync2pc.app.smb.SmbLoginPausedException? =
+    generateSequence(e) { t -> t.cause?.takeIf { it !== t } }.take(9)
+        .firstOrNull { it is com.sync2pc.app.smb.SmbLoginPausedException } as? com.sync2pc.app.smb.SmbLoginPausedException
 
 /** Ist die Ursache «Verschlüsselung erforderlich, aber nicht verfügbar»? (SYNC-20261111-172) */
 fun isEncryptionUnavailable(e: Throwable): Boolean =

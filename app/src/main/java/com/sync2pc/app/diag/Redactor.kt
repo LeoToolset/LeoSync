@@ -45,9 +45,6 @@ class Redactor {
         return p
     }
 
-    /** Wie [register] für jedes Element einer Liste (z. B. WLAN-Namen, Ordner) */
-    fun registerAll(label: String, values: Collection<String>) = values.forEach { register(label, it) }
-
     /**
      * Ordnerpfad "a/b\c" -> Platzhalter je Segment ("Ordner-1/Ordner-2"). Erhalten bleiben reine Zahlensegmente
      * (Jahr/Monat) und die Standardordner von Android (DCIM, Camera …); sie sind für die Fehlersuche nötig.

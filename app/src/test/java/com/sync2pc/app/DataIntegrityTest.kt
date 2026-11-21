@@ -1,6 +1,8 @@
 package com.sync2pc.app
 
 import com.sync2pc.app.data.DeleteMode
+import com.sync2pc.app.data.Profile
+import com.sync2pc.app.data.ProfileType
 import com.sync2pc.app.data.SyncedFile
 import com.sync2pc.app.mirror.ContentCompare
 import com.sync2pc.app.mirror.HashAbortedException
@@ -18,6 +20,7 @@ import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -144,6 +147,15 @@ class DataIntegrityTest {
         assertFalse(SpaceFreer.rowMatches(r, 101, 1000))
     }
 
+    @Test fun speicherFreigeben_nurZeilenDesGewaehltenProfils() {   // SYNC-20261120-490
+        val rows = listOf(row(1, path = "A\\a.jpg"), row(2, path = "B\\a.jpg"))
+        assertEquals("A\\a.jpg", SpaceFreer.pickRow(rows, 1, 100, 1000)?.remotePath)
+        assertEquals("B\\a.jpg", SpaceFreer.pickRow(rows, 2, 100, 1000)?.remotePath)
+        assertNull(SpaceFreer.pickRow(listOf(row(1)), 2, 100, 1000))   // nur bei Profil 1 gesichert
+        assertNull(SpaceFreer.pickRow(null, 1, 100, 1000))
+        assertNull(SpaceFreer.pickRow(rows, 1, 100, 1001))             // bearbeitet
+    }
+
     @Test fun speicherFreigeben_neupruefungVorLoeschenErkenntBearbeitung() {   // SYNC-20261111-205
         assertTrue(SpaceFreer.unchanged(100, 1000, 100, 1000))
         assertFalse(SpaceFreer.unchanged(100, 1000, 101, 1000))    // andere Grösse
@@ -221,6 +233,118 @@ class DataIntegrityTest {
         // Der Hash kommt aus der aktuellen Handy-Datei (Lambda), nicht aus der Zeile: bearbeitet -> Hash weicht ab
         val share = FakeShare("Fotos").add("2026\\06\\a.jpg", 100, "H")
         assertTrue(DeletionManager.verifyCopies(listOf(row(1)), { "H-neu" }, shares(1L to share)) is CopyVerdict.Missing)
+    }
+
+    // ===== SYNC-20261120-507: sicherndes Profil nach Medientyp der Adresse und nach Mustern ================
+
+    private val videoUri = "content://media/external_primary/video/media/123"
+    private val imageUri = "content://media/external_primary/images/media/7"
+    private val cam = "DCIM/Camera/"
+
+    private fun fotoProfil(
+        id: Long, images: Boolean = true, videos: Boolean = true, include: String = "", exclude: String = "",
+        folders: String = cam, sub: Boolean = true,
+    ) = Profile(
+        id = id, profileType = ProfileType.PHOTOS.name, sourceFolders = folders, includeImages = images,
+        includeVideos = videos, includeSubfolders = sub, includePatterns = include, excludePatterns = exclude,
+        deleteMode = DeleteMode.DELETE.name,
+    )
+
+    @Test fun c507_medientypAusAdresse() {
+        assertEquals(DeletionManager.MediaKind.VIDEO, DeletionManager.mediaKind("DCIM/Camera/clip.mpg", videoUri))
+        assertEquals(DeletionManager.MediaKind.IMAGE, DeletionManager.mediaKind("DCIM/Camera/a.jpg", imageUri))
+        // ältere Adresse mit Volumen "external" und Gross-/Kleinschreibung
+        assertEquals(DeletionManager.MediaKind.VIDEO, DeletionManager.mediaKind("x/y.bin", "content://media/external/video/media/5"))
+        assertEquals(DeletionManager.MediaKind.VIDEO, DeletionManager.mediaKind("x/y.bin", "CONTENT://MEDIA/external_primary/Video/media/5"))
+        // die Adresse gilt vor der Endung (Bild mit Video-Endung und umgekehrt)
+        assertEquals(DeletionManager.MediaKind.IMAGE, DeletionManager.mediaKind("a/b.mp4", imageUri))
+        assertEquals(DeletionManager.MediaKind.VIDEO, DeletionManager.mediaKind("a/b.jpg", videoUri))
+    }
+
+    @Test fun c507_rueckfallAufEndungWennAdresseLeerOderNichtAuswertbar() {
+        for (uri in listOf("", "   ", "irgendwas", "content://media/external/file/42", "content://other/video/media/1", "content://media/")) {
+            assertEquals(uri, DeletionManager.MediaKind.VIDEO, DeletionManager.mediaKind("DCIM/Camera/clip.MP4", uri))
+            assertEquals(uri, DeletionManager.MediaKind.IMAGE, DeletionManager.mediaKind("DCIM/Camera/a.JPG", uri))
+            assertEquals(uri, DeletionManager.MediaKind.UNKNOWN, DeletionManager.mediaKind("DCIM/Camera/clip.mpg", uri))
+        }
+        assertEquals(DeletionManager.MediaKind.UNKNOWN, DeletionManager.mediaKind("DCIM/Camera/ohneEndung", ""))
+        // typeUriOf: erste auswertbare Adresse irgendeines Profils, sonst die gegebene
+        val unbrauchbar = row(1).copy(mediaUri = "")
+        val brauchbar = row(2).copy(mediaUri = videoUri)
+        assertEquals(videoUri, DeletionManager.typeUriOf(listOf(unbrauchbar, brauchbar), ""))
+        assertEquals("x", DeletionManager.typeUriOf(listOf(unbrauchbar), "x"))
+    }
+
+    @Test fun c507_fehler1_videoMitSeltenerEndungGehoertZumNurVideoProfil() {
+        val a = fotoProfil(1)                      // Bilder und Videos
+        val b = fotoProfil(2, images = false)      // nur Videos
+        // früher: "clip.mpg" galt als Bild -> B nicht zuständig -> Freigabe nach A allein. Jetzt: B sichert es
+        assertTrue(DeletionManager.covers(a, "DCIM/Camera/clip.mpg", videoUri))
+        assertTrue(DeletionManager.covers(b, "DCIM/Camera/clip.mpg", videoUri))
+        // dasselbe für weitere seltene Endungen
+        for (name in listOf("a.wmv", "a.ts", "a.flv", "a.ogv")) assertTrue(name, DeletionManager.covers(b, "DCIM/Camera/$name", videoUri))
+        // ein Bild bleibt für ein reines Videoprofil unzuständig
+        assertFalse(DeletionManager.covers(b, "DCIM/Camera/a.jpg", imageUri))
+        // und ein Video für ein reines Bildprofil
+        assertFalse(DeletionManager.covers(fotoProfil(3, videos = false), "DCIM/Camera/clip.mpg", videoUri))
+    }
+
+    @Test fun c507_fehler1_freigabeErstWennAuchDasNurVideoProfilGesichertHat() {
+        // Wie sweep/buildRequests: Freigabe nur, wenn alle sichernden Profile die aktuelle Datei verifiziert gesichert haben
+        val profiles = listOf(fotoProfil(1), fotoProfil(2, images = false))
+        val now = PhoneNow.Present(100, 1000)
+        val key = "DCIM/Camera/clip.mpg"
+        val covering = profiles.filter { DeletionManager.covers(it, key, videoUri) }
+        val nurA = DeletionManager.syncedBy(listOf(row(1, 100, 1000)), now)
+        assertFalse(covering.all { it.id in nurA })                                  // B fehlt noch -> nicht freigeben
+        val beide = DeletionManager.syncedBy(listOf(row(1, 100, 1000), row(2, 100, 1000)), now)
+        assertTrue(covering.all { it.id in beide })
+    }
+
+    @Test fun c507_fehler2_ausschlussmusterDesZweitenProfilsMachtEsNichtZumSicherndenProfil() {
+        val key = "DCIM/Camera/clip.mp4"
+        assertFalse(DeletionManager.covers(fotoProfil(2, exclude = "*.mp4"), key, videoUri))   // sichert die Datei nie
+        assertTrue(DeletionManager.covers(fotoProfil(2, exclude = "*.jpg"), key, videoUri))    // anderes Muster: weiter zuständig
+        // Einschlussmuster: nur *.jpg erlaubt -> Video nie gesichert
+        assertFalse(DeletionManager.covers(fotoProfil(2, include = "*.jpg"), key, videoUri))
+        assertTrue(DeletionManager.covers(fotoProfil(2, include = "*.mp4, *.jpg"), key, videoUri))
+        // Muster mit Pfad gelten für RELATIVE_PATH + DISPLAY_NAME wie im Lauf
+        assertFalse(DeletionManager.covers(fotoProfil(2, exclude = "DCIM/Camera/**"), key, videoUri))
+        assertTrue(DeletionManager.covers(fotoProfil(2, exclude = "DCIM/Other/**"), key, videoUri))
+        // Systemordner/Papierkorb-Dateien nimmt der Lauf nie, auch ohne Muster
+        assertFalse(DeletionManager.covers(fotoProfil(2), "DCIM/Camera/.trashed-123-clip.mp4", videoUri))
+        assertFalse(DeletionManager.covers(fotoProfil(2), "DCIM/.thumbnails/a.jpg", imageUri))
+    }
+
+    @Test fun c507_ordnerUndUnterordnerBleibenUnveraendert() {
+        val key = "DCIM/Camera/Sub/a.jpg"
+        assertTrue(DeletionManager.covers(fotoProfil(1, sub = true), key, imageUri))
+        assertFalse(DeletionManager.covers(fotoProfil(1, sub = false), key, imageUri))
+        assertTrue(DeletionManager.covers(fotoProfil(1, sub = false), "DCIM/Camera/a.jpg", imageUri))
+        assertFalse(DeletionManager.covers(fotoProfil(1, folders = "Pictures/"), "DCIM/Camera/a.jpg", imageUri))
+        assertTrue(DeletionManager.covers(fotoProfil(1, folders = "Pictures\nDCIM/Camera"), "DCIM/Camera/a.jpg", imageUri))
+    }
+
+    @Test fun c507_ordnerOhneBeachtungVonGrossKleinschreibungUndPraefixFalle() {   // Review 507
+        assertTrue(DeletionManager.covers(fotoProfil(1, folders = "dcim/camera/"), "DCIM/Camera/a.jpg", imageUri))
+        assertTrue(DeletionManager.covers(fotoProfil(1, folders = "dcim/camera", sub = false), "DCIM/Camera/a.jpg", imageUri))
+        assertTrue(DeletionManager.covers(fotoProfil(1, folders = "DCIM/Camera"), "dcim/camera/Sub/a.jpg", imageUri))
+        // «Camera» ist kein Präfix von «Camera2»
+        assertFalse(DeletionManager.covers(fotoProfil(1, folders = "DCIM/Camera"), "DCIM/Camera2/a.jpg", imageUri))
+    }
+
+    @Test fun c507_unbekannterTypImZweifelSicherndesProfil() {
+        // Adresse leer und Endung unbekannt: jedes Profil, das Bilder oder Videos einschliesst, gilt als sichernd (eher nicht freigeben)
+        assertTrue(DeletionManager.covers(fotoProfil(1, images = false), "DCIM/Camera/x.xyz", ""))
+        assertTrue(DeletionManager.covers(fotoProfil(1, videos = false), "DCIM/Camera/x.xyz", ""))
+        assertFalse(DeletionManager.covers(fotoProfil(1, images = false, videos = false), "DCIM/Camera/x.xyz", ""))
+        // Muster und Ordner gelten weiterhin
+        assertFalse(DeletionManager.covers(fotoProfil(1, exclude = "*.xyz"), "DCIM/Camera/x.xyz", ""))
+        assertFalse(DeletionManager.covers(fotoProfil(1, folders = "Pictures/"), "DCIM/Camera/x.xyz", ""))
+        // Bekannte Endungen werden im Rückfall wie bisher zugeordnet
+        assertFalse(DeletionManager.covers(fotoProfil(1, videos = false), "DCIM/Camera/clip.mp4", ""))
+        assertFalse(DeletionManager.covers(fotoProfil(1, images = false), "DCIM/Camera/a.jpg", ""))
+        assertTrue(DeletionManager.covers(fotoProfil(1, images = false), "DCIM/Camera/clip.mp4", ""))
     }
 
     // ===== R-F1/R-I4: "bereits vorhanden" =================================================================

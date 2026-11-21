@@ -13,7 +13,7 @@ import com.sync2pc.app.data.Profile
 import com.sync2pc.app.data.SmbEncryption
 
 /**
- * Antwortprüfung in SMB-Verbindungen (SYNC-20261115-365, korrigiert in -371). smbj 0.13.0 nimmt in verschlüsselten Sitzungen ohne
+ * Antwortprüfung in SMB-Verbindungen (SYNC-20261115-365, korrigiert in -371). smbj (0.13.0 und 0.14.0) nimmt in verschlüsselten Sitzungen ohne
  * Signierpflicht Klartext-Antworten an und ordnet Antworten nur über die MessageId zu; die eigene Signierprüfung lässt
  * SessionId 0 und unbekannte SessionIds ungeprüft durch. Darum gilt die Regel **je Verbindung**, nicht je Sitzung: ab der Anmeldung
  * wird jedes eingehende Paket (auch jeder Teil eines zusammengesetzten Pakets, der Guard sitzt HINTER dem Compound-Handler)

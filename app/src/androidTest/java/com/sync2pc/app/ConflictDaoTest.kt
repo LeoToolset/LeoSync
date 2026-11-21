@@ -70,6 +70,53 @@ class ConflictDaoTest {
         assertEquals("Konflikt bleibt offen erhalten", 1, dao.conflicts(1).size)
     }
 
+    /** SYNC-20261120-499: beanspruchen, bei Misserfolg wieder eintragen (nur wenn frei), Rückgängig danach */
+    @Test fun claimThenRestoreBringsBackTheSameRowWhenFree() = runBlocking {
+        val dao = db.dao()
+        val c = MirrorConflict(1, "a.txt", 11, 22, 33, 44, 55, "UPLOAD", 640, 480, 1500)
+        dao.upsertConflict(c)
+        assertEquals("beansprucht", 1, dao.deleteConflictIf(1, "a.txt", "UPLOAD"))
+        assertEquals(0, dao.conflicts(1).size)
+        assertEquals("Übertragung ohne Erfolg: wieder eintragen", true, dao.restoreConflictIfAbsent(c) > 0)
+        assertEquals("gleiche Entscheidung, gleiche gespeicherte Werte", c, dao.conflicts(1).single())
+    }
+
+    @Test fun restoreNeverOverwritesAnExistingRow() = runBlocking {
+        val dao = db.dao()
+        val claimed = MirrorConflict(1, "a.txt", 11, 22, 33, 44, 55, "UPLOAD")
+        dao.upsertConflict(claimed)
+        assertEquals(1, dao.deleteConflictIf(1, "a.txt", "UPLOAD"))
+        // inzwischen neu entstanden (offen, andere Werte)
+        val fresh = MirrorConflict(1, "a.txt", 99, 98, 97, 96, 95, null)
+        dao.upsertConflict(fresh)
+        assertEquals("Zeile existiert: nichts eingetragen", -1L, dao.restoreConflictIfAbsent(claimed))
+        assertEquals(fresh, dao.conflicts(1).single())
+        // ebenso eine inzwischen anders entschiedene Zeile
+        dao.resolveConflict(1, "a.txt", "DOWNLOAD")
+        assertEquals(-1L, dao.restoreConflictIfAbsent(claimed))
+        assertEquals("DOWNLOAD", dao.conflicts(1).single().resolution)
+    }
+
+    @Test fun undoAfterRestoreStillWorks() = runBlocking {
+        val dao = db.dao()
+        val c = conflict(resolution = "KEEP_BOTH")
+        dao.upsertConflict(c)
+        assertEquals(1, dao.deleteConflictIf(1, "a.txt", "KEEP_BOTH"))
+        dao.restoreConflictIfAbsent(c)
+        assertEquals("Rückgängig wirkt auf die wieder eingetragene Zeile", 1, dao.undoResolution(1, "a.txt", "KEEP_BOTH"))
+        assertNull(dao.conflicts(1).single().resolution)
+        // Lauf findet «offen» vor: beansprucht nicht, Aktion läuft nicht
+        assertEquals(0, dao.deleteConflictIf(1, "a.txt", "KEEP_BOTH"))
+    }
+
+    @Test fun restoreIsPerProfileAndPath() = runBlocking {
+        val dao = db.dao()
+        dao.upsertConflict(conflict(profile = 2, rel = "a.txt"))
+        assertEquals("anderes Profil blockiert nicht", true, dao.restoreConflictIfAbsent(conflict(profile = 1, rel = "a.txt")) > 0)
+        assertEquals(1, dao.conflicts(1).size)
+        assertEquals(1, dao.conflicts(2).size)
+    }
+
     @Test fun conflictOperationsTouchOnlyTheGivenProfileAndPath() = runBlocking {
         val dao = db.dao()
         dao.upsertConflict(conflict(profile = 1, rel = "a.txt"))

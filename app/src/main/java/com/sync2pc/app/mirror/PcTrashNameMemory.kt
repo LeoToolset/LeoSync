@@ -21,10 +21,10 @@ class PcTrashNameMemory(context: Context) {
     }
 
     fun forget(profileId: Long) {
-        prefs.edit().remove("pc_rejects_$profileId").apply()
+        prefs.edit().remove(com.sync2pc.app.data.ProfileKeys.trashNameKey(profileId)).apply()
     }
 
-    private fun key(p: Profile) = "pc_rejects_${p.id}"
+    private fun key(p: Profile) = com.sync2pc.app.data.ProfileKeys.trashNameKey(p.id)
 
     companion object {
         /** Nach 7 Tagen wird der Name wieder versucht */

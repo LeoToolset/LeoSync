@@ -29,6 +29,10 @@ interface SyncDao {
     @Query("UPDATE profiles SET smbEncryption = 'PREFERRED' WHERE id = :id AND smbEncryption = 'REQUIRED'")
     suspend fun allowUnencrypted(id: Long): Int
 
+    /** Altfeld WLAN-Namen leeren (SYNC-20261120-503): seit 0.19.0 ohne Funktion; einmalig beim App-Start, Spalte bleibt bestehen. Anzahl geänderter Zeilen */
+    @Query("UPDATE profiles SET wifiSsids = '' WHERE wifiSsids <> ''")
+    suspend fun clearWifiSsids(): Int
+
     @Insert
     suspend fun insertProfile(p: Profile): Long
 
@@ -63,13 +67,22 @@ interface SyncDao {
     @Query("UPDATE profiles SET pcGuid = :guid, pcGuidHost = :host WHERE id = :id AND pcCheck IN (:mode, 'WIFI', 'BOTH') AND (pcGuid = '' OR pcGuidHost <> :host)")
     suspend fun learnPcGuid(id: Long, host: String, guid: String, mode: String): Int
 
+    /** Mit-Lernen einmal je PC (SYNC-20261120-515): nur bei leerer Kennung, nie überschreiben. [host] kleingeschrieben. */
+    @Query("UPDATE profiles SET pcGuid = :guid, pcGuidHost = :host WHERE id = :id AND pcGuid = ''")
+    suspend fun learnPcGuidIfEmpty(id: Long, host: String, guid: String): Int
+
     /** Gelernte Kennung vergessen (Wechsel auf GUID/BOTH, Hostwechsel): verringert nur das Vertrauen */
     @Query("UPDATE profiles SET pcGuid = '', pcGuidHost = '' WHERE id = :id")
     suspend fun clearPcGuid(id: Long): Int
 
-    /** Übernimmt eine neue PC-Kennung für alle Profile desselben Hosts mit der alten Kennung. Rückgabe: geänderte Zeilen. */
-    @Query("UPDATE profiles SET pcGuid = :newGuid WHERE pcGuidHost = :host AND pcGuid = :oldGuid")
-    suspend fun trustNewPcGuid(host: String, oldGuid: String, newGuid: String): Int
+    /**
+     * Übernimmt nach ausdrücklicher Bestätigung die neue PC-Kennung für alle Profile desselben Hosts, die schon eine (andere) Kennung
+     * gespeichert haben (SYNC-20261121-538: einmal bestätigen genügt je PC; vorher blieben Profile mit einer anderen alten Kennung
+     * liegen und fragten einzeln erneut). Leere Kennungen bleiben leer (nie neu lernen ohne Anforderung), anderer Host bleibt.
+     * [host] kleingeschrieben, der Vergleich ist unabhängig von der Schreibweise. Rückgabe: geänderte Zeilen.
+     */
+    @Query("UPDATE profiles SET pcGuid = :newGuid WHERE lower(pcGuidHost) = :host AND pcGuid <> '' AND pcGuid <> :newGuid")
+    suspend fun trustNewPcGuid(host: String, newGuid: String): Int
 
     @Query("DELETE FROM profiles WHERE id = :id")
     suspend fun deleteProfileRow(id: Long)
@@ -82,6 +95,22 @@ interface SyncDao {
 
     @Query("DELETE FROM pending_decisions WHERE profileId = :id")
     suspend fun clearDecisions(id: Long)
+
+    /**
+     * Profil samt Sync-Stand und Vormerkungen entfernen, alles oder nichts (SYNC-20261120-501). Merker ausserhalb der DB
+     * ([ProfileState.forgetAll]) räumt der Aufrufer erst NACH erfolgreichem Abschluss auf.
+     */
+    @Transaction
+    suspend fun deleteProfileCompletely(id: Long) {
+        clearSynced(id); clearMappings(id); clearDecisions(id); clearMirrorState(id)
+        clearConflicts(id); deleteProfileRow(id); clearRestores(id)
+    }
+
+    /** «Sync-Stand zurücksetzen»: Datei-Stand, Ordner-Stand und Konflikte eines Profils, alles oder nichts (SYNC-20261120-501) */
+    @Transaction
+    suspend fun resetSyncState(id: Long) {
+        clearSynced(id); clearMirrorState(id); clearConflicts(id)
+    }
 
     // ---- Synchronisierte Dateien -------------------------------------------
     @Query("SELECT sourceKey, size, dateModified FROM synced_files WHERE profileId = :profileId")
@@ -114,9 +143,6 @@ interface SyncDao {
 
     @Query("UPDATE synced_files SET deleteState = :state WHERE sourceKey = :key AND deleteState IN (1, 2, 4)")
     suspend fun setDeleteStateForKey(key: String, state: Int)
-
-    @Query("UPDATE synced_files SET deleteState = :state WHERE profileId = :profileId AND sourceKey = :key")
-    suspend fun setDeleteState(profileId: Long, key: String, state: Int)
 
     @Query("SELECT COUNT(*) FROM synced_files WHERE profileId = :profileId")
     fun syncedCount(profileId: Long): Flow<Int>
@@ -227,6 +253,14 @@ interface SyncDao {
      */
     @Query("DELETE FROM mirror_conflicts WHERE profileId = :profileId AND relPath = :relPath AND resolution = :expected")
     suspend fun deleteConflictIf(profileId: Long, relPath: String, expected: String): Int
+
+    /**
+     * Beanspruchte Entscheidung wieder eintragen (Engine, SYNC-20261120-499): nur wenn für den Pfad inzwischen keine Zeile
+     * existiert (IGNORE). Eine neu entstandene oder neu entschiedene Zeile wird nie überschrieben.
+     * Liefert die neue rowid, -1 wenn schon eine Zeile existiert.
+     */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun restoreConflictIfAbsent(c: MirrorConflict): Long
 
     @Query("DELETE FROM mirror_conflicts WHERE profileId = :profileId")
     suspend fun clearConflicts(profileId: Long)

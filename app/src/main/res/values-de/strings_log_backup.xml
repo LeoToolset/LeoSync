@@ -32,6 +32,7 @@
     </plurals>
     <string name="backup_passwords_encrypted">Passwörter verschlüsselt</string>
     <string name="backup_without_passwords">ohne Passwörter</string>
+    <string name="backup_passwords_unreadable">Passwort nicht lesbar, nicht enthalten: %1$s</string>
     <string name="backup_reading">Lese Sicherung…</string>
     <string name="backup_unreadable">Sicherung nicht lesbar</string>
     <string name="backup_file_unreadable">Datei nicht lesbar: %1$s</string>
@@ -50,7 +51,13 @@
     <string name="backup_skipped_layout_unknown">Nicht importiert, weil die Ordnerstruktur unbekannt ist (Sicherung aus einer neueren Version?): %1$s</string>
     <string name="backup_without_password">Passwort neu eingeben bei: %1$s</string>
     <string name="backup_need_folder">Handy-Ordner neu wählen bei: %1$s (Android überträgt die Ordner-Freigabe nicht).</string>
+    <string name="backup_confirm_pc">PC bestätigen bei: %1$s. Dazu das Profil öffnen, das Passwort eingeben und „Verbindung testen“ tippen.</string>
+    <string name="backup_target">%1$s: %2$s</string>
+    <string name="backup_target_user">%1$s: %2$s (Benutzer %3$s)</string>
+    <string name="backup_unverified_warn">Diese Sicherung ist nicht gegen Veränderung geschützt. Prüfe die Ziele. Nach dem Import sendet LeoSync nichts, bis du den PC im Profil mit „Verbindung testen“ bestätigst.</string>
+    <string name="backup_old_format_hint">Sicherung im alten Format: Erstelle nach dem Import eine neue Sicherung mit Export-Passwort.</string>
     <string name="backup_import_failed">Import fehlgeschlagen: %1$s</string>
+    <string name="backup_import_unavailable">Import nicht möglich: %1$s</string>
     <string name="backup_title">Sicherung</string>
     <string name="backup_hint">Sichert Profile, Einstellungen, Ordner-Zuordnungen und auf Wunsch den Abgleichstand in eine Datei – z. B. vor einem Handywechsel oder einer Neuinstallation.</string>
     <string name="backup_export">Exportieren…</string>

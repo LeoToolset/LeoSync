@@ -11,7 +11,7 @@
 > - **Ausgaben des Builders** in `releases\`: `LeoSync-<version>.aab` (für Google Play, `bundleRelease`), `LeoSync-<version>.apk` (signiert, für eigene Tests) und `LeoSync-<version>-debug.apk`.
 > - **Signierung:** Play App Signing mit einem neuen Upload-Schlüssel; der Upload-Schlüssel und `keystore.properties` liegen nur lokal und nie im Repo.
 > - **Kein Selbst-Update, keine GitHub-Releases mehr:** Der Abschnitt «Release auf GitHub veröffentlichen» unten und die Punkte 11 und 12 der Release-Checkliste gelten nur noch für die alten Versionen `com.sync2pc.app` (Geschichte, keine Pflege). `UPDATE_REPO` in `version.properties` entfällt.
-> - **Release-Ablauf neu:** AAB bauen, in der Play-Konsole hochladen (Inhaber). Texte und Begründungen für die Konsole: `docs/play-console.md`. Das signierte Release-AAB bzw. die APK prüft QA auf R8-Minify, Freigabenliste (dcerpc), Verschlüsselung (BouncyCastle) und Msg-Lokalisierung (`res/raw/keep.xml`).
+> - **Release-Ablauf neu:** AAB bauen, in der Play-Konsole hochladen (Inhaber). Texte und Begründungen für die Konsole: `docs/play-console.md`. Das signierte Release-AAB bzw. die APK prüft QA auf R8-Minify, Freigabenliste (dcerpc), Verschlüsselung (BouncyCastle) und Msg-Lokalisierung (`res/raw/keep.xml`). Seit 0.24.8 (smbj 0.14.0, BouncyCastle 1.87, DEC-307) ist diese Release-Prüfung für den R8-Build ausdrücklich nötig. Seit 0.25.2 liefert das AAB native Debug-Symbole automatisch mit (`ndk { debugSymbolLevel = SYMBOL_TABLE }` in `buildTypes.release`); es gibt keine Datei von Hand hochzuladen. Beim nächsten Upload in der Play-Konsole prüfen, dass die Warnung «keine Symbole hochgeladen» nicht mehr erscheint. Im bisherigen AAB liegt nur `libandroidx.graphics.path.so` (Compose, Abhängigkeit); eigenen nativen Code gibt es nicht, `FULL` wäre nur bei Bedarf nötig (grösser, Zeilennummern).
 > - **Umzug von der alten App** nur per Export/Import (siehe Hilfe, Abschnitt «Von der alten LeoSync-App umziehen»).
 
 ## Voraussetzungen
@@ -200,6 +200,18 @@ gh release create v0.1.0 releases\LeoSync-0.1.0.apk --title "LeoSync 0.1.0" --no
 ```
 
 **Wichtig:** Alle Versionen müssen mit demselben Schlüssel (`keystore\`) signiert sein, sonst lehnt Android das Update ab.
+
+## Repository veröffentlichen (Veröffentlichungsordner `LeoToolset/LeoSync`)
+
+Der Arbeitsordner (`Sync2PC`) wird nie direkt gepusht (DEC-293, DEC-298). Das Werkzeug `tools\Veroeffentlichen.ps1` (SYNC-20261117-461) überträgt den Stand in den Klon `C:\Users\<Benutzer>\Documents\GitHub\LeoSync` (Remote `LeoToolset/LeoSync`); das macht der Inhaber, kein Agent (Development committet und pusht nie).
+
+1. **Trockenlauf:** `powershell -NoProfile -ExecutionPolicy Bypass -File tools\Veroeffentlichen.ps1 -Ziel C:\Users\<Benutzer>\Documents\GitHub\LeoSync -Konto <SMB-Kontoname> -Trockenlauf`. Er schreibt nichts und zeigt die Kopier-, Schwärzungs- und Löschliste.
+2. **Ausgabe prüfen:** Zahlen (zu kopieren, zu schwärzen, Ausschlüsse), Schwärzungsliste und «im Ziel ohne Gegenstück».
+3. **Echter Lauf:** derselbe Aufruf ohne `-Trockenlauf`. Abwarten, bis Exit 0 und «Schlussprüfung: keine Fundstelle» erscheinen; bei Exit 1 bricht das Werkzeug mit einer Liste ohne Werte ab.
+4. **Optional `-Bereinigen`:** entfernt Dateien im Ziel, die im Arbeitsordner fehlen (nie unter `.git`). Ohne diesen Schalter werden sie nur aufgelistet. Mit `-Ohne <Pfade>` lassen sich Ausnahmen je Lauf festlegen.
+5. **Im Klon committen und pushen.**
+
+Was das Werkzeug tut: Es kopiert alles ausser dem, was die `.gitignore` des Arbeitsordners ausschliesst (u. a. App-Screenshots, Sicherungen, Archiv, Verlaufsablage, Builds, Schlüsseldateien), und nie `.git`. Es schwärzt nur in der Kopie den lokalen Windows-Benutzernamen und den SMB-Kontonamen (Werte aus Parametern bzw. `USERNAME`, nicht im Skript). Es bleiben das öffentliche Testpasswort `qa-test-1`, private Heimnetz-Adressen und der Klarname (PRIVACY). Die Schlussprüfung sucht Benutzernamen, Kontonamen, `keystore/`, `*.jks`, `*.keystore`, `keystore.properties`, `local.properties`, `*.apk`/`*.aab` und Binärdateien. Das Ziel darf im Arbeitsordner nur in einem von der `.gitignore` ausgeschlossenen Ordner liegen (Exit 2 sonst).
 
 ## Installation auf dem Telefon
 

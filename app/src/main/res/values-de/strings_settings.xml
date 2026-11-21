@@ -4,8 +4,8 @@
     <string name="settings_notifications">Benachrichtigungen</string>
     <string name="settings_transfer">Übertragung</string>
     <string name="settings_permissions">App-Berechtigungen</string>
-    <string name="settings_app">Sprache &amp; Sicherung</string>
-    <string name="settings_diagnose">Diagnose</string>
+    <string name="settings_app">Sprache &amp; Farben</string>
+    <string name="settings_diagnose">Diagnose &amp; Sicherung</string>
     <string name="settings_help">Hilfe &amp; Produktseite</string>
 
     <string name="settings_notify_summary">Meldung nach jeder Synchronisierung</string>
@@ -21,18 +21,18 @@
     <string name="settings_stale_days">Nach … Tagen ohne Sicherung</string>
 
     <string name="settings_auto">Automatik</string>
-    <string name="settings_auto_wifi">Synchronisieren beim Verbinden mit Heim-WLAN</string>
-    <string name="settings_auto_wifi_sub">Startet sofort, wenn ein WLAN eines Profils verbunden wird</string>
+    <string name="settings_auto_wifi">Synchronisieren beim Verbinden mit einem WLAN</string>
+    <string name="settings_auto_wifi_sub">Startet sofort, sobald das Handy mit einem WLAN verbunden wird</string>
     <string name="settings_auto_offwifi">Auch über mobile Daten oder VPN synchronisieren</string>
-    <string name="settings_auto_offwifi_sub">Ausserhalb des WLANs wird der WLAN-Name nicht geprüft. Startet bei neuen Fotos, über das Sicherheitsnetz und die Prüfung der Ordner-Profile. Kann viel Datenvolumen verbrauchen und Kosten beim Mobilfunkabo verursachen (z. B. im Ausland). Der PC muss erreichbar sein (VPN).</string>
+    <string name="settings_auto_offwifi_sub">Auch ausserhalb des WLANs: Startet bei neuen Fotos, über das Sicherheitsnetz und die Prüfung der Ordner-Profile. Kann viel Datenvolumen verbrauchen und Kosten beim Mobilfunkabo verursachen (z. B. im Ausland). Der PC muss erreichbar sein (VPN).</string>
     <string name="settings_auto_new">Neue Fotos/Videos sofort übertragen</string>
-    <string name="settings_auto_new_sub">Nur, wenn gerade ein Heim-WLAN verbunden ist</string>
+    <string name="settings_auto_new_sub">Nur, wenn gerade ein WLAN verbunden ist (mit dem Schalter für mobile Daten oder VPN auch ohne WLAN)</string>
     <string name="settings_auto_charging">Nur beim Laden</string>
     <string name="settings_auto_charging_sub">Automatische Synchronisierungen nur am Ladegerät (manuelles Synchronisieren immer möglich)</string>
     <string name="settings_min_age">Mindestalter für Fotos (Minuten)</string>
     <string name="settings_min_age_hint">Gilt für Fotoprofile. Neue Fotos und Videos werden übertragen, sobald das neuste davon dieses Alter erreicht hat. So kommt eine ganze Serie in einem Durchgang auf den PC, und Fotos, die gerade bearbeitet werden, werden nicht zu früh übertragen.</string>
     <string name="settings_folder_check">Ordner-Profile: Prüfintervall (Minuten)</string>
-    <string name="settings_folder_check_hint">Gilt nur für Ordner-Profile: So oft fragt die App den PC nach Änderungen (mindestens 15), solange das Handy im Ziel-WLAN ist, und zusätzlich sofort beim Verbinden. Fotoprofile richten sich nach dem Mindestalter.</string>
+    <string name="settings_folder_check_hint">Gilt nur für Ordner-Profile: So oft fragt die App den PC nach Änderungen (mindestens 15), solange das Handy im WLAN ist (mit dem Schalter für mobile Daten oder VPN auch dort), und zusätzlich sofort beim Verbinden. Fotoprofile richten sich nach dem Mindestalter.</string>
     <string name="settings_err_folder_check">Bitte eine Zahl von 15 bis 1440 eingeben.</string>
 
     <string name="settings_parallel">Parallele Übertragungen</string>
@@ -42,8 +42,6 @@
     <string name="settings_perm_title">Berechtigungen</string>
     <string name="settings_perm_hint">Diese Berechtigungen braucht LeoSync für die automatische Synchronisierung im Hintergrund.</string>
     <string name="settings_perm_app_info">App-Info öffnen</string>
-    <string name="settings_background_hint">Damit Android die Synchronisierung nicht verzögert oder abbricht, sollte die Akku-Optimierung für LeoSync aus sein.</string>
-    <string name="settings_battery">Akku-Optimierungen</string>
     <string name="settings_vendor_extra">Zusätzlich bei %1$s:</string>
     <string name="settings_vendor_note">Die Bezeichnungen können je nach Software-Stand leicht abweichen.</string>
     <string name="settings_vendor_web">Anleitung im Browser</string>
@@ -52,12 +50,35 @@
     <string name="settings_language_system">Systemsprache</string>
     <string name="settings_language_hint">„Systemsprache“ zeigt Deutsch, wenn das Handy auf Deutsch eingestellt ist, sonst Englisch.</string>
 
+    <string name="settings_colors">Farben</string>
+    <string name="settings_colors_leosync">LeoSync-Design (Standard)</string>
+    <string name="settings_colors_system">Systemfarben (ab Android 12)</string>
+    <string name="settings_colors_hint">Systemfarben passen sich deinem Hintergrundbild an. Hell oder dunkel richtet sich immer nach den Handy-Einstellungen.</string>
+
     <string name="settings_geo_loading">Lade Länderdaten…</string>
     <string name="settings_geo_loaded">%1$s Länder geladen (offline)</string>
     <string name="settings_geo_missing">Länderdaten fehlen – Ordner werden ohne Land angelegt</string>
     <string name="settings_country_folders">Länderordner</string>
-    <string name="settings_home_country">Heimatland (ISO-Code)</string>
-    <string name="settings_home_country_hint">Fotos aus diesem Land bekommen keinen Länderzusatz (Standard: CH = Schweiz).</string>
+    <string name="settings_home_country">Heimatland</string>
+    <string name="settings_home_country_hint">Fotos aus deinem Heimatland kommen ohne Länderordner in den Monatsordner, Fotos aus anderen Ländern in einen Ordner mit dem Landesnamen. Fotos ohne Standort bleiben immer ohne Land. Gilt für alle Fotoprofile mit Ländersortierung.</string>
+    <string name="settings_home_country_hint_none">Jedes Land mit Standort bekommt einen Ordner, auch dein eigenes. Fotos ohne Standort bleiben ohne Land. Gilt für alle Fotoprofile mit Ländersortierung.</string>
+    <string name="home_not_set">Nicht festgelegt</string>
+    <string name="home_none">Kein Heimatland</string>
+    <string name="home_none_quoted">«Kein Heimatland»</string>
+    <string name="home_none_sub">Jedes Land bekommt einen Ordner, auch deins</string>
+    <string name="home_choose">Auswählen…</string>
+    <string name="home_dialog_title">Heimatland wählen</string>
+    <string name="home_search">Land suchen</string>
+    <string name="home_search_empty">Kein Land gefunden</string>
+    <string name="home_unset_title">Heimatland nicht festgelegt</string>
+    <string name="home_unset_text">Für Fotoprofile mit Länderordnern ist kein Heimatland festgelegt. Wähle es oben aus.</string>
+    <string name="home_change_title">Heimatland ändern?</string>
+    <string name="home_change_intro">Heimatland neu: %2$s (bisher: %1$s). Gilt ab dem nächsten Lauf für neue Fotos in allen Fotoprofilen mit Ländersortierung.</string>
+    <string name="home_change_country_to_country">Neue Fotos aus dem bisherigen Heimatland (%1$s) bekommen einen Länderordner, neue Fotos aus dem neuen Heimatland (%2$s) keinen.</string>
+    <string name="home_change_country_to_none">Neue Fotos aus allen Ländern bekommen einen Länderordner, auch aus dem bisherigen Heimatland (%1$s).</string>
+    <string name="home_change_none_to_country">Neue Fotos aus dem neuen Heimatland (%1$s) bekommen keinen Länderordner, die aus anderen Ländern weiterhin.</string>
+    <string name="home_change_note">Bereits abgelegte Fotos werden nicht verschoben, nichts geht verloren und es entstehen keine Dubletten; in einem Monat können beide Ablagen vorkommen. Wo du Ordner umbenannt hast, fragt LeoSync gegebenenfalls nach.</string>
+    <string name="home_change_confirm">Ändern</string>
 
     <string name="settings_diag_title">Beta / Diagnose</string>
     <string name="settings_diag_hint">Sammelt Angaben zu Gerät, Hintergrund-Einschränkungen, Berechtigungen, Profilen und den letzten Läufen und kopiert sie in die Zwischenablage. Passwörter, Benutzernamen, IP-Adressen, Rechner-, WLAN- und Ordnernamen, Pfade und genaue Dateinamen fehlen oder sind maskiert. Geräte-ID: %1$s</string>
@@ -74,5 +95,4 @@
     <string name="settings_diag_copied">Diagnosedaten in die Zwischenablage kopiert</string>
     <string name="settings_err_days">Bitte eine Zahl von 1 bis 365 eingeben.</string>
     <string name="settings_err_minutes">Bitte eine Zahl von 0 bis 1440 eingeben.</string>
-    <string name="settings_err_country">Bitte einen gültigen Ländercode aus zwei Buchstaben eingeben (z. B. CH).</string>
 </resources>
