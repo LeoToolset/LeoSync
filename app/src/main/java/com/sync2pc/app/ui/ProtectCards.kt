@@ -1,5 +1,6 @@
 package com.sync2pc.app.ui
 
+import androidx.compose.ui.platform.testTag
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -57,12 +58,12 @@ internal object ProtectNotes {
 
 /** Bestätigungsknöpfe beim Absenken des Schutzes: «Abbrechen» gefüllt und zuerst, die riskante Aktion als Textknopf darunter */
 @Composable
-internal fun SafeFirstButtons(safeText: String, riskText: String, onSafe: () -> Unit, onRisk: () -> Unit) {
+internal fun SafeFirstButtons(nav: String, safeText: String, riskText: String, onSafe: () -> Unit, onRisk: () -> Unit) {
     DialogButtonColumn {
-        Button(onClick = onSafe, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        Button(onClick = onSafe, modifier = Modifier.testTag("nav_${nav}_abbrechen").fillMaxWidth().heightIn(min = 48.dp)) {
             Text(safeText, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
-        StackedButton(riskText) { onRisk() }
+        StackedButton(riskText, modifier = Modifier.testTag("nav_${nav}_bestaetigen")) { onRisk() }
     }
 }
 
@@ -96,11 +97,11 @@ internal fun EncAutoInfoCard(onOk: () -> Unit) {
 @Composable
 internal fun LessProtectionDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { DialogTitleText(str(R.string.prot_less_title)) },
+        modifier = Modifier.navRoot(), onDismissRequest = onDismiss,
+        title = { DialogTitleText(str(R.string.prot_less_title), Modifier.testTag("nav_schutz_senken_titel")) },
         text = { Text(str(R.string.prot_less_text)) },
         confirmButton = {
-            SafeFirstButtons(str(R.string.prot_cancel), str(R.string.prot_less_ok), onDismiss, onConfirm)
+            SafeFirstButtons(nav = "schutz_senken", str(R.string.prot_cancel), str(R.string.prot_less_ok), onDismiss, onConfirm)
         },
     )
 }
@@ -153,13 +154,13 @@ internal fun MoveFromOldCard(onStart: () -> Unit, onFresh: () -> Unit) {
             Text(str(R.string.move_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSecondaryContainer)
             Text(str(R.string.move_text), color = MaterialTheme.colorScheme.onSecondaryContainer)
-            Button(onClick = { steps = true }, modifier = Modifier.fillMaxWidth()) { Text(str(R.string.move_start)) }
-            OutlinedButton(onClick = onFresh, modifier = Modifier.fillMaxWidth()) { Text(str(R.string.move_fresh)) }
+            Button(onClick = { steps = true }, modifier = Modifier.testTag("nav_startseite_umzug").fillMaxWidth()) { Text(str(R.string.move_start)) }
+            OutlinedButton(onClick = onFresh, modifier = Modifier.testTag("nav_startseite_neu_beginnen").fillMaxWidth()) { Text(str(R.string.move_fresh)) }
         }
     }
     if (steps) AlertDialog(
-        onDismissRequest = { steps = false },
-        title = { DialogTitleText(str(R.string.move_steps_title)) },
+        modifier = Modifier.navRoot(), onDismissRequest = { steps = false },
+        title = { DialogTitleText(str(R.string.move_steps_title), Modifier.testTag("nav_umzug_titel")) },
         text = {
             androidx.compose.foundation.rememberScrollState().let { sc ->
                 Column(Modifier.verticalScroll(sc), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -172,8 +173,8 @@ internal fun MoveFromOldCard(onStart: () -> Unit, onFresh: () -> Unit) {
         },
         confirmButton = {
             DialogButtonColumn {
-                StackedButton(str(R.string.move_to_import)) { steps = false; onStart() }
-                StackedButton(str(R.string.prot_cancel)) { steps = false }
+                StackedButton(str(R.string.move_to_import), modifier = Modifier.testTag("nav_umzug_import")) { steps = false; onStart() }
+                StackedButton(str(R.string.prot_cancel), modifier = Modifier.testTag("nav_umzug_abbrechen")) { steps = false }
             }
         },
     )

@@ -2,6 +2,7 @@
 
 package com.sync2pc.app.ui
 
+import androidx.compose.ui.platform.testTag
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -105,18 +106,19 @@ fun TrashScreen(onBack: () -> Unit) {
 
     ScreenScaffold(
         title = str(R.string.home_tool_trash),
+        nav = "papierkorb",
         // Bei mehreren Profilen führt "Zurück" zuerst zur Profilauswahl
         onBack = { if (chosen != null && eligible.size > 1) chosen = null else onBack() },
         actions = {
             // Profil wechseln, ohne zurückzugehen
             if (profile != null && eligible.size > 1) Box {
-                TextButton(onClick = { menu = true }) {
+                TextButton(onClick = { menu = true }, modifier = Modifier.testTag("nav_papierkorb_profilwechsel")) {
                     Text(profile.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp))
                     Icon(Icons.Filled.ArrowDropDown, str(R.string.trash_switch_profile))
                 }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.navRoot()) {
                     eligible.forEach { p ->
-                        DropdownMenuItem(text = { Text(p.name) }, onClick = { chosen = p.id; menu = false })
+                        DropdownMenuItem(text = { Text(p.name) }, modifier = Modifier.testTag("nav_papierkorb_menue_profil"), onClick = { chosen = p.id; menu = false })
                     }
                 }
             }
@@ -135,7 +137,7 @@ fun TrashScreen(onBack: () -> Unit) {
             ) {
                 item { Hint(str(R.string.trash_choose_profile)) }
                 items(eligible, key = { it.id }) { p ->
-                    Card(Modifier.fillMaxWidth().clickable { chosen = p.id }) {
+                    Card(Modifier.testTag("nav_papierkorb_profil").fillMaxWidth().clickable { chosen = p.id }) {
                         Column(Modifier.padding(16.dp)) {
                             Text(p.name, style = MaterialTheme.typography.titleMedium)
                             Hint("📁 " + uncNoBreak(p.smbPath) + (if (p.remoteSubfolder.isNotBlank()) "\\" + p.remoteSubfolder else ""))
@@ -218,8 +220,8 @@ private fun TrashView(profile: Profile, hasPhotos: Boolean, modifier: Modifier, 
         onDone = { applyFilter(sides, it.firstOrNull()); pickDay = false },
     )
     if (pickSides) AlertDialog(
-        onDismissRequest = { pickSides = false },
-        title = { Text(str(R.string.trash_view_label)) },
+        modifier = Modifier.navRoot(), onDismissRequest = { pickSides = false },
+        title = { Text(str(R.string.trash_view_label), modifier = Modifier.testTag("nav_papierkorb_anzeigen_titel")) },
         text = {
             Column {
                 PurgeSides.entries.forEach { s -> ModeRow(s.label, sides == s) { applyFilter(s, day); pickSides = false } }
@@ -269,9 +271,9 @@ private fun TrashView(profile: Profile, hasPhotos: Boolean, modifier: Modifier, 
                     OutlinedButton(
                         onClick = { showCleanup = true },
                         enabled = data.entries.isNotEmpty() || !data.pcAvailable,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.testTag("nav_papierkorb_aufraeumen").fillMaxWidth(),
                     ) { Text(str(R.string.trash_cleanup_button)) }
-                    TextButton(onClick = { reload++ }, modifier = Modifier.fillMaxWidth()) { Text(str(R.string.trash_reload)) }
+                    TextButton(onClick = { reload++ }, modifier = Modifier.testTag("nav_papierkorb_neu_einlesen").fillMaxWidth()) { Text(str(R.string.trash_reload)) }
                 }
             }
             if (data.entries.isEmpty()) {
@@ -282,9 +284,9 @@ private fun TrashView(profile: Profile, hasPhotos: Boolean, modifier: Modifier, 
             }
             item { Hint(str(R.string.trash_intro)) }
             // Filter nach Datum (0.6.4: ein Wertfeld statt einer Chip-Reihe pro Tag)
-            item { ValueField(str(R.string.trash_view_label), sides.label) { pickSides = true } }
+            item { ValueField(str(R.string.trash_view_label), sides.label, modifier = Modifier.testTag("nav_papierkorb_anzeigen")) { pickSides = true } }
             item {
-                ValueField(str(R.string.trash_day), day?.let(::dayLabel) ?: str(R.string.trash_all_days)) { pickDay = true }
+                ValueField(str(R.string.trash_day), day?.let(::dayLabel) ?: str(R.string.trash_all_days), modifier = Modifier.testTag("nav_papierkorb_tag")) { pickDay = true }
             }
             if (clearedNotice != 0 && selected.isEmpty()) item {
                 Text(str(clearedNotice), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
@@ -381,13 +383,13 @@ private fun TrashView(profile: Profile, hasPhotos: Boolean, modifier: Modifier, 
                         TrashViewRules.sidesText(TrashViewRules.sideCounts(selected), str(R.string.side_phone), str(R.string.side_pc)),
                         Notifications.formatBytes(TrashPurge.bytes(selected))),
                         style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { selected = emptyList() }) { Text(str(R.string.trash_clear_selection)) }
+                    TextButton(onClick = { selected = emptyList() }, modifier = Modifier.testTag("nav_papierkorb_auswahl_aufheben")) { Text(str(R.string.trash_clear_selection)) }
                 }
                 // Je Knopf eine Zeile (0.7.1): nebeneinander wurden die Texte abgeschnitten
-                Button(onClick = { confirmRestore = true }, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = { confirmRestore = true }, modifier = Modifier.testTag("nav_papierkorb_wiederherstellen").fillMaxWidth()) {
                     Text(str(R.string.trash_restore))
                 }
-                OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.testTag("nav_papierkorb_loeschen").fillMaxWidth()) {
                     Text(str(R.string.delete_mode_delete), color = MaterialTheme.colorScheme.error)
                 }
             }
@@ -396,7 +398,7 @@ private fun TrashView(profile: Profile, hasPhotos: Boolean, modifier: Modifier, 
 
     if (showCleanup) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(onDismissRequest = { showCleanup = false }, sheetState = sheetState) {
+        ModalBottomSheet(onDismissRequest = { showCleanup = false }, sheetState = sheetState, modifier = Modifier.navRoot()) {
             // «Wo?» passend zum Seitenfilter vorausgewählt (SYNC-20261112-277); die Wahl bleibt änderbar, die Bestätigung unverändert
             CleanupSheet(data, sides) { rule, purgeSides ->
                 showCleanup = false
@@ -417,11 +419,11 @@ private fun TrashView(profile: Profile, hasPhotos: Boolean, modifier: Modifier, 
     }
 
     if (confirmDelete) AlertDialog(
-        onDismissRequest = { confirmDelete = false },
+        modifier = Modifier.navRoot(), onDismissRequest = { confirmDelete = false },
         title = {
             // Bei genau einer Datei wird der Name genannt
-            if (selected.size == 1) Text(str(R.string.trash_delete_title_one, selected.first().name))
-            else Text(plural(R.plurals.trash_delete_title, selected.size))
+            if (selected.size == 1) Text(str(R.string.trash_delete_title_one, selected.first().name), modifier = Modifier.testTag("nav_papierkorb_loeschen_dialog_titel"))
+            else Text(plural(R.plurals.trash_delete_title, selected.size), modifier = Modifier.testTag("nav_papierkorb_loeschen_dialog_titel"))
         },
         text = {
             DialogScroll(spacing = Arrangement.spacedBy(8.dp)) {
@@ -446,14 +448,14 @@ private fun TrashView(profile: Profile, hasPhotos: Boolean, modifier: Modifier, 
                     })
                 }
                 if (!started) busyToast()
-            }) { Text(str(R.string.delete_mode_delete), color = MaterialTheme.colorScheme.error) }
+            }, modifier = Modifier.testTag("nav_papierkorb_loeschen_dialog_bestaetigen")) { Text(str(R.string.delete_mode_delete), color = MaterialTheme.colorScheme.error) }
         },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(str(R.string.common_cancel)) } },
+        dismissButton = { TextButton(onClick = { confirmDelete = false }, modifier = Modifier.testTag("nav_papierkorb_loeschen_dialog_abbrechen")) { Text(str(R.string.common_cancel)) } },
     )
 
     if (confirmRestore) AlertDialog(
-        onDismissRequest = { confirmRestore = false },
-        title = { Text(plural(R.plurals.trash_restore_title, selected.size)) },
+        modifier = Modifier.navRoot(), onDismissRequest = { confirmRestore = false },
+        title = { Text(plural(R.plurals.trash_restore_title, selected.size), modifier = Modifier.testTag("nav_papierkorb_wiederherstellen_dialog_titel")) },
         text = {
             // Variante 4A (SYNC-20261112-277): wohin zurückgeschrieben wird, was ersetzt wird, was neu entsteht. Die Zähler stammen aus
             // dem Sync-Stand (data.existing): er kennt «vorhanden», nicht die Seite, deshalb gelten sie für Handy und PC gleich.
@@ -477,9 +479,9 @@ private fun TrashView(profile: Profile, hasPhotos: Boolean, modifier: Modifier, 
                     Toast.makeText(ctx, str(R.string.home_restore_pending_title), Toast.LENGTH_SHORT).show()
                     onDone()
                 }
-            }) { Text(str(R.string.trash_restore)) }
+            }, modifier = Modifier.testTag("nav_papierkorb_wiederherstellen_dialog_bestaetigen")) { Text(str(R.string.trash_restore)) }
         },
-        dismissButton = { TextButton(onClick = { confirmRestore = false }) { Text(str(R.string.common_cancel)) } },
+        dismissButton = { TextButton(onClick = { confirmRestore = false }, modifier = Modifier.testTag("nav_papierkorb_wiederherstellen_dialog_abbrechen")) { Text(str(R.string.common_cancel)) } },
     )
 }
 
@@ -541,7 +543,7 @@ private fun CleanupSheet(data: RestoreManager.Loaded, initialSides: PurgeSides, 
         Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(str(R.string.trash_cleanup), style = MaterialTheme.typography.titleLarge)
+        Text(str(R.string.trash_cleanup), modifier = Modifier.testTag("nav_papierkorb_sheet_titel"), style = MaterialTheme.typography.titleLarge)
         Hint(str(R.string.trash_cleanup_hint))
 
         Text(str(R.string.trash_what), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -601,8 +603,8 @@ private fun CleanupSheet(data: RestoreManager.Loaded, initialSides: PurgeSides, 
     )
 
     if (confirm && rule != null) AlertDialog(
-        onDismissRequest = { confirm = false },
-        title = { Text(str(R.string.free_direct_title)) },
+        modifier = Modifier.navRoot(), onDismissRequest = { confirm = false },
+        title = { Text(str(R.string.free_direct_title), modifier = Modifier.testTag("nav_papierkorb_aufraeumen_dialog_titel")) },
         text = {
             Text(plural(R.plurals.trash_purge_confirm, affected.size, affected.size, affectedBytes, sides.label) +
                 (if (pcUnknown) " " + str(R.string.trash_purge_confirm_pc) else "") +
@@ -611,11 +613,11 @@ private fun CleanupSheet(data: RestoreManager.Loaded, initialSides: PurgeSides, 
                 if (kept > 0) " " + plural(R.plurals.trash_kept_reserved, kept) else "")
         },
         confirmButton = {
-            TextButton(onClick = { confirm = false; onPurge(rule, sides) }) {
+            TextButton(onClick = { confirm = false; onPurge(rule, sides) }, modifier = Modifier.testTag("nav_papierkorb_aufraeumen_dialog_bestaetigen")) {
                 Text(str(R.string.delete_mode_delete), color = MaterialTheme.colorScheme.error)
             }
         },
-        dismissButton = { TextButton(onClick = { confirm = false }) { Text(str(R.string.common_cancel)) } },
+        dismissButton = { TextButton(onClick = { confirm = false }, modifier = Modifier.testTag("nav_papierkorb_aufraeumen_dialog_abbrechen")) { Text(str(R.string.common_cancel)) } },
     )
 }
 
@@ -629,11 +631,11 @@ private fun ModeRow(label: String, selected: Boolean, onClick: () -> Unit) {
 
 /** Auswahl als Zeile: Name oben klein, aktueller Wert darunter; Tippen öffnet die Auswahl (0.6.4) */
 @Composable
-fun ValueField(label: String, value: String, isError: Boolean = false, onClick: () -> Unit) {
+fun ValueField(label: String, value: String, isError: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
     // Durchsichtig (0.9.0): sieht in Karten und auf dem Hintergrund gleich aus wie ein umrandetes Eingabefeld
     // isError (SYNC-20261120-492): roter Rand wie bei Eingabefeldern (zusätzlich zum Text mit Symbol, nie nur Farbe)
     OutlinedCard(
-        onClick = onClick, modifier = Modifier.fillMaxWidth(),
+        onClick = onClick, modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.outlinedCardColors(containerColor = Color.Transparent),
         border = androidx.compose.foundation.BorderStroke(
             if (isError) 2.dp else 1.dp,
@@ -663,8 +665,8 @@ private fun DayPickerDialog(
     val byDay = remember(entries) { entries.groupBy { it.date } }
     val days = remember(entries) { TrashIndex.dates(entries) }
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(str(if (multi) R.string.trash_pick_days else R.string.trash_pick_day)) },
+        modifier = Modifier.navRoot(), onDismissRequest = onDismiss,
+        title = { Text(str(if (multi) R.string.trash_pick_days else R.string.trash_pick_day), modifier = Modifier.testTag("nav_papierkorb_tag_titel")) },
         text = {
             LazyColumn(Modifier.heightIn(max = 420.dp)) {
                 if (multi) item {
@@ -695,9 +697,9 @@ private fun DayPickerDialog(
             }
         },
         confirmButton = {
-            if (multi) TextButton(onClick = { onDone(chosen) }) { Text(str(R.string.free_apply)) }
+            if (multi) TextButton(onClick = { onDone(chosen) }, modifier = Modifier.testTag("nav_papierkorb_tag_bestaetigen")) { Text(str(R.string.free_apply)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(str(R.string.common_cancel)) } },
+        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("nav_papierkorb_tag_abbrechen")) { Text(str(R.string.common_cancel)) } },
     )
 }
 

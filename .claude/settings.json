@@ -1,7 +1,7 @@
 {
   "permissions": {
     "additionalDirectories": [
-      "C:\\Users\\rbald\\AppData\\Local\\Temp"
+      "C:\\Users\\<Benutzer>\\AppData\\Local\\Temp"
     ],
     "deny": [
       "Edit(/coordination/tasks/**)",
@@ -20,7 +20,7 @@
           {
             "type": "command",
             "command": "powershell",
-            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:/Users/rbald/Documents/Sync2PC/tools/Auftrag-guard.ps1"],
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:/Users/<Benutzer>/Documents/Leo/LeoSync/tools/Auftrag-guard.ps1"],
             "timeout": 30
           }
         ]

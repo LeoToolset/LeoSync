@@ -35,9 +35,13 @@ keystore.properties
 *.log
 *.tmp
 *.download
+# Arbeitsordner der Rollen (z. B. tmp/dev, tmp/ux; SYNC-20261126-601), nur im Projektstamm
+/tmp/
 
 # App-Screenshots (koennen persoenliche Daten zeigen)
 .claude/AppScreenshots/
+# Externe Pruefberichte des Inhabers (z. B. Beta-Testbericht als PDF; SYNC-20261125-571)
+.claude/reviewdocs/
 
 # Vom Inhaber abgelegte Verlauf-Exporte / Diagnosen (persoenliche Daten, IPs, Dateinamen)
 LeoSync-Verlauf_*.txt
@@ -54,6 +58,9 @@ __pycache__/
 # Arbeitsreste im Regelwerk-Ordner (SYNC-20261117-461): Sicherungen vor Aenderungen (z. B. CLAUDE.md.vor-shellfix-...) und Sperrdatei von Claude Code
 .claude/*.vor-*
 .claude/scheduled_tasks.lock
+
+# Bereinigungsregeln für tools/sync_github.py (enthalten die zu ersetzenden Namen, nie veröffentlichen)
+tools/sync_github_regeln.txt
 
 # Auftragsverwaltung (tools/Auftrag.ps1): lokale Betriebsdaten (Sperrdatei, Sicherungen der Altfassungen; .audit.log ist durch *.log schon ausgeschlossen)
 coordination/.lock

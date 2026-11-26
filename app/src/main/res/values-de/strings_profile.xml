@@ -26,6 +26,8 @@
     <string name="profile_remove">Entfernen</string>
     <string name="profile_add_folder">Ordner hinzufügen…</string>
     <string name="profile_sources_hint">Öffnet die Android-Dateiauswahl: Ordner wählen und „Diesen Ordner verwenden“ tippen. Kamera-Fotos liegen meist in „DCIM/Camera“, Bildschirmfotos in „Pictures/Screenshots“.</string>
+    <string name="profile_sources_separate">Getrennt ablegen, z. B. Kamera und WhatsApp oder Fotos und Videos? Nutze bei der Ordnerstruktur die Trenn-Schalter, oder lege je ein eigenes Profil mit eigenem Zielordner an.</string>
+    <string name="profile_sources_separate_locked">Bereits Gesichertes wird nicht umsortiert. Für getrennte Ordner lege ein weiteres Profil mit eigenem Zielordner an und entferne die Quelle oder den Typ hier. Das neue Profil überträgt diese Dateien erneut in den neuen Ordner.</string>
     <string name="profile_subfolders">Unterordner einbeziehen</string>
     <string name="profile_subfolders_sub">Auch Fotos in Ordnern innerhalb der gewählten Ordner sichern</string>
     <string name="profile_photos">Fotos</string>
@@ -40,6 +42,27 @@
     <string name="profile_share_example">Fotos</string>
     <string name="profile_share_format">Es reicht der PC, z. B. \\\\192.168.1.20. Freigabe und Ordner wählst du danach mit „Ordner auf dem PC wählen…“. Eintippen geht auch: \\\\Server\\Freigabe\\Ordner (IP-Adresse oder Name).</string>
     <string name="profile_pick_pc_folder">Ordner auf dem PC wählen…</string>
+    <string name="pcsearch_button">PC im Heimnetz suchen</string>
+    <string name="pcsearch_again_button">PC neu suchen</string>
+    <string name="pcsearch_title">PC im Heimnetz</string>
+    <string name="pcsearch_running">Suche läuft … %1$d von %2$d Adressen</string>
+    <string name="pcsearch_only_wifi">Nur im WLAN und nur jetzt. Während der Suche werden keine Zugangsdaten gesendet.</string>
+    <string name="pcsearch_no_wifi">Keine WLAN-Verbindung. Verbinde das Handy mit deinem Heimnetz und versuche es erneut. Du kannst die Adresse auch von Hand eingeben.</string>
+    <string name="pcsearch_no_permission">Android erlaubt LeoSync den Zugriff aufs lokale Netz nicht. Erlaube für LeoSync in den Handy-Einstellungen «Lokales Netzwerk» (bzw. «Geräte in der Nähe») oder gib die Adresse von Hand ein.</string>
+    <string name="pcsearch_none">Kein PC gefunden. Prüfe, ob der PC eingeschaltet und die Dateifreigabe aktiv ist, oder gib die Adresse von Hand ein.</string>
+    <string name="pcsearch_pick_hint">Tippe auf deinen PC. Auch andere Geräte mit Dateifreigabe (zum Beispiel ein NAS) erscheinen: wähle das richtige.</string>
+    <string name="pcsearch_no_name">Name unbekannt</string>
+    <string name="pcsearch_again_title">PC neu suchen</string>
+    <string name="pcsearch_again_found_title">PC gefunden</string>
+    <string name="pcsearch_again_none">Dein PC wurde in diesem Netz nicht gefunden. Es wurde nichts geändert. Prüfe, ob der PC eingeschaltet und das Handy im selben WLAN ist.</string>
+    <string name="pcsearch_again_multiple">Mehrere Geräte melden sich als dein PC (%1$s). Es wurde nichts geändert. Gib die richtige Adresse von Hand ein.</string>
+    <string name="pcsearch_again_unchanged">Dein PC antwortet unter der gespeicherten Adresse %1$s. Nichts zu ändern.</string>
+    <string name="pcsearch_again_found">Dein PC wurde unter %1$s gefunden (bisher %2$s). Neue Adresse für alle Profile dieses PCs übernehmen?</string>
+    <string name="pcsearch_again_apply">Übernehmen</string>
+    <string name="pcsearch_again_done">Adresse aktualisiert: %1$s</string>
+    <string name="pcsearch_close">Schliessen</string>
+    <string name="pcsearch_retry">Erneut suchen</string>
+    <string name="pcsearch_picked_hint">Adresse übernommen. Gib Benutzer und Passwort ein und tippe auf «Verbindung testen».</string>
     <string name="profile_user">Benutzer</string>
     <string name="profile_password">Passwort</string>
     <string name="profile_domain">Domäne / PC-Name (optional)</string>
@@ -55,7 +78,7 @@
     <string name="profile_trash_days">Papierkorb leeren nach … Tagen</string>
     <string name="profile_trash_days_hint">Ältere Einträge in „%1$s“ werden auf Handy und PC endgültig gelöscht. 0 = nie. Standard: 30</string>
     <string name="profile_conflict_question">Wenn eine Datei auf beiden Seiten geändert wurde:</string>
-    <string name="profile_conflict_newer_hint">Die ältere Version wird in den Papierkorb verschoben, nicht gelöscht.</string>
+    <string name="profile_conflict_newer_hint">Die ältere Version wird in den Papierkorb verschoben, nicht gelöscht. Liegen die Änderungszeiten weniger als 2 Minuten auseinander oder gab es noch keine Synchronisierung, fragt LeoSync nach.</string>
     <string name="profile_after_upload">Nach erfolgreicher Übertragung</string>
     <string name="profile_after_upload_hint">Was passiert mit den Fotos auf dem Handy, wenn sie sicher auf dem PC liegen?</string>
     <string name="profile_delete_hint">Dateien werden nur entfernt, wenn der Upload geprüft wurde (Grösse + Prüfsumme). Android fragt dabei einmal pro Durchgang nach Bestätigung.</string>
@@ -64,8 +87,6 @@
     <string name="profile_verify">Prüfung nach dem Hochladen</string>
     <string name="profile_verify_hint">Liest die Datei auf dem PC zurück und vergleicht sie mit dem Original. Gründlicher heisst sicherer, aber langsamer.</string>
     <string name="profile_verify_required">Mindestens „Wenig“ ist Pflicht, weil Dateien vom Handy entfernt werden.</string>
-    <string name="verify_off">Aus</string>
-    <string name="verify_off_sub">Nur die Dateigrösse wird verglichen. Nur möglich, wenn die Fotos auf dem Handy bleiben.</string>
     <string name="verify_low">Wenig</string>
     <string name="verify_low_sub">Anfang, Mitte und Ende (192 KB pro Datei)</string>
     <string name="verify_medium">Mittel</string>
@@ -115,7 +136,7 @@
     <!-- Ordnerstruktur von Fotoprofilen (SYNC-20261109-085) -->
     <string name="profile_layout_title">Ordnerstruktur</string>
     <string name="profile_layout_pick_title">Ordnerstruktur wählen</string>
-    <string name="profile_layout_hint">Struktur und Länder-Schalter können nach der ersten Synchronisierung nicht mehr geändert werden.</string>
+    <string name="profile_layout_hint">Struktur, Länder-Schalter und Trenn-Schalter können nach der ersten Synchronisierung nicht mehr geändert werden.</string>
     <string name="profile_layout_example_none">Ohne Land: 2026\\06\\IMG_1.jpg</string>
     <string name="profile_layout_example_none_year">Ohne Land: 2026\\IMG_1.jpg</string>
     <string name="profile_layout_ex_month_suffix">Beispiel: 2026\\06 - Ägypten\\IMG_1.jpg</string>
@@ -140,7 +161,7 @@
     <string name="profile_layout_country_flat">Bei «Struktur beibehalten» nicht verfügbar: Die Ordner des Handys werden übernommen.</string>
     <string name="profile_layout_flat_hint">Die Ordner des Handys bleiben erhalten, es gibt keine Jahres-, Monats- oder Länderordner. Verschiebst oder benennst du Fotos auf dem Handy um, werden sie im neuen Ordner erneut gesichert; die alte Kopie bleibt auf dem PC.</string>
     <string name="profile_layout_adopted">Von Profil „%1$s“ übernommen, das dasselbe Ziel verwendet. Alle Fotoprofile mit demselben Ziel müssen dieselbe Struktur verwenden.</string>
-    <string name="profile_layout_locked">Die Struktur ist fest, weil von diesem Profil bereits Dateien synchronisiert wurden. Sie kann nicht mehr geändert werden.</string>
+    <string name="profile_layout_locked">Struktur, Länder-Schalter und Trenn-Schalter sind fest, weil von diesem Profil bereits Dateien synchronisiert wurden. Sie können nicht mehr geändert werden.</string>
     <string name="profile_layout_running">Die Struktur kann nicht geändert werden, solange eine Synchronisierung läuft. Versuche es nach deren Ende erneut.</string>
     <string name="profile_save_anyway">Trotzdem speichern</string>
     <string name="profile_checking_folder">Prüfe Ordner…</string>

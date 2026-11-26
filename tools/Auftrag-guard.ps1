@@ -14,6 +14,8 @@
 #      Zuweisungen an Umgebungsvariablen ($env:JAVA_HOME = '...'). Schreiben im Android-SDK, unter Programme oder
 #      Windows fragt also nach. Heuristisch: ein gelesener Pfad ausserhalb kann ebenfalls fragen.
 #    Rollengrenzen innerhalb der Orte prueft der Waechter nicht (sie gelten trotzdem, CLAUDE.md 1).
+# 4. GitHub-Klon (Veroeffentlichungsordner): kein freigegebener Schreibort, direkte Schreibzugriffe fragen nach (3). Geschrieben
+#    wird dort nur ueber tools\sync_github.py; dessen echter Lauf (--ausfuehren) fragt immer beim Benutzer nach.
 # Lesen bleibt frei. Ein Fehler im Waechter blockiert nie (Exit 0).
 # Grenze: haelt Versehen auf, keine absichtliche Umgehung. Reines ASCII (PowerShell 5.1).
 # Selbsttest: tools\Auftrag-guard-Selbsttest.ps1
@@ -92,15 +94,15 @@ try {
     $cwd = [string]$j.cwd; if (-not $cwd) { $cwd = $root }
 
     # Freigegebene Schreiborte (CLAUDE.md 1, Tabelle Schreibrechte; Aenderung nur mit dem Regelwerk)
-    $memName = $root -replace '[:\\/]', '-'      # C:\Users\x\Sync2PC -> C--Users-x-Sync2PC (Ordnername von Claude Code)
+    $memName = $root -replace '[:\\/]', '-'      # C:\Users\x\Leo\LeoSync -> C--Users-x-Leo-LeoSync (Ordnername von Claude Code)
     $Orte = New-Object System.Collections.Generic.List[string]
     foreach ($o in @(
             $root,                                                                  # Projektordner (Rollengrenzen: CLAUDE.md 1)
             'D:\testsync', 'X:\testsync', 'X:\testfotos',                           # Testordner UX/QA (testfotos: Ziel Foto-Profil)
             (Join-Path $env:LOCALAPPDATA 'LeoSyncTestShare'),                       # venv SMB-Testserver (QA)
-            'C:\Users\rbald\AppData\Local\Temp', (Join-Path $env:LOCALAPPDATA 'Temp'), # Temp fest (TMP kann im Hook auf einen Unterordner zeigen)
+            'C:\Users\<Benutzer>\AppData\Local\Temp', (Join-Path $env:LOCALAPPDATA 'Temp'), # Temp fest (TMP kann im Hook auf einen Unterordner zeigen)
             [IO.Path]::GetTempPath(), $env:TMP, $env:TEMP,                          # %TMP% inkl. Scratchpad
-            'C:\Users\rbald\Documents\GitHub\leotoolset.github.io\.claude\tasks.md', # Website-Auftraege (Documentation)
+            'C:\Users\<Benutzer>\Documents\GitHub\leotoolset.github.io\.claude\tasks.md', # Website-Auftraege (Documentation)
             (Join-Path $env:USERPROFILE ('.claude\projects\' + $memName + '\memory')), # Memory von Claude Code
             (Join-Path $env:USERPROFILE '.claude\plans'))) {                        # Plaene von Claude Code
         if ($o) { try { [void]$Orte.Add([IO.Path]::GetFullPath($o).TrimEnd('\')) } catch {} }
@@ -162,6 +164,12 @@ try {
             $k = Get-AliasKonflikt $pruef
             if ($k.Count -gt 0) { Stop-AliasKonflikt $k }
         }
+        # 4. GitHub-Klon (CLAUDE.md 1, Rolle Release): Der echte Lauf von tools\sync_github.py (--ausfuehren) schreibt in den
+        #    Veroeffentlichungsordner. Er fragt immer beim Benutzer nach; der Probelauf (ohne --ausfuehren) aendert nichts und ist frei.
+        if ($cmd -match '(?i)sync_github\.py' -and $cmd -match '(?i)--ausf(ue|ü)hren') {
+            Send-GuardFrage ('tools\sync_github.py --ausfuehren schreibt in den GitHub-Klon (Veroeffentlichungsordner). Nur zulassen, wenn du genau ' +
+                'diesem Probelauf zugestimmt hast (Rolle Release, CLAUDE.md 1).')
+        }
         if (-not $schreibt) { exit 0 }
 
         # 1b. Array-Abflachung (PowerShell, nur schreibende Befehle): @(@('a','b')) mit genau EINEM Paar ergibt zwei Strings
@@ -194,7 +202,7 @@ try {
                 param($m) $w = [Environment]::GetEnvironmentVariable($m.Groups[1].Value); if ($w) { $w } else { $m.Value } })
         $t = [regex]::Replace($t, '(?i)(?<![\w$])(\$HOME\b|~(?=[\\/]))', $env:USERPROFILE.Replace('$', '$$'))
         #    Zusammengesetzte Pfade als Ganzes pruefen (Fehlalarm 2026-11-13: "Join-Path $env:LOCALAPPDATA 'Android\...\adb.exe'"
-        #    meldete C:\Users\rbald\AppData\Local): Join-Path <Basis> <Teil> und "<Basis>" + '<Teil>' werden zu "<Basis>\<Teil>"
+        #    meldete C:\Users\<Benutzer>\AppData\Local): Join-Path <Basis> <Teil> und "<Basis>" + '<Teil>' werden zu "<Basis>\<Teil>"
         $teilPat = '("[^"]*"|''[^'']*''|[^\s;|(){}"'']+)'
         $t = [regex]::Replace($t, '(?i)\bJoin-Path\s+(?:-Path\s+)?' + $teilPat + '\s+(?:-ChildPath\s+)?' + $teilPat, [Text.RegularExpressions.MatchEvaluator] {
                 param($m) '"' + $m.Groups[1].Value.Trim('"', "'").TrimEnd('\', '/') + '\' + $m.Groups[2].Value.Trim('"', "'").TrimStart('\', '/') + '"' })

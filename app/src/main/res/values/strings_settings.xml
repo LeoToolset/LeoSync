@@ -91,6 +91,8 @@
     <string name="report_body">Please describe the problem here (what did you do, what did you expect, what happened?):\n\n</string>
     <string name="report_chooser">Report a problem</string>
     <string name="settings_diag_copy">Copy diagnostic data</string>
+    <string name="settings_diag_share">Share diagnostic data as a file</string>
+    <string name="diag_file_name">LeoSync-Diagnostics_%1$s.txt</string>
     <string name="settings_about">LeoSync %1$s – Open Source (MIT)</string>
     <string name="settings_diag_copied">Diagnostic data copied to the clipboard</string>
     <string name="settings_err_days">Enter a number from 1 to 365.</string>

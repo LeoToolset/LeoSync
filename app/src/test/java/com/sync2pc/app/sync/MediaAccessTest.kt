@@ -128,4 +128,18 @@ class MediaAccessTest {
         assertEquals(PhoneNow.Present(100, 1000), MediaAccess.phoneNowOf(fullAccess = true, queried = true, row = 100L to 1000L))
         assertEquals(PhoneNow.Unknown, MediaAccess.phoneNowOf(fullAccess = true, queried = false, row = null))
     }
+
+    // ---- SYNC-20261125-572: überholte Laufmeldung ----------------------------------------------------------------
+
+    @Test fun staleRunMessageHiddenOnceAccessIsFull() {
+        assertTrue(MediaAccess.runMessageObsolete(setOf(MediaAccess.KEY_PARTIAL), MediaAccessLevel.FULL))
+        assertTrue(MediaAccess.runMessageObsolete(setOf(MediaAccess.KEY_NONE), MediaAccessLevel.FULL))
+    }
+
+    @Test fun runMessageStaysWithoutFullAccessOrForOtherMessages() {
+        assertFalse(MediaAccess.runMessageObsolete(setOf(MediaAccess.KEY_PARTIAL), MediaAccessLevel.PARTIAL))
+        assertFalse(MediaAccess.runMessageObsolete(setOf(MediaAccess.KEY_PARTIAL), MediaAccessLevel.NONE))
+        assertFalse(MediaAccess.runMessageObsolete(setOf("err_friendly_unreachable"), MediaAccessLevel.FULL))
+        assertFalse(MediaAccess.runMessageObsolete(null, MediaAccessLevel.FULL))
+    }
 }

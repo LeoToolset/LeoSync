@@ -2,6 +2,7 @@
 
 package com.sync2pc.app.ui
 
+import androidx.compose.ui.platform.testTag
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.widget.Toast
@@ -201,16 +202,15 @@ internal fun PhotoOptionsCard(pState: MutableState<Profile>, onRequestFull: () -
             if (lv == VerifyLevel.FULL && p.verify() != VerifyLevel.FULL) onRequestFull()
             else p = p.copy(verifyLevel = lv.code)
         }
-        VerifyLevel.entries.forEach { lv ->
-            val enabled = !(lv == VerifyLevel.OFF && deleting)
+        // SYNC-20261122-556: «Aus» (Altwert 0) wird nicht mehr angeboten; p.verify() zeigt dafür «Wenig»/«Mittel» als gewählt
+        VerifyLevel.entries.filter { it != VerifyLevel.OFF }.forEach { lv ->
             Row(
-                Modifier.fillMaxWidth().clickable(enabled = enabled) { chooseLevel(lv) },
+                Modifier.fillMaxWidth().clickable { chooseLevel(lv) },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                RadioButton(selected = p.verify() == lv, onClick = { chooseLevel(lv) }, enabled = enabled)
+                RadioButton(selected = p.verify() == lv, onClick = { chooseLevel(lv) })
                 Column(Modifier.padding(vertical = 4.dp)) {
-                    Text(lv.label, color = if (enabled) MaterialTheme.colorScheme.onSurface
-                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+                    Text(lv.label, color = MaterialTheme.colorScheme.onSurface)
                     Text(lv.sub, style = MaterialTheme.typography.bodySmall,
                         color = if (lv == VerifyLevel.FULL) MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -275,6 +275,11 @@ internal fun FolderLayoutCard(
     homeIso: String? = null, homeEditable: Boolean = false, homeError: Boolean = false, homeScrollTick: Int = 0,
     onHomePick: (String) -> Unit = {},
     onPick: (com.sync2pc.app.data.FolderLayout) -> Unit,
+    // Zusatzebenen unter der Struktur (SYNC-20261125-583); bei «Struktur beibehalten» ohne Wirkung und nicht wählbar
+    splitType: Boolean = false, splitSource: Boolean = false,
+    onSplitType: (Boolean) -> Unit = {}, onSplitSource: (Boolean) -> Unit = {},
+    /** Name des Quellordners im Beispielpfad (aus dem ersten Quellordner des Profils); null = noch keiner, dann «Camera» */
+    exampleSource: String? = null,
 ) {
     var open by remember { mutableStateOf(false) }
     val countryHintRes = if (homeIso == "") R.string.profile_layout_country_hint_none else R.string.profile_layout_country_hint
@@ -310,19 +315,35 @@ internal fun FolderLayoutCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(value, style = MaterialTheme.typography.bodyLarge)
         }
-        Hint(layoutExample(layout))
-        // «Ohne Land» nur bei Strukturen mit Land (Heimatland und Fotos ohne Standort)
-        if (layout.withCountry) Hint(str(
-            if (layout.family == com.sync2pc.app.data.FolderLayout.Family.YEAR) R.string.profile_layout_example_none_year
-            else R.string.profile_layout_example_none))
+        // SYNC-20261126-589 C1, C5: erst die Trenn-Schalter (bei «Struktur beibehalten» ausgeblendet), dann EIN Beispielblock
+        if (!flat) {
+            SwitchRow(
+                title = str(R.string.split_source_title), checked = splitSource,
+                subtitle = str(R.string.split_source_hint), enabled = editable,
+            ) { on -> onSplitSource(on) }
+            SwitchRow(
+                title = str(R.string.split_type_title), checked = splitType,
+                subtitle = str(R.string.split_type_hint), enabled = editable,
+            ) { on -> onSplitType(on) }
+        }
+        // C2: Struktur und Schalter zusammen; «Ohne Land» (nur bei Strukturen mit Land) direkt darunter mit denselben Zusatzebenen
+        val source = if (!flat && splitSource) exampleSource ?: "Camera" else null
+        val photos = if (!flat && splitType) str(R.string.folder_type_photos) else null
+        val videos = if (!flat && splitType) str(R.string.folder_type_videos) else null
+        Column {
+            LayoutExample.lines(layoutExample(layout), source, photos, videos).forEach { Hint(it) }
+            if (layout.withCountry) Hint(LayoutExample.withExtras(str(
+                if (layout.family == com.sync2pc.app.data.FolderLayout.Family.YEAR) R.string.profile_layout_example_none_year
+                else R.string.profile_layout_example_none), source, photos))
+        }
         if (layout.withCountry) HomeCountryBlock(homeIso, homeEditable, homeError, homeScrollTick, onHomePick)
         if (flat) Hint(str(R.string.profile_layout_flat_hint))
         if (adoptedFrom != null) Hint(str(R.string.profile_layout_adopted, adoptedFrom))
         Hint(lockedText ?: str(R.string.profile_layout_hint))
     }
     if (open) AlertDialog(
-        onDismissRequest = { open = false },
-        title = { Text(str(R.string.profile_layout_pick_title)) },
+        modifier = Modifier.navRoot(), onDismissRequest = { open = false },
+        title = { Text(str(R.string.profile_layout_pick_title), modifier = Modifier.testTag("nav_profil_ordnerstruktur_titel")) },
         text = {
             // Scrollbar: sechs Einträge mit Beispielen sind bei Schrift 2,0 höher als der Bildschirm (UX -451 §9)
             DialogScroll(spacing = Arrangement.spacedBy(4.dp)) {
@@ -344,6 +365,6 @@ internal fun FolderLayoutCard(
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = { open = false }) { Text(str(R.string.common_cancel)) } },
+        dismissButton = { TextButton(onClick = { open = false }, modifier = Modifier.testTag("nav_profil_ordnerstruktur_abbrechen")) { Text(str(R.string.common_cancel)) } },
     )
 }

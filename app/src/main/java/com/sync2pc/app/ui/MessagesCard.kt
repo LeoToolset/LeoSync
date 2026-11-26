@@ -1,5 +1,6 @@
 package com.sync2pc.app.ui
 
+import androidx.compose.ui.platform.testTag
 import androidx.annotation.StringRes
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -96,6 +97,8 @@ internal class MessageActions(
     val dismissPullTip: () -> Unit,
     val startAll: () -> Unit,
     val checklistRow: (ChecklistRow) -> Unit,
+    /** «PC neu suchen» zu dieser Meldung (SYNC-20261126-589 B4) */
+    val searchPc: (ProblemGroup) -> Unit = {},
 )
 
 /** Daten, die Seiten zusätzlich brauchen */
@@ -107,6 +110,8 @@ internal class MessageEnv(
     val retrying: Set<Long>,
     val restoreText: String,
     val actions: MessageActions,
+    /** Ist für diese Meldung «PC neu suchen» möglich (IPv4-Adresse und gespeicherte PC-Kennung)? */
+    val canSearchPc: (ProblemGroup) -> Boolean = { false },
 )
 
 @StringRes
@@ -286,6 +291,9 @@ private fun ProblemPage(g: ProblemGroup, env: MessageEnv) {
         if (primary) Button(onClick = { a.retry(ids) }, modifier = full) { Text(str(R.string.msg_retry)) }
         else OutlinedButton(onClick = { a.retry(ids) }, modifier = full) { Text(str(R.string.msg_retry)) }
     }
+    // SYNC-20261126-589 B4: PC nicht erreichbar bzw. anderer PC unter der Adresse: nur auf Antippen suchen, nach «Erneut versuchen»
+    if ((g.kind == ProblemKind.PC_UNREACHABLE || g.kind == ProblemKind.PC_UNRECOGNISED) && env.canSearchPc(g))
+        OutlinedButton(onClick = { a.searchPc(g) }, modifier = full) { Text(str(R.string.pcsearch_again_button)) }
     if (ProblemAction.RESTORE_RETRY in acts) Button(onClick = a.restoreRetry, modifier = full) { Text(str(R.string.msg_retry)) }
     if (ProblemAction.RESTORE_DISCARD in acts) OutlinedButton(onClick = a.restoreDiscard, modifier = full) { Text(str(R.string.home_discard)) }
     if (ProblemAction.DECIDE in acts) {
@@ -377,8 +385,8 @@ internal fun PasswordGroupDialog(group: ProblemGroup, busy: Boolean, error: Stri
     var password by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf(group.profiles.map { it.id }.toSet()) }
     AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        title = { DialogTitleText(str(R.string.msg_pw_title)) },
+        modifier = Modifier.navRoot(), onDismissRequest = { if (!busy) onDismiss() },
+        title = { DialogTitleText(str(R.string.msg_pw_title), Modifier.testTag("nav_passwort_titel")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(str(R.string.msg_pw_text))
@@ -403,9 +411,9 @@ internal fun PasswordGroupDialog(group: ProblemGroup, busy: Boolean, error: Stri
             DialogButtonColumn {
                 Button(
                     onClick = { onConfirm(password, selected) }, enabled = !busy && password.isNotEmpty() && selected.isNotEmpty(),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    modifier = Modifier.testTag("nav_passwort_bestaetigen").fillMaxWidth().heightIn(min = 48.dp),
                 ) { Text(str(R.string.msg_pw_ok)) }
-                StackedButton(str(R.string.prot_cancel)) { if (!busy) onDismiss() }
+                StackedButton(str(R.string.prot_cancel), modifier = Modifier.testTag("nav_passwort_abbrechen")) { if (!busy) onDismiss() }
             }
         },
     )

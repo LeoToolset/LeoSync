@@ -1,5 +1,6 @@
 package com.sync2pc.app.ui
 
+import androidx.compose.ui.platform.testTag
 import com.sync2pc.app.data.RunStatus
 
 import androidx.compose.foundation.clickable
@@ -466,6 +467,10 @@ fun HomeScreen(
     var pwBusy by remember { mutableStateOf(false) }
     var pwError by remember { mutableStateOf<String?>(null) }
     var lowerAsk by remember { mutableStateOf<Pair<ProblemKind, Long>?>(null) }
+    // SYNC-20261126-589 B4: Profil, für dessen PC aus der Meldung heraus neu gesucht wird
+    var pcSearchFor by remember { mutableStateOf<com.sync2pc.app.data.Profile?>(null) }
+    fun pcSearchProfile(g: ProblemGroup): com.sync2pc.app.data.Profile? =
+        g.profiles.mapNotNull { profileById[it.id] }.firstOrNull { com.sync2pc.app.sync.PcMove.searchGuid(it) != null }
     val retryingIds = works.filter { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING }
         .flatMap { SyncScheduler.retryingIds(it.tags) }.toSet()
     val restoreText = if (failedRestores > exhaustedRestores) plural(R.plurals.home_restore_failed_text, failedRestores - exhaustedRestores)
@@ -482,6 +487,7 @@ fun HomeScreen(
         collectedText = { collectedTexts[it] },
         retrying = retryingIds,
         restoreText = restoreText,
+        canSearchPc = { pcSearchProfile(it) != null },
         actions = MessageActions(
             retry = { ids -> SyncScheduler.enqueueManualFor(ctx, ids); pauseVersion++ },
             openProfile = { id -> navigate(Screen.ProfileEdit(id)) },
@@ -500,34 +506,36 @@ fun HomeScreen(
             dismissPullTip = { finishPullTip() },
             startAll = { SyncScheduler.enqueueManual(ctx); pauseVersion++ },
             checklistRow = { row -> navigate(Screen.ProfileEdit(row.profileId)) },
+            searchPc = { g -> pcSearchFor = pcSearchProfile(g) },
         ),
     )
     ScreenScaffold(
         title = "LeoSync",
+        nav = "startseite",
         onBack = null,
         limitWidth = false, // Breite ordnet die Startseite selbst an (WideLayout)
         snackbarHost = { LeoSnackbarHost(snackbar) },
         actions = {
             // Symbol = Aktion (0.9.0): Automatik läuft -> ⏸ (tippen = pausieren), pausiert -> ▶ (tippen = fortsetzen)
-            if (userPausedUntil > 0) IconButton(onClick = { SyncScheduler.resume(ctx); pauseVersion++ }) {
+            if (userPausedUntil > 0) IconButton(onClick = { SyncScheduler.resume(ctx); pauseVersion++ }, modifier = Modifier.testTag("nav_startseite_fortsetzen")) {
                 Icon(Icons.Filled.PlayArrow, str(R.string.home_cd_paused))
-            } else IconButton(onClick = { showPauseDialog = true }) {
+            } else IconButton(onClick = { showPauseDialog = true }, modifier = Modifier.testTag("nav_startseite_pause")) {
                 Icon(AppIcons.Pause, str(R.string.home_cd_running))
             }
-            IconButton(onClick = { navigate(Screen.Stats) }) { Icon(AppIcons.BarChart, str(R.string.home_cd_stats)) }
-            IconButton(onClick = { navigate(Screen.Log) }) { Icon(Icons.AutoMirrored.Filled.List, str(R.string.home_cd_log)) }
+            IconButton(onClick = { navigate(Screen.Stats) }, modifier = Modifier.testTag("nav_startseite_statistik")) { Icon(AppIcons.BarChart, str(R.string.home_cd_stats)) }
+            IconButton(onClick = { navigate(Screen.Log) }, modifier = Modifier.testTag("nav_startseite_verlauf")) { Icon(Icons.AutoMirrored.Filled.List, str(R.string.home_cd_log)) }
             // Zahnrad -> Menü mit den Rubriken der Einstellungen (je eine eigene Seite)
             Box {
-                IconButton(onClick = { settingsMenu = true }) { Icon(Icons.Filled.Settings, str(R.string.home_cd_settings)) }
-                DropdownMenu(expanded = settingsMenu, onDismissRequest = { settingsMenu = false }) {
+                IconButton(onClick = { settingsMenu = true }, modifier = Modifier.testTag("nav_startseite_einstellungen")) { Icon(Icons.Filled.Settings, str(R.string.home_cd_settings)) }
+                DropdownMenu(expanded = settingsMenu, onDismissRequest = { settingsMenu = false }, modifier = Modifier.navRoot().testTag("nav_einstellungen_titel")) {
                     SettingsSection.entries.forEach { sec ->
-                        DropdownMenuItem(text = { Text(str(sec.title)) }, onClick = {
+                        DropdownMenuItem(text = { Text(str(sec.title)) }, modifier = Modifier.testTag("nav_einstellungen_${sec.nav}"), onClick = {
                             settingsMenu = false
                             navigate(Screen.Settings(sec))
                         })
                     }
                     // 0.11.0: Hilfe & Produktseite im Browser
-                    DropdownMenuItem(text = { Text(str(R.string.settings_help)) }, onClick = {
+                    DropdownMenuItem(text = { Text(str(R.string.settings_help)) }, modifier = Modifier.testTag("nav_einstellungen_hilfe"), onClick = {
                         settingsMenu = false
                         try {
                             ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
@@ -584,6 +592,7 @@ fun HomeScreen(
                         if (pendingRestores > failedRestores) add(plural(R.plurals.home_restore_pending_text, pendingRestores - failedRestores) + (guardNote(restoreProfilesPending)?.let { " · $it" } ?: ""))
                     },
                     etaText = etaText,
+                    mediaFull = perms.media,
                     runHint = if (running != null && deferred.requested)
                         str(if (deferred.manual) R.string.home_next_all else R.string.home_next_auto) else null,
                 )
@@ -594,7 +603,7 @@ fun HomeScreen(
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(str(R.string.home_profiles), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { navigate(Screen.ProfileEdit(0)) }) {
+                    TextButton(onClick = { navigate(Screen.ProfileEdit(0)) }, modifier = Modifier.testTag("nav_startseite_profil_neu")) {
                         Icon(Icons.Filled.Add, null); Spacer(Modifier.width(4.dp)); Text(str(R.string.home_add_profile))
                     }
                 }
@@ -602,7 +611,7 @@ fun HomeScreen(
             if (profiles.isEmpty()) item {
                 SectionCard {
                     Text(str(R.string.home_no_profile))
-                    Button(onClick = { navigate(Screen.ProfileEdit(0)) }) { Text(str(R.string.home_first_profile)) }
+                    Button(onClick = { navigate(Screen.ProfileEdit(0)) }, modifier = Modifier.testTag("nav_startseite_erstes_profil")) { Text(str(R.string.home_first_profile)) }
                 }
             }
             // SYNC-20261115-354: Umzug von der alten App (com.sync2pc.app) über Sicherung/Import
@@ -610,7 +619,7 @@ fun HomeScreen(
                 MoveFromOldCard(onStart = { navigate(Screen.Settings(SettingsSection.DIAGNOSE)) }, onFresh = { navigate(Screen.ProfileEdit(0)) })
             }
             items(profiles, key = { it.id }) { p ->
-                ProfileCard(p, awaitingFirstStart = p.id in awaitingStart, problem = profileProblem[p.id]) { navigate(Screen.ProfileEdit(p.id)) }
+                ProfileCard(p, awaitingFirstStart = p.id in awaitingStart && running == null, problem = profileProblem[p.id]) { navigate(Screen.ProfileEdit(p.id)) }
             }
             // Tools (0.6.3): immer sichtbar; ohne passendes Profil ausgegraut, Tippen zeigt einen Hinweis
             val canFree = freeProfiles(profiles).isNotEmpty()
@@ -709,14 +718,32 @@ fun HomeScreen(
             },
         )
     }
+    pcSearchFor?.let { prof ->
+        PcSearchDialog(
+            savedGuid = com.sync2pc.app.sync.PcMove.searchGuid(prof),
+            savedHost = com.sync2pc.app.smb.SmbTarget.hostOf(prof.smbPath).orEmpty(),
+            onPick = {},
+            onMove = { old, new ->
+                val guid = com.sync2pc.app.sync.PcMove.searchGuid(prof).orEmpty()
+                pcSearchFor = null
+                scope.launch {
+                    if (applyPcMove(dao, old, guid, new).isNotEmpty()) {
+                        guardVersion++
+                        android.widget.Toast.makeText(ctx, str(R.string.pcsearch_again_done, new), android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
+            onDismiss = { pcSearchFor = null },
+        )
+    }
     lowerAsk?.let { (kind, id) ->
         val sign = kind == ProblemKind.SIGN_REFUSED
         AlertDialog(
-            onDismissRequest = { lowerAsk = null },
-            title = { DialogTitleText(str(if (sign) R.string.sign_allow_title else R.string.prot_less_title)) },
+            modifier = Modifier.navRoot(), onDismissRequest = { lowerAsk = null },
+            title = { DialogTitleText(str(if (sign) R.string.sign_allow_title else R.string.prot_less_title), Modifier.testTag("nav_schutz_senken_titel")) },
             text = { Text(str(if (sign) R.string.sign_allow_text else R.string.prot_less_text)) },
             confirmButton = {
-                SafeFirstButtons(str(R.string.prot_cancel), str(if (sign) R.string.sign_allow_ok else R.string.prot_less_ok), { lowerAsk = null }) {
+                SafeFirstButtons(nav = "schutz_senken", str(R.string.prot_cancel), str(if (sign) R.string.sign_allow_ok else R.string.prot_less_ok), { lowerAsk = null }) {
                     lowerAsk = null
                     scope.launch {
                         if (sign) com.sync2pc.app.smb.SigningStatus.allow(ctx, id)

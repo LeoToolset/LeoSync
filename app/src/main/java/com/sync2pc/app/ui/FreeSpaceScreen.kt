@@ -1,5 +1,6 @@
 package com.sync2pc.app.ui
 
+import androidx.compose.ui.platform.testTag
 import android.app.Activity
 import android.os.Build
 import android.widget.Toast
@@ -65,7 +66,9 @@ import com.sync2pc.app.sync.FreeItem
 import com.sync2pc.app.sync.FreeRules
 import com.sync2pc.app.sync.Notifications
 import com.sync2pc.app.sync.SpaceFreer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Profile, bei denen "Speicher freigeben" möglich ist (0.7.0) */
 fun freeProfiles(all: List<Profile>): List<Profile> =
@@ -87,6 +90,7 @@ fun FreeSpaceScreen(onBack: () -> Unit) {
 
     ScreenScaffold(
         title = str(R.string.home_tool_free),
+        nav = "speicher_freigeben",
         onBack = { if (chosen != null && eligible.size > 1) chosen = null else onBack() },
     ) { pad ->
         when {
@@ -105,7 +109,7 @@ fun FreeSpaceScreen(onBack: () -> Unit) {
             ) {
                 item { Hint(str(R.string.free_choose_profile)) }
                 items(eligible, key = { it.id }) { p ->
-                    Card(Modifier.fillMaxWidth().clickable { chosen = p.id }) {
+                    Card(Modifier.testTag("nav_speicher_freigeben_profil").fillMaxWidth().clickable { chosen = p.id }) {
                         Column(Modifier.padding(16.dp)) {
                             Text(p.name, style = MaterialTheme.typography.titleMedium)
                             Hint(str(if (p.type() == ProfileType.PHOTOS) R.string.free_kind_photos else R.string.free_kind_folder))
@@ -132,6 +136,11 @@ private fun FreeView(profile: Profile, eligible: List<Profile>, onSwitch: (Long)
     var items by remember(profile.id) { mutableStateOf<List<FreeItem>?>(null) }
     var photoData by remember(profile.id) { mutableStateOf<SpaceFreer.PhotoItems?>(null) }
     var loadError by remember(profile.id) { mutableStateOf<String?>(null) }
+    // SYNC-20261122-556: Fotos ohne bestätigte Prüfung (früher mit «Aus» hochgeladen) werden nicht angeboten; Zahl für den Hinweis
+    var unverifiedCount by remember(profile.id) { mutableStateOf(0) }
+    LaunchedEffect(profile.id, reload) {
+        if (photos) unverifiedCount = try { withContext(Dispatchers.IO) { AppDatabase.get(ctx).dao().unverifiedCount(profile.id) } } catch (e: Exception) { 0 }
+    }
     LaunchedEffect(profile.id, reload) {
         items = null; loadError = null
         try {
@@ -260,9 +269,9 @@ private fun FreeView(profile: Profile, eligible: List<Profile>, onSwitch: (Long)
         item {
             SectionCard(profile.name) {
                 Hint(str(if (photos) R.string.free_intro_photos else R.string.free_intro_folder))
-                // 0.9.5: Bei Prüfstufe "Aus" gelten Fotos nicht als geprüft und erscheinen hier nicht – sagen, warum
-                if (photos && profile.verify() == com.sync2pc.app.data.VerifyLevel.OFF) Text(
-                    str(R.string.free_verify_off_hint),
+                // 0.9.5: Fotos ohne bestätigte Prüfung erscheinen hier nicht – sagen, warum (seit 556 über die Zahl ungeprüfter Einträge)
+                if (photos && unverifiedCount > 0) Text(
+                    str(R.string.free_verify_off_hint, unverifiedCount),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
                 )
             }
@@ -270,7 +279,7 @@ private fun FreeView(profile: Profile, eligible: List<Profile>, onSwitch: (Long)
         // Kriterien
         item {
             SectionCard(str(R.string.free_selection)) {
-                if (eligible.size > 1) ValueField(str(R.string.free_profile), profile.name) { picker = Picker.PROFILE }
+                if (eligible.size > 1) ValueField(str(R.string.free_profile), profile.name, modifier = Modifier.testTag("nav_speicher_freigeben_profilwahl")) { picker = Picker.PROFILE }
                 ValueField(str(if (photos) R.string.free_older_taken else R.string.free_older_modified),
                     criteria.age?.label ?: str(R.string.free_any)) { picker = Picker.AGE }
                 ValueField(str(R.string.free_folders), when (criteria.folders.size) {
@@ -319,7 +328,7 @@ private fun FreeView(profile: Profile, eligible: List<Profile>, onSwitch: (Long)
                 OutlinedButton(
                     enabled = busy == null && final.isNotEmpty(),
                     onClick = { if (photos) runPhotos() else confirmFolder = true },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.testTag("nav_speicher_freigeben_starten").fillMaxWidth(),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     border = BorderStroke(1.dp,
                         if (busy == null && final.isNotEmpty()) MaterialTheme.colorScheme.error
@@ -404,21 +413,21 @@ private fun FreeView(profile: Profile, eligible: List<Profile>, onSwitch: (Long)
     }
 
     if (confirmFolder) AlertDialog(
-        onDismissRequest = { confirmFolder = false },
-        title = { Text(plural(R.plurals.free_confirm_title, final.size)) },
+        modifier = Modifier.navRoot(), onDismissRequest = { confirmFolder = false },
+        title = { Text(plural(R.plurals.free_confirm_title, final.size), modifier = Modifier.testTag("nav_speicher_freigeben_bestaetigung_titel")) },
         text = { Text(str(R.string.free_confirm_text, Notifications.formatBytes(finalBytes))) },
         confirmButton = {
-            TextButton(onClick = { confirmFolder = false; runFolder() }) {
+            TextButton(onClick = { confirmFolder = false; runFolder() }, modifier = Modifier.testTag("nav_speicher_freigeben_bestaetigung_bestaetigen")) {
                 Text(str(R.string.free_confirm_button), color = MaterialTheme.colorScheme.error)
             }
         },
-        dismissButton = { TextButton(onClick = { confirmFolder = false }) { Text(str(R.string.common_cancel)) } },
+        dismissButton = { TextButton(onClick = { confirmFolder = false }, modifier = Modifier.testTag("nav_speicher_freigeben_bestaetigung_abbrechen")) { Text(str(R.string.common_cancel)) } },
     )
 
     confirmDirect?.let { list ->
         AlertDialog(
-            onDismissRequest = { confirmDirect = null },
-            title = { Text(str(R.string.free_direct_title)) },
+            modifier = Modifier.navRoot(), onDismissRequest = { confirmDirect = null },
+            title = { Text(str(R.string.free_direct_title), modifier = Modifier.testTag("nav_speicher_freigeben_direkt_titel")) },
             text = { Text(plural(R.plurals.free_direct_text, list.size)) },
             confirmButton = {
                 TextButton(onClick = {
@@ -433,9 +442,9 @@ private fun FreeView(profile: Profile, eligible: List<Profile>, onSwitch: (Long)
                             else str(R.string.free_partial_result, n, list.size - n)) + skippedNote(skipped)
                         reload++
                     }
-                }) { Text(str(R.string.common_delete)) }
+                }, modifier = Modifier.testTag("nav_speicher_freigeben_direkt_bestaetigen")) { Text(str(R.string.common_delete)) }
             },
-            dismissButton = { TextButton(onClick = { confirmDirect = null }) { Text(str(R.string.common_cancel)) } },
+            dismissButton = { TextButton(onClick = { confirmDirect = null }, modifier = Modifier.testTag("nav_speicher_freigeben_direkt_abbrechen")) { Text(str(R.string.common_cancel)) } },
         )
     }
 }
@@ -455,11 +464,11 @@ private fun PickDialog(
     title: String, onDismiss: () -> Unit, confirm: (@Composable () -> Unit)? = null, content: @Composable () -> Unit,
 ) {
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
+        modifier = Modifier.navRoot(), onDismissRequest = onDismiss,
+        title = { Text(title, modifier = Modifier.testTag("nav_speicher_freigeben_auswahl_titel")) },
         text = { Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) { content() } },
         confirmButton = { confirm?.invoke() },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(str(R.string.common_cancel)) } },
+        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("nav_speicher_freigeben_auswahl_abbrechen")) { Text(str(R.string.common_cancel)) } },
     )
 }
 
@@ -487,7 +496,7 @@ private fun AgeDialog(current: Age?, onDismiss: () -> Unit, onDone: (Age?) -> Un
     var unit by remember { mutableStateOf(current?.unit ?: AgeUnit.MONTHS) }
     val n = amount.toIntOrNull()?.takeIf { it in 1..9999 }
     PickDialog(str(R.string.free_age_title), onDismiss, confirm = {
-        TextButton(enabled = any || n != null, onClick = { onDone(if (any) null else Age(n!!, unit)) }) { Text(str(R.string.free_apply)) }
+        TextButton(modifier = Modifier.testTag("nav_speicher_freigeben_auswahl_bestaetigen"), enabled = any || n != null, onClick = { onDone(if (any) null else Age(n!!, unit)) }) { Text(str(R.string.free_apply)) }
     }) {
         RadioLine(str(R.string.free_age_any), any) { any = true }
         RadioLine(str(R.string.free_age_older), !any) { any = false }
@@ -507,7 +516,7 @@ private fun AgeDialog(current: Age?, onDismiss: () -> Unit, onDone: (Age?) -> Un
 @Composable
 private fun FoldersDialog(folders: List<String>, current: Set<String>, onDismiss: () -> Unit, onDone: (Set<String>) -> Unit) {
     var chosen by remember { mutableStateOf(current) }
-    PickDialog(str(R.string.free_folders), onDismiss, confirm = { TextButton(onClick = { onDone(chosen) }) { Text(str(R.string.free_apply)) } }) {
+    PickDialog(str(R.string.free_folders), onDismiss, confirm = { TextButton(onClick = { onDone(chosen) }, modifier = Modifier.testTag("nav_speicher_freigeben_auswahl_bestaetigen")) { Text(str(R.string.free_apply)) } }) {
         CheckLine(str(R.string.free_all_folders), chosen.isEmpty()) { if (it) chosen = emptySet() }
         if (folders.isEmpty()) Hint(str(R.string.free_no_subfolders))
         Hint(str(R.string.free_folder_includes_sub))
@@ -530,7 +539,7 @@ private fun TypesDialog(
     var kinds by remember { mutableStateOf(current.kinds) }
     var extText by remember { mutableStateOf(current.extensions.sorted().joinToString(", ")) }
     PickDialog(str(R.string.free_types), onDismiss, confirm = {
-        TextButton(onClick = { onDone(kinds, if (allowExtensions) FreeRules.parseExtensions(extText) else emptySet()) }) {
+        TextButton(onClick = { onDone(kinds, if (allowExtensions) FreeRules.parseExtensions(extText) else emptySet()) }, modifier = Modifier.testTag("nav_speicher_freigeben_auswahl_bestaetigen")) {
             Text(str(R.string.free_apply))
         }
     }) {
@@ -556,7 +565,7 @@ private fun SizeDialog(current: Long, onDismiss: () -> Unit, onDone: (Long) -> U
     var text by remember { mutableStateOf(if (current > 0) (current / mb).toString() else "") }
     val customMb = text.toLongOrNull()?.takeIf { it in 1..1_000_000 }
     PickDialog(str(R.string.free_min_size), onDismiss, confirm = {
-        TextButton(enabled = !custom || customMb != null, onClick = { onDone(if (custom) customMb!! * mb else value) }) {
+        TextButton(modifier = Modifier.testTag("nav_speicher_freigeben_auswahl_bestaetigen"), enabled = !custom || customMb != null, onClick = { onDone(if (custom) customMb!! * mb else value) }) {
             Text(str(R.string.free_apply))
         }
     }) {
@@ -578,7 +587,7 @@ private fun SizeDialog(current: Long, onDismiss: () -> Unit, onDone: (Long) -> U
 private fun ExcludeDialog(current: List<String>, onDismiss: () -> Unit, onDone: (List<String>) -> Unit) {
     var text by remember { mutableStateOf(current.joinToString("\n")) }
     PickDialog(str(R.string.free_exclude), onDismiss, confirm = {
-        TextButton(onClick = { onDone(com.sync2pc.app.mirror.FileFilter.split(text)) }) { Text(str(R.string.free_apply)) }
+        TextButton(onClick = { onDone(com.sync2pc.app.mirror.FileFilter.split(text)) }, modifier = Modifier.testTag("nav_speicher_freigeben_auswahl_bestaetigen")) { Text(str(R.string.free_apply)) }
     }) {
         Hint(str(R.string.free_exclude_hint))
         Hint(str(R.string.free_exclude_examples))

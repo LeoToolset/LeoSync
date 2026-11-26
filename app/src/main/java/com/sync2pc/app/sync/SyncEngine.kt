@@ -69,7 +69,13 @@ data class SyncProgress(
 )
 
 /** Ein Eintrag der Vorschau (Trockenlauf). */
-data class PreviewEntry(val targetFolder: String, val fileName: String, val needsDecision: Boolean)
+data class PreviewEntry(
+    val targetFolder: String, val fileName: String, val needsDecision: Boolean,
+    /** Grösse in Byte der zu übertragenden Datei (nur Fotoprofile); null = unbekannt */
+    val size: Long? = null,
+    /** Video (auch das Video eines Live-Fotos), für die Summe je Typ der Simulation */
+    val video: Boolean = false,
+)
 
 /**
  * Führt einen Sync-Lauf für EIN Profil aus.
@@ -177,6 +183,8 @@ class SyncEngine(
         val bytesDone = AtomicLong()
         /** Bytes der gerade laufenden Uploads (MediaStore-ID -> Bytes) */
         val inflight = ConcurrentHashMap<Long, Long>()
+        /** Tatsächlicher Zielname hochgeladener Dateien (MediaStore-ID -> Name, z. B. bild_2.jpg) für die Protokollzeile (SYNC-20261125-576) */
+        val finalNames = ConcurrentHashMap<Long, String>()
         val stop = AtomicBoolean(false)
         /** Schützt Ordnerlisten und reservierte Namen (Namensvergabe bild_2, bild_3 …) */
         val nameLock = Mutex()
@@ -286,6 +294,11 @@ class SyncEngine(
                 else throw e
             }
             if (!dryRun) smb?.let { if (EncryptionAuto.afterOpen(context, profile, it)) log("I", Msg.of(R.string.eng_enc_auto_required)) }
+            // SYNC-20261122-558: Rückfall ohne Signierung, je Profil nur einmal warnen
+            if (!dryRun) smb?.let {
+                if (it.signingFallback && !it.isEncrypted && com.sync2pc.app.smb.SigningStatus.fallbackWarningDue(profile))
+                    log("W", Msg.of(R.string.eng_sign_fallback))
+            }
             val layout = profile.layout()
             val countries = CountryLookup.get(context)
             // Länder nur für Strukturen mit Land (SYNC-20261117-454)
@@ -314,6 +327,11 @@ class SyncEngine(
             val decisions = LinkedHashMap<String, DecisionAcc>()
             if (!dryRun) dao.deleteDecisionsOfProfile(profile.id)
 
+            // SYNC-20261125-583: Zusatzebenen unter der Struktur (nur Fotoprofile mit Datumsstruktur)
+            val extraDepth = profile.extraDepth()
+            val sourceFolders = profile.folders()
+            val sourceNames = if (profile.extraSource()) ExtraFolders.sourceNames(sourceFolders) else emptyMap()
+
             /** Analyse + Zielordner. Liefert einen Auftrag oder null (Entscheidung nötig / Vorschau). */
             suspend fun plan(item: MediaItem): Job? {
                 // FLAT («Struktur beibehalten», Konzept -450 Punkt 4): keine Datums-/Länderanalyse, keine Rückfrage,
@@ -321,7 +339,7 @@ class SyncEngine(
                 if (!layout.analysesDate) {
                     val folder = TargetResolver.flatFolder(item.relativePath)
                     return if (dryRun || offline) {
-                        preview += PreviewEntry(shownFolder(folder), item.displayName, false)
+                        preview += PreviewEntry(shownFolder(folder), item.displayName, false, item.size, item.isVideo)
                         null
                     } else Job(item, folder)
                 }
@@ -345,16 +363,25 @@ class SyncEngine(
                         if (acc.samples.size < 8) acc.samples += item.uri.toString()
                         waiting++
                         if (dryRun) preview += PreviewEntry(
-                            (if (month == 0) "" else "${info.year}\\") + "? (${res.defaultName})", item.displayName, true)
+                            (if (month == 0) "" else "${info.year}\\") + "? (${res.defaultName})", item.displayName, true, item.size, item.isVideo)
                         null
                     }
                     is TargetResolver.Resolution.Folder -> {
+                        // SYNC-20261125-583: Zusatzebenen (Quelle, dann Typ) unter dem Ordner der Struktur; beide aus = unverändert
+                        val full = if (extraDepth == 0) res.path else resolver.withExtras(
+                            res.path,
+                            if (profile.extraSource()) ExtraFolders.sourceOf(item.relativePath, sourceFolders)?.let { sourceNames[it] } else null,
+                            if (profile.extraType()) ExtraFolders.typeAliases(
+                                ExtraFolders.isVideoFolder(item.isVideo, partner != null && !partner.isVideo),
+                                str(if (ExtraFolders.isVideoFolder(item.isVideo, partner != null && !partner.isVideo)) R.string.folder_type_videos else R.string.folder_type_photos),
+                            ) else null,
+                        )
                         // Ordner gilt ab jetzt als vorhanden (wird vom Worker angelegt)
-                        resolver.folderCreated(res.path)
+                        resolver.folderCreated(full)
                         if (dryRun || offline) {
-                            preview += PreviewEntry(res.path, item.displayName, false)
+                            preview += PreviewEntry(full, item.displayName, false, item.size, item.isVideo)
                             null
-                        } else Job(item, res.path, resolver.siblingFolders(info.year, info.month, res.path))
+                        } else Job(item, full, resolver.siblingFolders(info.year, info.month, res.path, extraDepth, full))
                     }
                 }
             }
@@ -531,7 +558,7 @@ class SyncEngine(
                             val folderRel = shownFolder(job.folder)
                             if (uploaded) {
                                 sh.uploaded.incrementAndGet()
-                                log("I", "↑ ${item.displayName} → $folderRel")
+                                log("I", "↑ ${sh.finalNames.remove(item.id) ?: item.displayName} → $folderRel")
                             } else {
                                 sh.skipped.incrementAndGet()
                                 // Nicht jede Datei einzeln protokollieren: Zusammenfassung pro Ordner
@@ -553,7 +580,7 @@ class SyncEngine(
                                 throw e // Netz wirklich weg -> Lauf unterbrechen, Datei folgt beim nächsten Sync
                             }
                             sh.failed.incrementAndGet()
-                            log("E", "✗ ${item.displayName}: ${shortError(e)}")
+                            log("E", Msg.of(R.string.eng_file_failed, item.displayName, fileErrorMsg(e)))
                             break
                         }
                     }
@@ -749,12 +776,13 @@ class SyncEngine(
             uploadIdentities.remove(idKey)
 
             // Prüfung nach Stufe (0.9.0): immer die Grösse, ab "Wenig" zusätzlich die Prüfsumme der Zieldatei
-            // (Pflicht, wenn gelöscht werden soll). "Aus" gilt nicht als verifiziert.
+            // (Pflicht, wenn gelöscht werden soll). SYNC-20261122-556: [Profile.verify] liefert nie mehr OFF (Altwert wirkt als "Wenig");
+            // die OFF-Zweige bleiben nur als Absicherung (OFF gilt nicht als verifiziert).
             var verified = false
             val level = profile.verify()
             val remoteSize = smb.fileSize(finalPath)
             val sameContent = when (level) {
-                VerifyLevel.OFF -> true
+                VerifyLevel.OFF -> true // Altwert-Absicherung, wird nicht erreicht
                 VerifyLevel.LOW -> smb.partialHash(finalPath, item.size) == lh()
                 else -> smb.levelHash(finalPath, item.size, level.code) == localLevelHash(item, level.code)
             }
@@ -769,6 +797,7 @@ class SyncEngine(
             if (level != VerifyLevel.OFF) verified = true
             // Teil-Hash (LOW) immer ablegen, auch ab Stufe "Mittel" (vorher null): "Speicher freigeben" vergleicht damit
             record(item, finalPath, lh(), verified)
+            sh.finalNames[item.id] = candidate
             ok = true
             return true
         } finally {

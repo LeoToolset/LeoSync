@@ -1,5 +1,6 @@
 package com.sync2pc.app.ui
 
+import androidx.compose.ui.platform.testTag
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -55,7 +56,7 @@ fun BackupSection() {
     var includeSync by rememberSaveable { mutableStateOf(true) }
     var pw1 by rememberSaveable { mutableStateOf("") }
     var pw2 by rememberSaveable { mutableStateOf("") }
-    val createDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+    val createDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BackupManager.EXPORT_MIME)) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         busy = str(R.string.backup_exporting)
         scope.launch {
@@ -146,10 +147,11 @@ fun BackupSection() {
     // --- Anzeige ---------------------------------------------------------------------
     SectionCard(str(R.string.backup_title)) {
         Hint(str(R.string.backup_hint))
+        HintMore(str(R.string.backup_move_hint)) // SYNC-20261126-589 E3: Handywechsel
         // Knöpfe untereinander, gleich breit (bei grosser Schrift nie im Wort umgebrochen)
         Column(androidx.compose.ui.Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(modifier = androidx.compose.ui.Modifier.fillMaxWidth(), enabled = busy == null, onClick = { exportDialog = true }) { Text(str(R.string.backup_export)) }
-            OutlinedButton(modifier = androidx.compose.ui.Modifier.fillMaxWidth(), enabled = busy == null, onClick = { openDoc.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) {
+            OutlinedButton(modifier = Modifier.testTag("nav_einstellungen_diagnose_exportieren").fillMaxWidth(), enabled = busy == null, onClick = { exportDialog = true }) { Text(str(R.string.backup_export)) }
+            OutlinedButton(modifier = Modifier.testTag("nav_einstellungen_diagnose_importieren").fillMaxWidth(), enabled = busy == null, onClick = { openDoc.launch(arrayOf("application/octet-stream", "application/json", "text/plain", "*/*")) }) {
                 Text(str(R.string.backup_import))
             }
         }
@@ -159,8 +161,8 @@ fun BackupSection() {
     if (exportDialog) {
         val mismatch = pw1 != pw2
         AlertDialog(
-            onDismissRequest = { exportDialog = false },
-            title = { Text(str(R.string.backup_export_title)) },
+            modifier = Modifier.navRoot(), onDismissRequest = { exportDialog = false },
+            title = { Text(str(R.string.backup_export_title), modifier = Modifier.testTag("nav_sicherung_export_titel")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SwitchRow(str(R.string.backup_include_sync), includeSync,
@@ -174,19 +176,19 @@ fun BackupSection() {
                 }
             },
             confirmButton = {
-                TextButton(enabled = pw1.isEmpty() || !mismatch, onClick = {
+                TextButton(modifier = Modifier.testTag("nav_sicherung_export_bestaetigen"), enabled = pw1.isEmpty() || !mismatch, onClick = {
                     exportDialog = false
                     createDoc.launch(BackupManager.suggestedFileName())
                 }) { Text(str(R.string.backup_choose_file)) }
             },
-            dismissButton = { TextButton(onClick = { exportDialog = false; pw1 = ""; pw2 = "" }) { Text(str(R.string.common_cancel)) } },
+            dismissButton = { TextButton(onClick = { exportDialog = false; pw1 = ""; pw2 = "" }, modifier = Modifier.testTag("nav_sicherung_export_abbrechen")) { Text(str(R.string.common_cancel)) } },
         )
     }
 
     if (askPassword) {
         AlertDialog(
-            onDismissRequest = { askPassword = false; importJson = null },
-            title = { Text(str(R.string.backup_password)) },
+            modifier = Modifier.navRoot(), onDismissRequest = { askPassword = false; importJson = null },
+            title = { Text(str(R.string.backup_password), modifier = Modifier.testTag("nav_sicherung_passwort_titel")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Hint(str(R.string.backup_ask_password_hint))
@@ -195,10 +197,10 @@ fun BackupSection() {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { askPassword = false; importJson?.let { parse(it, importPw) } }) { Text(str(R.string.profile_next)) }
+                TextButton(onClick = { askPassword = false; importJson?.let { parse(it, importPw) } }, modifier = Modifier.testTag("nav_sicherung_passwort_bestaetigen")) { Text(str(R.string.profile_next)) }
             },
             dismissButton = {
-                TextButton(onClick = { askPassword = false; importJson?.let { parse(it, null) } }) { Text(str(R.string.backup_without_password_button)) }
+                TextButton(onClick = { askPassword = false; importJson?.let { parse(it, null) } }, modifier = Modifier.testTag("nav_sicherung_passwort_ohne")) { Text(str(R.string.backup_without_password_button)) }
             },
         )
     }
@@ -206,8 +208,8 @@ fun BackupSection() {
     parsed?.let { b ->
         val c = b.content
         AlertDialog(
-            onDismissRequest = { parsed = null; importJson = null },
-            title = { Text(str(R.string.backup_import_title)) },
+            modifier = Modifier.navRoot(), onDismissRequest = { parsed = null; importJson = null },
+            title = { Text(str(R.string.backup_import_title), modifier = Modifier.testTag("nav_sicherung_import_titel")) },
             text = {
                 // SYNC-20261111-239 Punkt 1: Die Warnung zu «Ersetzen» steht oben, fest und nie wegscrollend, in der Fehlerfarbe;
                 // die Angaben zum Backup scrollen darunter (sonst liegt sie bei Schrift 2,0 ausserhalb des sichtbaren Bereichs)
@@ -244,9 +246,9 @@ fun BackupSection() {
             // deshalb in der Fehlerfarbe. Drei Knöpfe gestapelt, je volle Breite (SYNC-20261111-176 R1).
             confirmButton = {
                 DialogButtonColumn {
-                    StackedButton(str(R.string.common_cancel)) { parsed = null; importJson = null }
-                    StackedButton(str(R.string.profile_add)) { runImport(b, replace = false) }
-                    StackedButton(str(R.string.backup_replace), MaterialTheme.colorScheme.error) { runImport(b, replace = true) }
+                    StackedButton(str(R.string.common_cancel), modifier = Modifier.testTag("nav_sicherung_import_abbrechen")) { parsed = null; importJson = null }
+                    StackedButton(str(R.string.profile_add), modifier = Modifier.testTag("nav_sicherung_import_hinzufuegen")) { runImport(b, replace = false) }
+                    StackedButton(str(R.string.backup_replace), MaterialTheme.colorScheme.error, Modifier.testTag("nav_sicherung_import_ersetzen")) { runImport(b, replace = true) }
                 }
             },
         )
@@ -254,10 +256,10 @@ fun BackupSection() {
 
     result?.let { msg ->
         AlertDialog(
-            onDismissRequest = { result = null },
-            title = { Text(str(R.string.backup_import_done)) },
+            modifier = Modifier.navRoot(), onDismissRequest = { result = null },
+            title = { Text(str(R.string.backup_import_done), modifier = Modifier.testTag("nav_sicherung_import_fertig_titel")) },
             text = { Text(msg) },
-            confirmButton = { TextButton(onClick = { result = null }) { Text(str(R.string.common_ok)) } },
+            confirmButton = { TextButton(onClick = { result = null }, modifier = Modifier.testTag("nav_sicherung_import_fertig_bestaetigen")) { Text(str(R.string.common_ok)) } },
         )
     }
 }

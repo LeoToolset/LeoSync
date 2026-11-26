@@ -21,6 +21,14 @@ object MirrorPlanner {
      */
     data class Decision(val kind: PlanKind, val trashOther: Boolean = false, val overruledDeletion: Boolean = false)
 
+    /** Mindestabstand der Änderungszeiten, ab dem «neuere Datei» automatisch entscheidet (R-K1): 2 Minuten */
+    const val NEWER_TOLERANCE_MS = 120_000L
+
+    /** Darf der Zeitvergleich allein entscheiden? Nur mit Sync-Stand, beide Zeiten > 0 und Abstand >= [NEWER_TOLERANCE_MS]. */
+    fun newerIsReliable(localModified: Long, remoteModified: Long, hasState: Boolean): Boolean =
+        hasState && localModified > 0 && remoteModified > 0 &&
+            Math.abs(localModified - remoteModified) >= NEWER_TOLERANCE_MS
+
     suspend fun decide(
         l: LocalEntry?, r: RemoteEntry?, st: MirrorState?,
         dir: SyncDirection, propagate: Boolean, conflictNewer: Boolean, keepVersions: Boolean,
@@ -64,7 +72,9 @@ object MirrorPlanner {
                 SyncDirection.UPLOAD -> Decision(PlanKind.UPLOAD, trashOther = true)
                 SyncDirection.DOWNLOAD -> Decision(PlanKind.DOWNLOAD, trashOther = true)
                 SyncDirection.BOTH ->
-                    if (conflictNewer) {
+                    // R-K1 (SYNC-20261122-554): «neuere Datei» entscheidet nur mit Sync-Stand, gültigen Zeiten und deutlichem
+                    // Abstand (Uhren von Handy und PC, Kopierzeit auf dem Handy); sonst wie «fragen»
+                    if (conflictNewer && newerIsReliable(l.modified, r.modified, st != null)) {
                         if (l.modified >= r.modified) Decision(PlanKind.UPLOAD, trashOther = true)
                         else Decision(PlanKind.DOWNLOAD, trashOther = true)
                     } else Decision(PlanKind.CONFLICT)

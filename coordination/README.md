@@ -1,4 +1,4 @@
-# Koordinationsrichtlinie – sechs Chat-Rollen
+# Koordinationsrichtlinie – sieben Chat-Rollen
 
 Verbindliche, zentrale Referenz für die Zusammenarbeit der Chat-Rollen. Dezentrales Markdown-System ohne automatische Kommunikation zwischen den Chats. **Geschrieben wird ausschliesslich über `tools\Auftrag.ps1`** (§13; globale Sperre, atomares Schreiben, Sicherung, Protokoll, DEC-264); das Skript bildet diese Richtlinie ab und erzeugt Index und Posteingänge. Es ersetzt nicht die Freigabe durch den Benutzer (Inhaber).
 
@@ -17,7 +17,7 @@ coordination/
 ├── TASK-INDEX.md    erzeugt: aktive Aufträge, eine Zeile je Auftrag, plus Zähler „Letzte vergebene Nummer“
 ├── TASK-HANDOVER.md nur Verweisdatei (Altbestand bis 2026-11-09)
 ├── inbox/           erzeugt: je Rolle ein Posteingang, nur Verweiszeilen auf aktive Aufträge
-│   project-manager.md · architecture.md · development.md · qa-testing.md · documentation.md · ux-designer.md
+│   project-manager.md · architecture.md · development.md · qa-testing.md · documentation.md · ux-designer.md · release.md
 ├── tasks/           eine Markdown-Datei je Auftrag, nach Status sortiert
 │   OPEN/ · IN_PROGRESS/ · BLOCKED/ · COMPLETED/   (COMPLETED enthält auch CANCELLED, schreibgeschützt)
 ├── .history/        Skript: Sicherung jeder Altfassung je ID (höchstens 20)
@@ -41,6 +41,7 @@ Jeder Auftrag hat **genau eine verantwortliche Rolle: den Empfänger**. Andere R
 | QA & Testing (`qa-testing`) | Prüfurteil (funktional) | Prüfberichte | funktionale Qualität, Regressionen, Datenintegrität |
 | Documentation (`documentation`) | Struktur und Konsistenz der Doku | zentrale Dokumentation | Doku gegen Implementierung |
 | UX-Specialist (`ux-designer`) | Designvorschläge (Freigabe: Benutzer) | Designvorgaben, Varianten, Vorschauen | Benutzerfreundlichkeit, UX-Review im Emulator |
+| Release (`release`) | Freigabeempfehlung für ein Release (Freigabe: Benutzer) | Release-Build, bereinigtes Spiegeln in den GitHub-Klon | Release-Bereitschaft (Version, Patchnotes, offene Aufträge, Doku-Stand, persönliche Daten) |
 
 **Project Manager:** Ansprechpartner und Koordinator des Benutzers – kein fachlicher Vorgesetzter, keine Durchlaufstation. Er nimmt Benutzeraufträge entgegen, zerlegt und verteilt sie, priorisiert, erkennt Abhängigkeiten und holt Freigaben ein. Er bezieht nur die tatsächlich nötigen Rollen ein und gibt Aufgaben nicht pauschal an Development, wenn zuerst Architektur-, UX- oder Doku-Arbeit nötig ist. Über interne Fachübergaben wird er nicht informiert; erneut einbezogen wird er nur, wenn der Benutzer eine neue Koordinationsentscheidung braucht oder ihm einen Auftrag gibt.
 
@@ -52,8 +53,11 @@ Jeder Auftrag hat **genau eine verantwortliche Rolle: den Empfänger**. Andere R
 | Absender | Zulässige Empfänger |
 |---|---|
 | Benutzer | jede Rolle (direkt im Chat der Rolle; Absender „Benutzer“) |
-| Project Manager | Architecture, Development, QA, Documentation, UX |
-| Architecture, Development, QA, Documentation, UX | jede andere Fachrolle; Project Manager **nur** bei Koordinationsbedarf |
+| Project Manager | Architecture, Development, QA, Documentation, UX, Release |
+| Architecture, Development, QA, Documentation, UX, Release | jede andere Fachrolle; Project Manager **nur** bei Koordinationsbedarf |
+| jede Rolle | Rollen anderer Leo-Produkte als `Produkt:Rolle` (z. B. `LeoXplorer:Entwicklung`), Projektkoordinator als `PK` (unten) |
+
+**Aufträge an andere Leo-Produkte** (seit 2026-11-26; Register `Leo/projekte.json`, Pflege: Projektkoordinator): **direkt** an die zuständige Rolle des anderen Produkts, ohne Umweg über PM oder PK, wenn dort ein eigenständiges Ergebnis nötig ist (z. B. Schnittstelle, gemeinsames Format, Fehler im anderen Produkt). Ist die Rolle unklar, an `<Produkt>:PM`. An den Projektkoordinator (`-An PK`) nur: neues Produkt, Priorität über mehrere Produkte, neue produktübergreifende Schnittstelle. Den Auftrag legt das Skript des Zielprodukts an (dessen ID und Regeln); im eigenen Posteingang erscheinen Aufträge anderer Produkte mit Absender `Produkt:Rolle`. Rollen anderer Produkte dürfen hier nur Aufträge anlegen, eigene Aufträge ergänzen (`aendern`) oder abbrechen und lesen.
 
 **Koordinationsbedarf** (einziger Grund für Aufträge an den PM): neue oder geänderte Anforderung ausserhalb des Auftrags, Priorität/Reihenfolge mehrerer Aufträge, Planung über mehrere Rollen. **Kein** Grund: Ergebnisrückmeldung, Abschlussmeldung, Fehlerbericht, UX-Review, Doku-Bedarf, Benutzerfreigabe (diese legt die zuständige Rolle dem Benutzer direkt vor, §8).
 
@@ -108,6 +112,9 @@ Typische direkte Übergaben:
 | QA | Development | Fehler, Testlücken, nötige Korrekturen |
 | QA | nächste zuständige Rolle | bestandene Prüfung, wenn ein weiterer Schritt folgt (sonst nur COMPLETED) |
 | Documentation | Development / Architecture / UX / QA | fehlende oder widersprüchliche Angaben |
+| Release | Development | Build-Fehler, Fund der Sperrliste oder der Schlussprüfung beim Spiegeln |
+| Release | Documentation | Versionswechsel durch den Builder, Platzhalter in `PATCHNOTES.md`, Abweichungen aus `Docs-Check.ps1` |
+| Release | QA | fehlende Prüfung der Release-Version |
 
 **Ablauf bei grösseren UI-Änderungen** (nur nötige Schritte): PM verteilt → UX analysiert und schlägt vor → Architecture bewertet bei Bedarf → Benutzer gibt Design frei → Development implementiert → Development übergibt an QA und UX → QA prüft funktional, UX prüft im Emulator → Documentation aktualisiert. Ist eine freigegebene UX-Vorgabe technisch nicht oder nur eingeschränkt umsetzbar, dokumentiert Development das und klärt es direkt mit UX (und bei Bedarf Architecture); freigegebene wesentliche Designentscheidungen werden nie stillschweigend geändert, eine Änderung braucht erneut die Benutzerfreigabe.
 
@@ -117,7 +124,7 @@ Freigeben kann nur der Benutzer; keine Rolle ersetzt oder unterstellt eine Freig
 - wesentliche Designänderungen (Designvorschläge sind bis zur Freigabe nur Vorschläge);
 - Änderungen an sicherheits- oder datenverlustkritischen Abläufen (Löschen, Ersetzen, Papierkorb, Wiederherstellen, Schutzbremse, Konflikte);
 - potenziell datenverändernde oder destruktive Aktionen ausserhalb der Testdaten;
-- Builds (`CLAUDE.md` §1; Ausnahme: Debug-/Test-Builds, Tests und Emulator-Installationen durch QA & Testing sind ohne Einzelfreigabe erlaubt, Release-Builds nicht) und Änderungen am Regelwerk (`CLAUDE.md`, diese Richtlinie, Rollenprompts, Skills, Agents);
+- Builds (`CLAUDE.md` §1; Ausnahmen: Debug-/Test-Builds, Tests und Emulator-Installationen durch QA & Testing sind ohne Einzelfreigabe erlaubt; den Release-Build führt die Rolle Release nach einem Release-Wunsch des Benutzers aus, dieser Wunsch ist die Freigabe für den Lauf), das Spiegeln in den GitHub-Klon (Rolle Release, Zustimmung des Benutzers zum Probelauf) und Änderungen am Regelwerk (`CLAUDE.md`, diese Richtlinie, Rollenprompts, Skills, Agents);
 - alles, wofür `CLAUDE.md` oder `docs/DECISIONS.md` eine Freigabe verlangt.
 
 Die zuständige Fachrolle legt die Entscheidung dem Benutzer **direkt** in ihrem Chat vor (kompakt: Ziel, Lösung bzw. Varianten, Auswirkungen, Risiken, Empfehlung); der PM ist keine Zwischenstation. Vermerk im Feld „Benutzerfreigabe“: `erteilt <Datum>, <was>, <wo erteilt: Chat der Rolle>` (beim Erstellen `-Freigabe "…"`, später `aendern -Feld Benutzerfreigabe -Wert "…"`; nicht verwechseln mit dem Parameter `-Benutzerfreigabe`, §13). Wartet eine Aufgabe länger auf die Freigabe, BLOCKED mit der Frage. Ergebnisse dürfen vor der Freigabe weitergegeben werden (z. B. Analyse an UX); die freigabepflichtige **Umsetzung** beginnt erst danach.
@@ -172,7 +179,7 @@ Weitere Felder bei Bedarf ergänzen:
 Vollständige Referenz; das Skript muss dafür nicht gelesen werden. Kurzfassung für den Alltag: `CLAUDE.md` §10. Parameter und Beispiele zeigt auch das Skript selbst: `Auftrag.ps1 -Help` (Übersicht) bzw. `Auftrag.ps1 <Befehl> -Help` (Alias `-Hilfe`).
 
 **Aufruf** (PowerShell-Werkzeug, Projektwurzel): `powershell -NoProfile -ExecutionPolicy Bypass -File tools\Auftrag.ps1 <Befehl> -Rolle <eigene Rolle> …`. In den Beispielen steht `Auftrag.ps1` für diesen ganzen Aufruf.
-- `-Rolle` (Pflicht bei schreibenden Befehlen): `PM`, `Architecture`, `Development`, `QA`, `Documentation`, `UX`, `Benutzer` (Langformen wie „QA & Testing“ gehen auch). Immer die Rolle des eigenen Chats; Agents verwenden die Rolle des aufrufenden Chats.
+- `-Rolle` (Pflicht bei schreibenden Befehlen): `PM`, `Architecture`, `Development`, `QA`, `Documentation`, `UX`, `Release`, `Benutzer` (Langformen wie „QA & Testing“ gehen auch). Immer die Rolle des eigenen Chats; Agents verwenden die Rolle des aufrufenden Chats.
 - `-Id`: volle ID oder nur die Nummer (`-Id 259`).
 - `-WhatIf`: zeigt die geplante Änderung und Warnungen (bei `erstellen` auch den ganzen Inhalt), schreibt nichts. `-Json`: Ausgabe als JSON, nur für maschinelle Auswertung (länger).
 - Ausgabe: eine Erfolgszeile, ggf. `WARNUNG:`- und `FEHLER:`-Zeilen. **Nach Exit-Code 0 nichts nachlesen** (weder Task-Datei noch Index noch Posteingang); Warnungen beachten.
@@ -186,6 +193,9 @@ Vollständige Referenz; das Skript muss dafür nicht gelesen werden. Kurzfassung
 | `aendern` | Feld setzen/ergänzen oder Abschnitt anhängen | **`-Id`** und entweder **`-Feld "<Feldname>"`** mit `-Wert "…"` oder `-Eingabe` (optional `-Anhaengen`, `-Notiz`) oder **`-Abschnitt "<Titel>"`** mit **`-Eingabe`** | Empfänger für die eigene Arbeit; andere Rollen nur für Ergänzungen nach dieser Richtlinie (Antwort auf Offene Fragen, Freigabe-Vermerk, Ergänzung statt Dublette §3, Vermerk von Documentation) |
 | `liste` | Überblick, nur lesend | mit `-Rolle` (ohne `-An`): eigener Posteingang, Standard OPEN,IN_PROGRESS,BLOCKED; ohne `-Rolle` (oder `-Rolle Benutzer`) bzw. mit `-An`: alle bzw. die genannte Rolle, Standard OPEN,IN_PROGRESS (BLOCKED gezählt). Filter `-An`, `-Von`, `-Status` (mehrere mit Komma; `Alle`), `-Prio`, `-Text` (Volltext), `-IdVon`/`-IdBis` (Nummern), `-Seit`/`-Bis` (Erstellt am, `yyyy-MM-dd`); `-MitDateien` zeigt zusätzlich „Betroffene Dateien“ (Gruppieren ohne Task-Dateien zu lesen) | alle |
 | `check` | Konsistenzprüfung, nur lesend; `-Fix` repariert (§10) | `-Fix` braucht `-Rolle`; Fehler einzeln, Hinweise (Altformat, ohne Handlungsbedarf) nur gezählt, einzeln mit `-Details` | alle |
+| `rolle` | voller Name einer eigenen Rolle, nur lesend (für Aufrufe aus anderen Produkten) | **`-Rolle`** | alle |
+
+**Andere Leo-Produkte (§3):** `erstellen -An <Produkt>:<Rolle>` (Rollenname wie im Zielprodukt, Kurzformen gehen; `-An PK` für den Projektkoordinator) ruft das Skript des Zielprodukts auf; dessen Meldungen erscheinen mit `[Produkt]`, Exit-Codes wie oben (z. B. 3: Dublette dort). `liste -Rolle <R> -Extern` zeigt zusätzlich die eigenen aktiven Aufträge in allen anderen Produkten (ein Aufruf). Eigenen Auftrag dort ergänzen oder abbrechen: `..\<Produkt>\tools\Auftrag.ps1 aendern|status -Rolle LeoSync:<Rolle> …`. Ist `Leo/projekte.json` ungültig oder fehlt sie, gibt es nur eigene Rollen (Warnung). Produktspezifisches (ID-Präfix, Rollen, Kurznamen) steht im Produktblock oben im Skript.
 
 **Regeln für `aendern`:** Jede Änderung schreibt automatisch eine Verlaufszeile. Ersetzt wird der Feldwert (fehlt das Feld, wird es eingefügt); immer angehängt werden Bearbeitungsverlauf, Durchgeführte Arbeiten, Tests und Ergebnisse, Offene Fragen; `-Anhaengen` hängt auch an andere Felder an. Nicht änderbar: ID/Titel, Status, Absender, Empfänger, Erstellt am, Übernahmebestätigung, Abgeschlossen am. Bei COMPLETED/CANCELLED nur Anhängen (`-Anhaengen` oder Anhängefelder) und `-Abschnitt`. `-Feld Bearbeitungsverlauf -Wert "x"` ergibt die Verlaufszeile „<Datum> <Rolle>: x“. Feldnamen wie in §12 oder die Kurznamen `Aufgabe`, `Ergebnis`, `Dateien`, `Kontext`, `UX`, `Freigabe`, `Prio`, `Arbeiten`, `Risiken`, `Fragen`, `Verlauf`; Umlaute oder ae/oe/ue, Gross-/Kleinschreibung egal.
 

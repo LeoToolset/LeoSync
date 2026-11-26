@@ -23,6 +23,16 @@ object ContentCompare {
      * @param hashLocal Hash der Handy-Datei (über [PartialHash.comparison]), wird nur bei gleicher Grösse aufgerufen
      * @param hashRemote Hash der PC-Datei
      */
+    /** Ergebnis eines Vergleichs, der auch «abgebrochen» kennt (SYNC-20261122-555): ABORTED ist weder gleich noch ungleich */
+    enum class Verdict { SAME, DIFFERENT, ABORTED }
+
+    /** Wie [same], aber ein [HashAbortedException] wird zu [Verdict.ABORTED]; Abbruch (Coroutine) und Netzwerkfehler gehen weiter nach aussen */
+    fun verdict(localSize: Long, remoteSize: Long, hashLocal: () -> String, hashRemote: () -> String): Verdict = try {
+        if (same(localSize, remoteSize, hashLocal, hashRemote)) Verdict.SAME else Verdict.DIFFERENT
+    } catch (e: HashAbortedException) {
+        Verdict.ABORTED
+    }
+
     fun same(localSize: Long, remoteSize: Long, hashLocal: () -> String, hashRemote: () -> String): Boolean {
         if (localSize != remoteSize) return false
         return try {

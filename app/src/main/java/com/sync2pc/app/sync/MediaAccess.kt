@@ -105,6 +105,14 @@ object MediaAccess {
         else -> PhoneNow.Gone
     }
 
+    /**
+     * SYNC-20261125-572: Die Meldung des letzten Laufs («nur ausgewählte Fotos …», «Medienzugriff fehlt») ist nach erteiltem vollem
+     * Zugriff überholt und wird nicht mehr angezeigt, auch wenn noch kein neuer Lauf sie ersetzt hat. [keys] = Schlüssel der
+     * Laufmeldung ([Msg.keys]); ohne vollen Zugriff bleibt sie stehen. Nur Anzeige, der Zugriff selbst wird im Lauf neu geprüft.
+     */
+    fun runMessageObsolete(keys: Set<String>?, level: MediaAccessLevel): Boolean =
+        level == MediaAccessLevel.FULL && keys != null && (KEY_NONE in keys || KEY_PARTIAL in keys)
+
     internal const val KEY_NONE = "err_media_access_none"
     internal const val KEY_PARTIAL = "err_media_access_partial"
 }

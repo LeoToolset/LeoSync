@@ -296,7 +296,7 @@ Fall 6 'Aenderung am Skript vorbei zwischen Lesen und Ersetzen: Exit 3, nichts g
 # ------------------------------------------------------------------ Fall 7
 Fall 7 'Berechtigungen: Wechsel x Rollen, mit und ohne -Benutzerfreigabe' {
     $w = New-Wurzel 'f7'
-    $roles = @('Project Manager', 'Architecture', 'Development', 'QA & Testing', 'Documentation', 'UX-Specialist', 'Benutzer')
+    $roles = @('Project Manager', 'Architecture', 'Development', 'QA & Testing', 'Documentation', 'UX-Specialist', 'Release', 'Benutzer')
     # Empfaenger Development, Absender QA & Testing
     $bad = @()
     foreach ($ro in $roles) {
@@ -745,6 +745,126 @@ Fall 17 '-Eingabe ohne stillen Verlust, -Help, Pfade mit * in der Dublettenpruef
     $l = RunJson $w @('liste', '-Rolle', 'Development', '-MitDateien')
     $hit = @($l.J.daten | Where-Object { $_.id -eq $m1.J.ids[0] })
     Check 'liste -MitDateien: Dateien in Ausgabe und JSON' ($l.Exit -eq 0 -and $hit.Count -eq 1 -and $hit[0].betroffeneDateien -eq 'app/Neu.kt' -and ((@($l.J.meldungen) -join "`n") -match '    Dateien: app/Neu\.kt')) $l.Out
+}
+
+# ------------------------------------------------------------------ Fall 18 (Hilfen)
+# Portfolio-Sandbox: <Arbeitsordner>\<name>\projekte.json, Leo (Wurzel, Praefix LEO, Rolle Projektkoordinator),
+# Alpha (Kopie unveraendert, SYNC) und Beta (Praefix BETA); jedes Projekt mit eigener Skriptkopie unter tools\.
+function New-PortfolioProjekt([string]$dir, [string]$praefix, [bool]$pk) {
+    foreach ($d in @('coordination\tasks\OPEN', 'coordination\tasks\IN_PROGRESS', 'coordination\tasks\BLOCKED', 'coordination\tasks\COMPLETED', 'coordination\inbox', 'tools')) { [void](New-Item -ItemType Directory -Path (Join-Path $dir $d) -Force) }
+    $src = [IO.File]::ReadAllText($Script, $Utf8)
+    if ($praefix -ne 'SYNC') { $src = $src.Replace("`$Praefix = 'SYNC'", "`$Praefix = '$praefix'") }
+    if ($pk) {
+        $i = $src.IndexOf('$Roles = @(')
+        $j = $src.IndexOf('# ================================================================ Ende Produktblock')
+        if ($i -lt 0 -or $j -lt $i) { throw 'Produktblock nicht gefunden' }
+        $neu = "`$Roles = @('Projektkoordinator')`n`$InboxOf = @{ 'Projektkoordinator' = 'projektkoordinator' }`n`$RoleMuster = [ordered]@{ '^(pk|projektkoordinator)(\b|`$)' = 'Projektkoordinator' }`n"
+        $src = $src.Substring(0, $i) + $neu + $src.Substring($j)
+    }
+    [IO.File]::WriteAllText((Join-Path $dir 'tools\Auftrag.ps1'), $src, $Utf8)
+}
+function New-Portfolio([string]$name, [string]$register) {
+    $p = Join-Path $Arbeitsordner $name
+    if (Test-Path $p) { Remove-Item $p -Recurse -Force }
+    New-PortfolioProjekt $p 'LEO' $true
+    New-PortfolioProjekt (Join-Path $p 'Alpha') 'SYNC' $false
+    New-PortfolioProjekt (Join-Path $p 'Beta') 'BETA' $false
+    New-PortfolioProjekt (Join-Path $p 'Delta') 'DELTA' $false
+    [IO.File]::WriteAllText((Join-Path $p 'projekte.json'), $register, $Utf8)
+    return $p
+}
+function RunP([string]$dir, [string[]]$a) {
+    $all = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $dir 'tools\Auftrag.ps1')) + $a + @('-Json')
+    $out = & powershell @all
+    $txt = ($out -join "`n")
+    $j = $null; try { $j = $txt | ConvertFrom-Json } catch { }
+    return [pscustomobject]@{ Exit = $LASTEXITCODE; Out = $txt; J = $j }
+}
+function Get-Anzahl([string]$coord) { return @(Get-ChildItem (Join-Path $coord 'tasks') -Recurse -File -Filter '*.md').Count }
+
+Fall 18 'Auftraege zwischen Projekten (projekte.json, Projekt:Rolle)' {
+    $reg = '{ "Projekte": [ { "Projekt": "Leo", "Verzeichnis": "coordination", "Rollen": [ { "Rolle": "Projektkoordinator", "Kurz": "PK" } ] },' +
+    ' { "Projekt": "Alpha", "Verzeichnis": "Alpha\\coordination" }, { "Projekt": "Beta", "Verzeichnis": "Beta\\coordination" } ] }'
+    $p = New-Portfolio 'f18' $reg
+    $leo = $p; $al = Join-Path $p 'Alpha'; $be = Join-Path $p 'Beta'; $de = Join-Path $p 'Delta'
+    $empf = U 'Empf\u00e4nger'
+
+    $ein = Join-Path $Arbeitsordner 'f18-ein.txt'
+    [IO.File]::WriteAllText($ein, "- An: Beta:Entwicklung`n- Titel: Pruefstand mit `"Anfuehrung`" bauen`n- Prio: HIGH`n- Begruendung: Test`n- Aufgabe: Zeile eins`n  Zeile zwei`n- Ergebnis: Bericht`n", $Utf8)
+    $r = RunP $al @('erstellen', '-Rolle', 'QA', '-Eingabe', $ein)
+    $id = ''; if ($r.J) { $id = [string]$r.J.ids[0] }
+    Check 'Alpha QA -> Beta:Entwicklung: Exit 0, ID mit Praefix BETA' ($r.Exit -eq 0 -and $id -match '^BETA-\d{8}-001$') $r.Out
+    $f = TaskFile (Join-Path $be 'coordination') $id
+    $tx = ''; if ($f) { $tx = ReadT $f }
+    Check 'Task-Datei im Zielprojekt: Absender Alpha:QA & Testing, Empfaenger Development' ($f -and $tx.Contains('- Absender: Alpha:QA & Testing') -and $tx.Contains("- ${empf}: Development")) $tx
+    Check 'Mehrzeilige Aufgabe, Anfuehrungszeichen und Begruendung uebertragen' ($tx.Contains('- Aufgabenbeschreibung: Zeile eins') -and $tx.Contains("`n  Zeile zwei") -and $tx.Contains('"Anfuehrung"') -and $tx.Contains('Begruendung HIGH: Test')) $tx
+    $ib = Join-Path $be 'coordination\inbox\development.md'
+    Check 'Posteingang Development im Zielprojekt enthaelt den Auftrag' ((Test-Path $ib) -and (ReadT $ib).Contains($id)) ''
+    Check 'Absenderprojekt ohne Task-Datei, aber mit Protokolleintrag' ((Get-Anzahl (Join-Path $al 'coordination')) -eq 0 -and (ReadT (Join-Path $al 'coordination\.audit.log')).Contains('erstellen-extern')) ''
+    Check 'Meldung mit [Beta] gekennzeichnet' ((@($r.J.meldungen) -join ' ') -match '^\[Beta\] Erstellt: BETA-') $r.Out
+
+    $l = RunP $be @('liste', '-Rolle', 'Entwicklung')
+    Check 'Beta liste -Rolle Entwicklung: Von Alpha:QA & Testing' ($l.Exit -eq 0 -and @($l.J.daten | Where-Object { $_.id -eq $id -and $_.von -eq 'Alpha:QA & Testing' }).Count -eq 1) $l.Out
+    $l = RunP $al @('liste', '-Rolle', 'QA', '-Extern')
+    Check 'Alpha liste -Extern zeigt den Auftrag mit [Beta]' ($l.Exit -eq 0 -and ((@($l.J.meldungen) -join "`n") -match ('\[Beta\] ' + [regex]::Escape($id)))) $l.Out
+
+    $r = RunP $be @('erstellen', '-Rolle', 'Development', '-An', 'PK', '-Titel', 'Frage an Koordination', '-Prio', 'LOW', '-Aufgabe', 'A', '-Ergebnis', 'E')
+    $id2 = ''; if ($r.J) { $id2 = [string]$r.J.ids[0] }
+    $tx2 = ''; $f2 = TaskFile (Join-Path $leo 'coordination') $id2; if ($f2) { $tx2 = ReadT $f2 }
+    Check 'Kurzform -An PK: in Leo mit LEO-ID, Absender Beta:Development' ($r.Exit -eq 0 -and $id2 -match '^LEO-' -and $tx2.Contains('- Absender: Beta:Development') -and $tx2.Contains("- ${empf}: Projektkoordinator")) ($r.Out + ' | ' + $tx2)
+    $r = RunP $leo @('erstellen', '-Rolle', 'PK', '-An', 'Alpha:PM', '-Titel', 'Neues Vorhaben', '-Prio', 'LOW', '-Aufgabe', 'A', '-Ergebnis', 'E')
+    $id3 = ''; if ($r.J) { $id3 = [string]$r.J.ids[0] }
+    $tx3 = ''; $f3 = TaskFile (Join-Path $al 'coordination') $id3; if ($f3) { $tx3 = ReadT $f3 }
+    Check 'Leo PK -> Alpha:PM: SYNC-ID, Absender Leo:Projektkoordinator' ($r.Exit -eq 0 -and $id3 -match '^SYNC-' -and $tx3.Contains('- Absender: Leo:Projektkoordinator') -and $tx3.Contains("- ${empf}: Project Manager")) ($r.Out + ' | ' + $tx3)
+
+    $s0 = Snapshot $p
+    $r = RunP $al @('erstellen', '-Rolle', 'QA', '-An', 'Gamma:QA', '-Titel', 'X', '-Prio', 'LOW', '-Aufgabe', 'A', '-Ergebnis', 'E')
+    Check 'Unbekanntes Projekt: Exit 1' ($r.Exit -eq 1) $r.Out
+    $r = RunP $al @('erstellen', '-Rolle', 'QA', '-An', 'Beta:Gibtsnicht', '-Titel', 'X', '-Prio', 'LOW', '-Aufgabe', 'A', '-Ergebnis', 'E')
+    Check 'Unbekannte Rolle im Zielprojekt: Exit 1 mit [Beta]' ($r.Exit -eq 1 -and $r.Out -match '\[Beta\]') $r.Out
+    $r = RunP $al @('erstellen', '-Rolle', 'QA', '-An', 'Beta:QA', '-Titel', 'Nur Vorschau', '-Prio', 'LOW', '-Aufgabe', 'A', '-Ergebnis', 'E', '-WhatIf')
+    Check 'WhatIf wird weitergereicht: Exit 0, Plan mit [Beta]' ($r.Exit -eq 0 -and ((@($r.J.plan) -join ' ') -match '\[Beta\] erstellen: BETA-')) $r.Out
+    Check 'Fehlschlaege und WhatIf schreiben nichts (alle Projekte)' (Same-Snapshot $s0 (Snapshot $p)) ''
+
+    $r = RunP $be @('erstellen', '-Rolle', 'Alpha:QA', '-An', 'Leo:PK', '-Titel', 'Weiter', '-Prio', 'LOW', '-Aufgabe', 'A', '-Ergebnis', 'E')
+    Check 'Externe Rolle kann nicht weiterleiten: Exit 2' ($r.Exit -eq 2) $r.Out
+    $r = RunP $be @('status', '-Rolle', 'Alpha:QA', '-Id', $id, '-Neu', 'IN_PROGRESS')
+    Check 'Externe Rolle kann nicht uebernehmen: Exit 2' ($r.Exit -eq 2) $r.Out
+    $r = RunP $be @('check', '-Fix', '-Rolle', 'Alpha:QA')
+    Check 'Externe Rolle: check -Fix gesperrt (Exit 2)' ($r.Exit -eq 2) $r.Out
+    $r = RunP $be @('aendern', '-Rolle', 'Alpha:QA', '-Id', $id, '-Feld', 'Kontext', '-Wert', 'Nachtrag', '-Anhaengen')
+    Check 'Externer Absender ergaenzt eigenen Auftrag (aendern)' ($r.Exit -eq 0) $r.Out
+    $r = RunP $be @('status', '-Rolle', 'Alpha:QA', '-Id', $id, '-Neu', 'CANCELLED', '-Notiz', 'erledigt sich')
+    Check 'Externer Absender bricht eigenen Auftrag ab (CANCELLED)' ($r.Exit -eq 0 -and (TaskFile (Join-Path $be 'coordination') $id) -match 'COMPLETED') $r.Out
+    $r = RunP $al @('rolle', '-Rolle', 'qa')
+    Check 'rolle liefert den vollen Namen (QA & Testing)' ($r.Exit -eq 0 -and $r.J.daten.rolle -eq 'QA & Testing' -and $r.J.daten.projekt -eq 'Alpha') $r.Out
+    $r = RunP $be @('liste', '-Rolle', 'Alpha:Gibtsnicht')
+    Check 'Unbekannte Rolle des Herkunftsprojekts als -Rolle: Exit 1' ($r.Exit -eq 1) $r.Out
+
+    $r = RunP $al @('erstellen', '-Rolle', 'Alpha:QA', '-An', 'Alpha:Development', '-Titel', 'Intern', '-Prio', 'LOW', '-Aufgabe', 'A', '-Ergebnis', 'E')
+    $id4 = ''; if ($r.J) { $id4 = [string]$r.J.ids[0] }
+    $tx4 = ''; $f4 = TaskFile (Join-Path $al 'coordination') $id4; if ($f4) { $tx4 = ReadT $f4 }
+    Check 'Eigenes Projekt als Projekt:Rolle = eigene Rolle (lokal, SYNC)' ($r.Exit -eq 0 -and $id4 -match '^SYNC-' -and $tx4.Contains('- Absender: QA & Testing') -and $tx4.Contains("- ${empf}: Development")) ($r.Out + ' | ' + $tx4)
+
+    $r1 = RunP $be @('erstellen', '-Rolle', 'Development', '-An', 'Alpha:QA', '-Titel', 'Pruefung Schnittstelle Export', '-Prio', 'LOW', '-Aufgabe', 'A', '-Ergebnis', 'E')
+    $r2 = RunP $be @('erstellen', '-Rolle', 'Development', '-An', 'Alpha:QA', '-Titel', 'Pruefung Schnittstelle Export', '-Prio', 'LOW', '-Aufgabe', 'A', '-Ergebnis', 'E')
+    Check 'Dublette im Zielprojekt: Exit 3 mit [Alpha]' ($r1.Exit -eq 0 -and $r2.Exit -eq 3 -and $r2.Out -match '\[Alpha\]') $r2.Out
+
+    $r = RunP $de @('erstellen', '-Rolle', 'QA', '-An', 'Beta:QA', '-Titel', 'Von Delta', '-Prio', 'LOW', '-Aufgabe', 'A', '-Ergebnis', 'E')
+    Check 'Projekt nicht im Register: Exit 1 (nicht eingetragen)' ($r.Exit -eq 1 -and $r.Out -match 'nicht in projekte.json') $r.Out
+    $r = RunP $de @('erstellen', '-Rolle', 'QA', '-An', 'Development', '-Titel', 'Lokal in Delta', '-Prio', 'LOW', '-Aufgabe', 'A', '-Ergebnis', 'E')
+    Check 'Projekt nicht im Register: lokal weiter moeglich (DELTA)' ($r.Exit -eq 0 -and [string]$r.J.ids[0] -match '^DELTA-') $r.Out
+
+    foreach ($x in @($leo, $al, $be)) {
+        $c = RunP $x @('check')
+        Check ("check ohne Fehler: " + (Split-Path -Leaf $x)) ($c.Exit -eq 0) $c.Out
+    }
+
+    $p2 = New-Portfolio 'f18b' '{ "Projekte": [ kaputt'
+    $r = RunP (Join-Path $p2 'Alpha') @('erstellen', '-Rolle', 'QA', '-An', 'Development', '-Titel', 'Trotz Register', '-Prio', 'LOW', '-Aufgabe', 'A', '-Ergebnis', 'E')
+    Check 'Ungueltiges Register: lokal Exit 0 mit WARNUNG' ($r.Exit -eq 0 -and ((@($r.J.warnungen) -join ' ') -match 'projekte.json ungueltig')) $r.Out
+    $r = RunP (Join-Path $p2 'Alpha') @('erstellen', '-Rolle', 'QA', '-An', 'Beta:QA', '-Titel', 'Nach Beta', '-Prio', 'LOW', '-Aufgabe', 'A', '-Ergebnis', 'E')
+    Check 'Ungueltiges Register: extern Exit 1' ($r.Exit -eq 1) $r.Out
 }
 
 # ------------------------------------------------------------------ Ergebnis

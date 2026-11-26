@@ -103,6 +103,8 @@
     <string name="err_friendly_folder_missing">Der Ordner wurde auf dem PC nicht gefunden. Wurde er umbenannt oder verschoben?</string>
     <string name="err_friendly_access">Kein Zugriff auf diesen Ordner. Erlaube dem Benutzer auf dem PC Lesen und Schreiben (Eigenschaften → Freigabe).</string>
     <string name="err_friendly_access_unencrypted">Kein Zugriff auf diesen Ordner. Erlaube dem Benutzer auf dem PC Lesen und Schreiben (Eigenschaften → Freigabe). Verlangt die Freigabe Verschlüsselung, stelle die Verschlüsselung dieses Profils auf «Wenn möglich» oder «Erforderlich».</string>
+    <string name="eng_file_failed">✗ %1$s: %2$s</string>
+    <string name="err_friendly_write_denied">Keine Schreibrechte auf der Freigabe am PC. Erlaube dem Benutzer dort das Schreiben (Eigenschaften → Freigabe); oder die Freigabe ist schreibgeschützt.</string>
     <string name="err_friendly_pc_full">Auf dem PC ist kein Speicherplatz mehr frei.</string>
     <string name="err_friendly_phone_full">Auf dem Handy ist kein Speicherplatz mehr frei.</string>
     <string name="err_friendly_unknown_host">Der PC-Name wurde nicht gefunden. Trage am besten die IP-Adresse ein, z. B. \\\\192.168.1.20.</string>
@@ -124,7 +126,8 @@
     <string name="backup_err_write">Datei kann nicht geschrieben werden</string>
     <string name="backup_err_read">Datei kann nicht gelesen werden</string>
     <string name="backup_err_version">Sicherung hat Format-Version %1$s – diese App kennt bis Version %2$s. Bitte LeoSync aktualisieren.</string>
-    <string name="backup_err_json">Die Datei ist keine LeoSync-Sicherung (kein gültiges JSON).</string>
+    <string name="backup_err_json">Die Datei ist keine LeoSync-Sicherung (Inhalt nicht lesbar).</string>
+    <string name="backup_file_prefix">LeoSync-Sicherung</string>
     <string name="backup_err_format">Die Datei ist keine LeoSync-Sicherung.</string>
     <string name="backup_err_tampered">Die Sicherung wurde verändert oder ist beschädigt. Es wurde nichts importiert.</string>
     <string name="backup_err_iterations">Die Sicherung ist ungültig (Verschlüsselungsparameter ausserhalb des zulässigen Bereichs). Es wurde nichts importiert.</string>
@@ -231,6 +234,9 @@
         <item quantity="other">%1$s verwaiste Teildateien entfernt (%2$s)</item>
     </plurals>
     <string name="eng_tmp_remove_failed">Verwaiste Teildatei nicht entfernt: %1$s – %2$s</string>
+    <string name="eng_sign_fallback">Der PC unterstützt keine signierten Verbindungen. Die Übertragung ist nicht gegen Veränderung im Netz geschützt.</string>
+    <string name="eng_old_trashed">Eine überholte alte Version, die nach einem abgebrochenen Ersetzen liegengeblieben war, wurde in den Papierkorb verschoben: %1$s</string>
+    <string name="eng_old_kept">Eine überholte alte Version, die nach einem abgebrochenen Ersetzen liegengeblieben war, konnte nicht in den Papierkorb verschoben werden und bleibt liegen (wird nie gelöscht): %1$s</string>
     <string name="eng_pv_upload_trash">↑ Handy → PC (PC-Version in Papierkorb)</string>
     <string name="eng_pv_upload">↑ Handy → PC</string>
     <string name="eng_pv_download_trash">↓ PC → Handy (Handy-Version in Papierkorb)</string>

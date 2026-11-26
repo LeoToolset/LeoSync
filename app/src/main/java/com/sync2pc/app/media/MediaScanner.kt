@@ -17,9 +17,34 @@ data class MediaItem(
     val dateAddedSec: Long,
     val isVideo: Boolean,
     val mime: String?,
+    /**
+     * Zusatz im Schlüssel, wenn mehrere Dateien desselben Scans Ordner und Namen teilen (SYNC-20261125-576, [MediaScanner.disambiguate]);
+     * leer = Schlüssel wie bisher. Steht vor der Endung, damit die Dateityp-Erkennung am Schlüssel unverändert bleibt.
+     */
+    val keyTag: String = "",
 ) {
-    val sourceKey: String get() = relativePath + displayName
+    val sourceKey: String get() = MediaKeys.keyOf(relativePath, displayName, keyTag)
     val baseName: String get() = displayName.substringBeforeLast('.')
+}
+
+/** Reine Schlüsselbildung des Sync-Stands für Fotos (ohne Android testbar, SYNC-20261125-576) */
+object MediaKeys {
+    /** Schlüssel = Ordner + Name; ein Zusatz [tag] steht vor der Endung (Dateityp-Erkennung am Schlüssel bleibt gleich) */
+    fun keyOf(relativePath: String, displayName: String, tag: String): String {
+        if (tag.isEmpty()) return relativePath + displayName
+        val dot = displayName.lastIndexOf('.')
+        return if (dot < 0) relativePath + displayName + tag
+        else relativePath + displayName.substring(0, dot) + tag + displayName.substring(dot)
+    }
+
+    /** Zusätze je ID für Dateien, deren [Ordner+Name] mehrfach vorkommt; die kleinste ID je Gruppe behält den Schlüssel (kein Eintrag) */
+    fun tagsFor(entries: List<Pair<Long, String>>): Map<Long, String> {
+        val groups = entries.groupBy({ it.second }, { it.first })
+        if (groups.size == entries.size) return emptyMap()
+        val out = HashMap<Long, String>()
+        for (ids in groups.values) if (ids.size > 1) ids.sorted().drop(1).forEach { out[it] = "~$it" }
+        return out
+    }
 }
 
 /** Liest Fotos/Videos über den MediaStore (schnell, keine Dateisystem-Traversierung). */
@@ -111,7 +136,20 @@ object MediaScanner {
                 )
             }
         }
-        return result
+        return disambiguate(result)
+    }
+
+    /**
+     * SYNC-20261125-576: Der Sync-Stand ist nach [MediaItem.sourceKey] (Ordner + Name) geschlüsselt. Teilen zwei Dateien eines Scans beide
+     * (z. B. zwei Einträge desselben WhatsApp-Namens, die der MediaStore getrennt führt), überschrieben sie sich gegenseitig im Stand:
+     * die eine galt bei jedem Lauf als «neu» und wurde nie als gesichert geführt. Die Datei mit der kleinsten ID behält den bisherigen
+     * Schlüssel (bestehender Stand bleibt gültig), jede weitere bekommt einen eigenen, stabilen Zusatz aus ihrer ID. Ohne Kollision
+     * bleibt alles unverändert (Reihenfolge und Schlüssel).
+     */
+    fun disambiguate(items: List<MediaItem>): List<MediaItem> {
+        val tags = MediaKeys.tagsFor(items.map { it.id to it.relativePath + it.displayName })
+        if (tags.isEmpty()) return items
+        return items.map { i -> tags[i.id]?.let { i.copy(keyTag = it) } ?: i }
     }
 
     /** Wurden seit dem Zeitpunkt (Sekunden) neue Fotos/Videos hinzugefügt? */

@@ -4,6 +4,9 @@ package com.sync2pc.app.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -31,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.sync2pc.app.R
@@ -42,6 +46,7 @@ import com.sync2pc.app.data.Profile
 import com.sync2pc.app.data.messageText
 import com.sync2pc.app.sync.PreviewEntry
 import com.sync2pc.app.sync.SyncEngine
+import com.sync2pc.app.sync.Notifications
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -102,7 +107,7 @@ fun PreviewScreen(profileId: Long, onBack: () -> Unit) {
         }
     }
 
-    ScreenScaffold(title = str(R.string.profile_simulation) + (profile?.let { " – ${it.name}" } ?: ""), onBack = onBack) { pad ->
+    ScreenScaffold(title = str(R.string.profile_simulation) + (profile?.let { " – ${it.name}" } ?: ""), nav = "simulation", onBack = onBack) { pad ->
         LazyColumn(
             Modifier.fillMaxSize().padding(pad),
             contentPadding = PaddingValues(16.dp),
@@ -111,16 +116,30 @@ fun PreviewScreen(profileId: Long, onBack: () -> Unit) {
             item {
                 SectionCard {
                     Hint(str(R.string.preview_hint))
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { all = false }) {
-                        RadioButton(selected = !all, onClick = { all = false })
-                        Text(str(R.string.preview_only_first))
-                        OutlinedTextField(
-                            limitText, { v -> limitText = v.filter { it.isDigit() }.take(6); all = false },
-                            singleLine = true, isError = !all && limit == null,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.padding(horizontal = 8.dp).width(96.dp),
-                        )
-                        Text(str(R.string.preview_files))
+                    // SYNC-20261125-573 (4), SYNC-20261126-589 D1: der Umbruch fluchtet mit «Nur die ersten», der Radioknopf steht mittig
+                    // zur ersten Zeile. Alle Teile haben dieselbe Mindesthöhe wie das Eingabefeld (wächst mit der Schrift)
+                    val lineHeight = with(LocalDensity.current) {
+                        maxOf(56.dp, MaterialTheme.typography.bodyLarge.lineHeight.toDp() + 32.dp)
+                    }
+                    Row(Modifier.fillMaxWidth().clickable { all = false }, verticalAlignment = Alignment.Top) {
+                        Box(Modifier.height(lineHeight), contentAlignment = Alignment.Center) {
+                            RadioButton(selected = !all, onClick = { all = false })
+                        }
+                        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                        androidx.compose.foundation.layout.FlowRow(Modifier.weight(1f)) {
+                            Box(Modifier.height(lineHeight), contentAlignment = Alignment.CenterStart) {
+                                Text(str(R.string.preview_only_first), softWrap = false)
+                            }
+                            OutlinedTextField(
+                                limitText, { v -> limitText = v.filter { it.isDigit() }.take(6); all = false },
+                                singleLine = true, isError = !all && limit == null,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.padding(horizontal = 8.dp).width(96.dp).heightIn(min = lineHeight),
+                            )
+                            Box(Modifier.height(lineHeight), contentAlignment = Alignment.CenterStart) {
+                                Text(str(R.string.preview_files), softWrap = false)
+                            }
+                        }
                     }
                     // V3: Fehlertext mit Bereich statt nur rotem Rahmen
                     if (!all && limit == null) ErrorText(str(R.string.preview_limit_error))
@@ -147,6 +166,11 @@ fun PreviewScreen(profileId: Long, onBack: () -> Unit) {
                         style = MaterialTheme.typography.titleMedium) }
                 } else if (r.isNotEmpty()) item { Text(plural(R.plurals.preview_summary, r.size, r.size, plural(R.plurals.free_n_folders, groups.size)),
                     style = MaterialTheme.typography.titleMedium) }
+                // SYNC-20261126-589 D2: Datenmenge der simulierten, zu übertragenden Dateien (Fotoprofile)
+                val p = profile
+                if (r.isNotEmpty() && !mirrorProfile && p != null) item(key = "preview-size") {
+                    TransferSizeSummary(r, p.includeImages, p.includeVideos)
+                }
                 groups.forEach { (folder, entries) ->
                     item(key = folder) {
                         val open = expanded[folder] == true
@@ -171,6 +195,22 @@ fun PreviewScreen(profileId: Long, onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** «Zu übertragen: …» samt je einer Zeile für Fotos und Videos (nur im Profil eingeschaltete Typen) */
+@Composable
+private fun TransferSizeSummary(entries: List<PreviewEntry>, images: Boolean, videos: Boolean) {
+    @Composable
+    fun sizeText(list: List<PreviewEntry>): String {
+        val sum = TransferSize.of(list)
+        val text = Notifications.formatBytes(sum.bytes)
+        return if (sum.incomplete) str(R.string.preview_size_at_least, text) else text
+    }
+    Column {
+        Text(str(R.string.preview_to_transfer, sizeText(entries)), style = MaterialTheme.typography.bodyLarge)
+        if (images) entries.filter { !it.video }.let { Text(str(R.string.preview_to_transfer_photos, it.size, sizeText(it)), style = MaterialTheme.typography.bodyMedium) }
+        if (videos) entries.filter { it.video }.let { Text(str(R.string.preview_to_transfer_videos, it.size, sizeText(it)), style = MaterialTheme.typography.bodyMedium) }
     }
 }
 

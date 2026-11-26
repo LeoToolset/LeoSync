@@ -10,14 +10,14 @@ import com.sync2pc.app.data.Profile
  */
 internal object ProfileSaver {
     /** Anzahl Felder; ändert sich [Profile], schlägt [restore] bewusst fehl (null) statt falsche Werte zu setzen */
-    private const val SIZE = 32
+    private const val SIZE = 34
 
     fun save(p: Profile): ArrayList<Any> = arrayListOf(
         p.id, p.name, p.enabled, p.smbPath, p.smbUser, p.smbDomain, p.smbPasswordEnc, p.sourceFolders, p.wifiSsids,
         p.includeImages, p.includeVideos, p.includeSubfolders, p.deleteMode, p.verifyUpload, p.profileType, p.direction,
         p.localTreeUri, p.remoteSubfolder, p.propagateDeletes, p.conflictMode, p.includePatterns, p.excludePatterns,
         p.remotePollMinutes, p.trashRetentionDays, p.massDeletePercent, p.keepVersions, p.verifyLevel, p.pcCheck,
-        p.pcGuid, p.pcGuidHost, p.folderLayout, p.smbEncryption,
+        p.pcGuid, p.pcGuidHost, p.folderLayout, p.smbEncryption, p.splitByType, p.splitBySource,
     )
 
     fun restore(v: Any): Profile? {
@@ -35,7 +35,7 @@ internal object ProfileSaver {
                 remotePollMinutes = l[22] as Int, trashRetentionDays = l[23] as Int, massDeletePercent = l[24] as Int,
                 keepVersions = l[25] as Boolean, verifyLevel = l[26] as Int, pcCheck = l[27] as String,
                 pcGuid = l[28] as String, pcGuidHost = l[29] as String, folderLayout = l[30] as String,
-                smbEncryption = l[31] as String,
+                smbEncryption = l[31] as String, splitByType = l[32] as Boolean, splitBySource = l[33] as Boolean,
             )
         } catch (e: ClassCastException) { null }
     }

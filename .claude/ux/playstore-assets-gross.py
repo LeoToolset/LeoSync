@@ -4,9 +4,9 @@
 # Aufruf: python -I playstore-assets-gross.py [format ...]   (tablet7 tablet10 desktop)
 import os, sys, time
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
-ROOT = r"C:\Users\rbald\Documents\Sync2PC\.claude\AppScreenshots"
+ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "AppScreenshots")  # .claude/AppScreenshots
 OUT = ROOT + r"\playstore"
-SRC = os.environ.get("LS_SRC", r"C:\Users\rbald\AppData\Local\Temp\claude\e4fd59702c07ccb9\b5aaad56-d116-46e0-b9a3-9f31e6e3ccb2\scratchpad\play")
+SRC = os.environ.get("LS_SRC", r"C:\Users\<Benutzer>\AppData\Local\Temp\claude\e4fd59702c07ccb9\<GUID>\scratchpad\play")
 BG0 = Image.open(OUT + r"\background2.png").convert("RGB")
 ICON = Image.open(OUT + r"\playstore_icon_512.png").convert("RGBA")
 BOLD = r"C:\Windows\Fonts\segoeuib.ttf"

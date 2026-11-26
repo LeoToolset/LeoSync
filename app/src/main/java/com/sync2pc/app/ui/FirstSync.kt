@@ -1,5 +1,7 @@
 package com.sync2pc.app.ui
 
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import android.content.Context
 import android.os.BatteryManager
 import androidx.compose.material3.AlertDialog
@@ -34,12 +36,12 @@ object FirstSync {
 @Composable
 fun ChargeWarningDialog(onStart: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { DialogTitleText(com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.first_sync_title)) },
+        modifier = Modifier.navRoot(), onDismissRequest = onDismiss,
+        title = { DialogTitleText(com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.first_sync_title), Modifier.testTag("nav_erste_synchronisierung_titel")) },
         text = {
             Text(com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.first_sync_text))
         },
-        confirmButton = { TextButton(onClick = onStart) { Text(com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.first_sync_start)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.common_cancel)) } },
+        confirmButton = { TextButton(onClick = onStart, modifier = Modifier.testTag("nav_erste_synchronisierung_bestaetigen")) { Text(com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.first_sync_start)) } },
+        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("nav_erste_synchronisierung_abbrechen")) { Text(com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.common_cancel)) } },
     )
 }

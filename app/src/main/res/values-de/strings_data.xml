@@ -43,6 +43,19 @@
     <string name="folder_layout_year_country_suffix">Jahr - Land</string>
     <string name="folder_layout_year_country_subfolder">Jahr\\Land</string>
     <string name="folder_layout_flat">Struktur beibehalten</string>
+    <string name="folder_type_photos">Fotos</string>
+    <string name="folder_type_videos">Videos</string>
+    <string name="layout_extra_type_short">Fotos und Videos getrennt</string>
+    <string name="layout_extra_source_short">nach Quelle</string>
+    <string name="split_type_title">Fotos und Videos trennen</string>
+    <string name="split_type_hint">Unterordner «Fotos» und «Videos». Das Video eines Live-Fotos bleibt beim Foto.</string>
+    <string name="split_source_title">Nach Quelle trennen</string>
+    <string name="split_source_hint">Unterordner je Quellordner, z. B. «Camera» oder «WhatsApp Images».</string>
+    <string name="split_locked_hint">Nach der ersten Synchronisierung nicht mehr änderbar.</string>
+    <string name="preview_to_transfer">Zu übertragen: %1$s</string>
+    <string name="preview_to_transfer_photos">Fotos: %1$d · %2$s</string>
+    <string name="preview_to_transfer_videos">Videos: %1$d · %2$s</string>
+    <string name="preview_size_at_least">mindestens %1$s</string>
     <string name="overlap_same_target">Gleiches Ziel wie Profil „%1$s“. Diese Dateien würden von beiden Profilen geprüft und übertragen.</string>
 
     <!-- Typwahl und Ordnerauswahl auf der Freigabe (ProfileParts) -->

@@ -1,5 +1,6 @@
 package com.sync2pc.app.ui
 
+import androidx.compose.ui.platform.testTag
 import android.net.Uri
 import android.util.Size
 import androidx.compose.foundation.Image
@@ -165,26 +166,27 @@ fun DecisionScreen(onBack: () -> Unit) {
 
     if (confirmAll) {
         AlertDialog(
-            onDismissRequest = { confirmAll = false },
-            title = { Text(str(R.string.decision_apply_all)) },
+            modifier = Modifier.navRoot(), onDismissRequest = { confirmAll = false },
+            title = { Text(str(R.string.decision_apply_all), modifier = Modifier.testTag("nav_entscheidungen_alle_titel")) },
             text = {
                 DialogScroll {
                     Text(plural(R.plurals.decision_all_confirm, ready.size, ready.size, plural(R.plurals.decision_n_files, readyFiles, readyFiles)))
                 }
             },
             confirmButton = {
-                TextButton(modifier = Modifier.heightIn(min = 48.dp), onClick = { confirmAll = false; apply(ready) }) {
+                TextButton(modifier = Modifier.testTag("nav_entscheidungen_alle_bestaetigen").heightIn(min = 48.dp), onClick = { confirmAll = false; apply(ready) }) {
                     Text(str(R.string.decision_apply_all))
                 }
             },
             dismissButton = {
-                TextButton(modifier = Modifier.heightIn(min = 48.dp), onClick = { confirmAll = false }) { Text(str(R.string.common_cancel)) }
+                TextButton(modifier = Modifier.testTag("nav_entscheidungen_alle_abbrechen").heightIn(min = 48.dp), onClick = { confirmAll = false }) { Text(str(R.string.common_cancel)) }
             },
         )
     }
 
     ScreenScaffold(
         title = str(R.string.decision_title),
+        nav = "entscheidungen",
         onBack = onBack,
         snackbarHost = { LeoSnackbarHost(snackbar) },
         actions = {

@@ -68,7 +68,7 @@ object RestoreManager {
         for (t in MirrorEngine.TRASH_DIRS) {
             val base = s.path(t)
             if (!s.dirExists(base)) continue
-            val files = s.listRecursive(base).filterKeys { !it.endsWith(SmbSession.TEMP_SUFFIX, true) }
+            val files = s.listRecursive(base).filterKeys { !HelperFiles.isTemp(it) }
             val siblings = files.keys.groupBy({ it.substringBeforeLast('/', "") }, { it.substringAfterLast('/').lowercase() })
             for ((rel, e) in files) {
                 val names = siblings[rel.substringBeforeLast('/', "")].orEmpty().toSet()

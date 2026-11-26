@@ -1,5 +1,6 @@
 package com.sync2pc.app.ui
 
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -92,8 +93,8 @@ private fun HomeCountryDialog(current: String?, lookup: CountryLookup, onDismiss
     val noneName = str(R.string.home_none)
     val showNone = HomeCountry.matches(noneName, query)
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { DialogTitleText(str(R.string.home_dialog_title)) },
+        modifier = Modifier.navRoot(), onDismissRequest = onDismiss,
+        title = { DialogTitleText(str(R.string.home_dialog_title), Modifier.testTag("nav_heimatland_titel")) },
         text = {
             Column {
                 OutlinedTextField(
@@ -137,6 +138,6 @@ private fun HomeCountryDialog(current: String?, lookup: CountryLookup, onDismiss
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text(str(R.string.common_cancel)) } },
+        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("nav_heimatland_abbrechen")) { Text(str(R.string.common_cancel)) } },
     )
 }

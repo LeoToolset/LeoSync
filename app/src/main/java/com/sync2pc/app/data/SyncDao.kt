@@ -63,6 +63,18 @@ interface SyncDao {
         updateProfileRow(toWrite)
     }
 
+    /**
+     * «PC neu suchen» (SYNC-20261125-580, 2c): Host im Ziel und pcGuidHost aller Profile mit gleichem altem Host und gleicher gelernter
+     * Kennung in einer Transaktion auf die neue Adresse setzen (alles oder nichts). Rückgabe: die geänderten Profile (vorher/nachher),
+     * damit der Aufrufer die Merker ausserhalb der Datenbank übernimmt. Sync-Stand und Papierkorb hängen nicht an der Adresse.
+     */
+    @Transaction
+    suspend fun moveHost(oldHost: String, guid: String, newHost: String): List<com.sync2pc.app.sync.PcMove.Change> {
+        val changes = com.sync2pc.app.sync.PcMove.plan(profiles(), oldHost, guid, newHost)
+        for (c in changes) updateProfileRow(c.after)
+        return changes
+    }
+
     /** Lernt die PC-Kennung nur, wenn noch keine (oder nur die eines anderen Hosts) gespeichert ist; nie still überschreiben. [host] kleingeschrieben. Rückgabe: geänderte Zeilen. */
     @Query("UPDATE profiles SET pcGuid = :guid, pcGuidHost = :host WHERE id = :id AND pcCheck IN (:mode, 'WIFI', 'BOTH') AND (pcGuid = '' OR pcGuidHost <> :host)")
     suspend fun learnPcGuid(id: Long, host: String, guid: String, mode: String): Int
@@ -115,6 +127,10 @@ interface SyncDao {
     // ---- Synchronisierte Dateien -------------------------------------------
     @Query("SELECT sourceKey, size, dateModified FROM synced_files WHERE profileId = :profileId")
     suspend fun syncedLite(profileId: Long): List<SyncedLite>
+
+    /** Zahl der gesicherten, aber nicht als geprüft bestätigten Fotos eines Profils (SYNC-20261122-556, Hinweis in «Speicher freigeben») */
+    @Query("SELECT COUNT(*) FROM synced_files WHERE profileId = :profileId AND verified = 0")
+    suspend fun unverifiedCount(profileId: Long): Int
 
     @Query("SELECT * FROM synced_files WHERE profileId = :profileId AND sourceKey = :key")
     suspend fun synced(profileId: Long, key: String): SyncedFile?
@@ -286,18 +302,18 @@ interface SyncDao {
      * Startseite (SYNC-20261111-173/-177): Zahl der Dateien, die laut dem jeweils letzten echten, erfolgreichen Lauf eines aktiven
      * Profils beim nächsten Sync folgen (während des Laufs geändert).
      */
-    @Query("SELECT COALESCE(SUM(deferred), 0) FROM sync_runs WHERE status = 'OK' AND dryRun = 0 AND id IN (SELECT MAX(id) FROM sync_runs WHERE dryRun = 0 AND finishedAt IS NOT NULL GROUP BY profileId) AND profileId IN (SELECT id FROM profiles WHERE enabled = 1)")
+    @Query("SELECT COALESCE(SUM(deferred), 0) FROM sync_runs WHERE status = '${RunStatus.OK}' AND dryRun = 0 AND id IN (SELECT MAX(id) FROM sync_runs WHERE dryRun = 0 AND finishedAt IS NOT NULL GROUP BY profileId) AND profileId IN (SELECT id FROM profiles WHERE enabled = 1)")
     fun pendingDeferredFlow(): Flow<Int>
 
     @Query("SELECT * FROM sync_runs WHERE dryRun = 0 AND finishedAt IS NOT NULL ORDER BY id DESC LIMIT 1")
     fun lastRunFlow(): Flow<SyncRun?>
 
     /** Letzte tatsächliche Synchronisierung (SYNC-20261111-234): Lauf eines Profils, fehlerfrei beendet (OK, keine Fehler); Pausen, Fehler, Teilerfolge und Abbrüche zählen nicht */
-    @Query("SELECT * FROM sync_runs WHERE dryRun = 0 AND finishedAt IS NOT NULL AND status = 'OK' AND failed = 0 ORDER BY id DESC LIMIT 1")
+    @Query("SELECT * FROM sync_runs WHERE dryRun = 0 AND finishedAt IS NOT NULL AND status = '${RunStatus.OK}' AND failed = 0 ORDER BY id DESC LIMIT 1")
     fun lastCleanRunFlow(): Flow<SyncRun?>
 
     /** Offene echte Läufe (Vorschau-Läufe nicht – die können gerade parallel in der Oberfläche laufen) */
-    @Query("SELECT * FROM sync_runs WHERE status = 'RUNNING' AND dryRun = 0")
+    @Query("SELECT * FROM sync_runs WHERE status = '${RunStatus.RUNNING}' AND dryRun = 0")
     suspend fun runningRuns(): List<SyncRun>
 
     @Query("SELECT MAX(time) FROM log_entries WHERE runId = :runId")
@@ -356,7 +372,7 @@ interface SyncDao {
 
     // ---- Erinnerung / Speicher freigeben -------------------------------------------
     /** Ende des letzten erfolgreichen (auch teilweise erfolgreichen) Laufs eines Profils */
-    @Query("SELECT MAX(finishedAt) FROM sync_runs WHERE profileId = :profileId AND dryRun = 0 AND status IN ('OK', 'PARTIAL')")
+    @Query("SELECT MAX(finishedAt) FROM sync_runs WHERE profileId = :profileId AND dryRun = 0 AND status IN ('${RunStatus.OK}', '${RunStatus.PARTIAL}')")
     suspend fun lastSuccessAt(profileId: Long): Long?
 
     @Query("SELECT * FROM synced_files WHERE verified = 1")
@@ -381,11 +397,11 @@ interface SyncDao {
     @Query("SELECT deleteState AS state, COUNT(*) AS count FROM synced_files GROUP BY deleteState")
     suspend fun deleteStateCounts(): List<StateCount>
 
-    @Query("DELETE FROM sync_runs WHERE status != 'RUNNING'")
+    @Query("DELETE FROM sync_runs WHERE status != '${RunStatus.RUNNING}'")
     suspend fun clearRuns()
 
     // ---- «Verlauf löschen» mit Rückgängig (nur Anzeigeschicht, kein Schema) ----------
-    @Query("SELECT * FROM sync_runs WHERE status != 'RUNNING'")
+    @Query("SELECT * FROM sync_runs WHERE status != '${RunStatus.RUNNING}'")
     suspend fun clearableRuns(): List<SyncRun>
 
     @Query("SELECT * FROM log_entries")

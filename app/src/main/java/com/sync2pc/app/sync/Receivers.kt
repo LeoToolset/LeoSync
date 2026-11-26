@@ -16,7 +16,7 @@ class WifiNetworkReceiver : BroadcastReceiver() {
         val s = GlobalSettings(ctx)
         // SYNC-20261116-440: Diagnose, damit ein ausbleibender Start nachweisbar ist (Receiver nicht aufgerufen / früh verlassen)
         android.util.Log.i("WifiReceiver", "WLAN-Broadcast: autoSyncOnWifi=${s.autoSyncOnWifi}, manualOnly=${s.manualOnly}, resumeOnWifi=${s.resumeOnWifi}")
-        if (!s.autoSyncOnWifi || s.manualOnly) return // "für immer pausiert": nur manuell
+        if (!SyncDecisions.wifiReceiverMayStart(s.autoSyncOnWifi, s.manualOnly)) return // "für immer pausiert": nur manuell
         val now = System.currentTimeMillis()
         // Drosselung gegen Mehrfach-Events – aber nie nach einem unterbrochenen Sync (sofort fortsetzen)
         if (SyncDecisions.wifiTriggerThrottled(s.resumeOnWifi, now, s.lastWifiTriggerAt)) { android.util.Log.i("WifiReceiver", "gedrosselt"); return }
@@ -50,8 +50,7 @@ class WifiNetworkReceiver : BroadcastReceiver() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         // Nur die zwei erwarteten System-Broadcasts verarbeiten (R-BG8, -334); alles andere sofort verlassen
-        val action = intent.action
-        if (action != Intent.ACTION_BOOT_COMPLETED && action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        if (!SyncDecisions.isBootAction(intent.action)) return
         val ctx = context.applicationContext
         SyncScheduler.setupAll(ctx)
     }

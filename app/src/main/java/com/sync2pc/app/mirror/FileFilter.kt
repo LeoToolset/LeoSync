@@ -27,10 +27,10 @@ class FileFilter(include: String, exclude: String) {
     companion object {
         /** Temp-Dateien und Papierkorb werden nie synchronisiert */
         // alle Papierkorb-Namen ("@LeoSync-Bin" aktuell, ".LeoSync-Bin" 0.8.0 bis 0.16.x, ".LeoSync-Papierkorb", ".Sync2PC-Papierkorb"; Muster
-        // gehören zu [MirrorEngine.TRASH_DIRS]) und alte Version beim Ersetzen (".s2pold", 0.4.1)
+        // gehören zu [MirrorEngine.TRASH_DIRS]) und alte Version beim Ersetzen (".leoold", früher ".s2pold", 0.4.1); Teildateien ".leotmp", früher ".s2ptmp" (SYNC-20261122-559: alte Endungen dauerhaft ausgeschlossen)
         // SYNC-20261115-399: ausserdem Android-Systemdateien nach Dateiname: ".pending-*" (MediaStore, Datei wird noch geschrieben) und
         // ".trashed-*" (Papierkorb der Galerie, Android 11+); der Ordner ".thumbnails" siehe [inSystemFolder]
-        private val ALWAYS_EXCLUDED = parse("*.s2ptmp\n*.s2pold\n.LeoSync-Bin/**\n.LeoSync-Papierkorb/**\n.Sync2PC-Papierkorb/**\n@LeoSync-Bin/**\n.pending-*\n.trashed-*")
+        private val ALWAYS_EXCLUDED = parse("*.leotmp\n*.leoold\n*.s2ptmp\n*.s2pold\n.LeoSync-Bin/**\n.LeoSync-Papierkorb/**\n.Sync2PC-Papierkorb/**\n@LeoSync-Bin/**\n.pending-*\n.trashed-*")
 
         /**
          * Liegt der Pfad in einem Ordner genau namens ".thumbnails" (Gross-/Kleinschreibung egal, jede Tiefe)? Der letzte Teil (die Datei

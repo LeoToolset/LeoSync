@@ -26,6 +26,8 @@
     <string name="profile_remove">Remove</string>
     <string name="profile_add_folder">Add folder…</string>
     <string name="profile_sources_hint">Opens the Android file picker: choose a folder and tap “Use this folder”. Camera photos are usually in “DCIM/Camera”, screenshots in “Pictures/Screenshots”.</string>
+    <string name="profile_sources_separate">Want to keep things apart, e.g. camera and WhatsApp or photos and videos? Use the separation switches under the folder structure, or create separate profiles, each with its own target folder.</string>
+    <string name="profile_sources_separate_locked">Files already backed up are not re-sorted. For separate folders, create another profile with its own target folder and remove that source or type here. The new profile transfers those files again into the new folder.</string>
     <string name="profile_subfolders">Include subfolders</string>
     <string name="profile_subfolders_sub">Also back up photos in folders inside the chosen folders</string>
     <string name="profile_photos">Photos</string>
@@ -40,6 +42,27 @@
     <string name="profile_share_example">Photos</string>
     <string name="profile_share_format">The PC is enough, e.g. \\\\192.168.1.20. Then pick the Share and folder with “Choose folder on the PC…”. Typing works too: \\\\Server\\Share\\Folder (IP address or name).</string>
     <string name="profile_pick_pc_folder">Choose folder on the PC…</string>
+    <string name="pcsearch_button">Find PC on home network</string>
+    <string name="pcsearch_again_button">Find PC again</string>
+    <string name="pcsearch_title">PC on your home network</string>
+    <string name="pcsearch_running">Searching… %1$d of %2$d addresses</string>
+    <string name="pcsearch_only_wifi">Only on Wi-Fi, only now. No sign-in data is sent during the search.</string>
+    <string name="pcsearch_no_wifi">Not connected to Wi-Fi. Connect the phone to your home network and try again. You can also enter the address by hand.</string>
+    <string name="pcsearch_no_permission">Android does not allow LeoSync to access the local network. Allow “Local network” (or “Nearby devices”) for LeoSync in the phone settings, or enter the address by hand.</string>
+    <string name="pcsearch_none">No PC found. Check that the PC is switched on and file sharing is enabled, or enter the address by hand.</string>
+    <string name="pcsearch_pick_hint">Tap your PC. Other devices with file sharing (for example a NAS) are listed too: pick the right one.</string>
+    <string name="pcsearch_no_name">Name unknown</string>
+    <string name="pcsearch_again_title">Find PC again</string>
+    <string name="pcsearch_again_found_title">PC found</string>
+    <string name="pcsearch_again_none">Your PC was not found on this network. Nothing was changed. Check that the PC is on and the phone is on the same Wi-Fi.</string>
+    <string name="pcsearch_again_multiple">Several devices answer as your PC (%1$s). Nothing was changed. Enter the correct address by hand.</string>
+    <string name="pcsearch_again_unchanged">Your PC answers at the saved address %1$s. Nothing to change.</string>
+    <string name="pcsearch_again_found">Your PC was found at %1$s (so far %2$s). Use the new address for all profiles on this PC?</string>
+    <string name="pcsearch_again_apply">Use address</string>
+    <string name="pcsearch_again_done">Address updated: %1$s</string>
+    <string name="pcsearch_close">Close</string>
+    <string name="pcsearch_retry">Search again</string>
+    <string name="pcsearch_picked_hint">Address added. Enter user and password and tap “Test connection”.</string>
     <string name="profile_user">User</string>
     <string name="profile_password">Password</string>
     <string name="profile_domain">Domain / PC name (optional)</string>
@@ -55,7 +78,7 @@
     <string name="profile_trash_days">Empty trash after … days</string>
     <string name="profile_trash_days_hint">Older entries in “%1$s” are permanently deleted on phone and PC. 0 = never. Default: 30</string>
     <string name="profile_conflict_question">If a file was changed on both sides:</string>
-    <string name="profile_conflict_newer_hint">The older version is moved to the trash, not deleted.</string>
+    <string name="profile_conflict_newer_hint">The older version is moved to the trash, not deleted. If the modification times are less than 2 minutes apart, or there has been no sync yet, LeoSync asks instead.</string>
     <string name="profile_after_upload">After a successful transfer</string>
     <string name="profile_after_upload_hint">What happens to the photos on the phone once they are safely on the PC?</string>
     <string name="profile_delete_hint">Files are only removed if the upload was verified (size + checksum). Android asks for confirmation once per run.</string>
@@ -64,8 +87,6 @@
     <string name="profile_verify">Check after upload</string>
     <string name="profile_verify_hint">Reads the file back from the PC and compares it with the original. More thorough means safer, but slower.</string>
     <string name="profile_verify_required">At least “Low” is required because files are removed from the phone.</string>
-    <string name="verify_off">Off</string>
-    <string name="verify_off_sub">Only the file size is compared. Only possible if the photos stay on the phone.</string>
     <string name="verify_low">Low</string>
     <string name="verify_low_sub">Start, middle and end (192 KB per file)</string>
     <string name="verify_medium">Medium</string>
@@ -115,7 +136,7 @@
     <!-- Folder structure of photo profiles (SYNC-20261109-085) -->
     <string name="profile_layout_title">Folder structure</string>
     <string name="profile_layout_pick_title">Choose folder structure</string>
-    <string name="profile_layout_hint">The structure and the country switch can no longer be changed after the first synchronisation.</string>
+    <string name="profile_layout_hint">The structure, the country switch and the separation switches can no longer be changed after the first synchronisation.</string>
     <string name="profile_layout_example_none">Without a country: 2026\\06\\IMG_1.jpg</string>
     <string name="profile_layout_example_none_year">Without a country: 2026\\IMG_1.jpg</string>
     <string name="profile_layout_ex_month_suffix">Example: 2026\\06 - Egypt\\IMG_1.jpg</string>
@@ -140,7 +161,7 @@
     <string name="profile_layout_country_flat">Not available for “Keep structure”: the phone’s folders are kept.</string>
     <string name="profile_layout_flat_hint">The phone’s folders are kept; there are no year, month or country folders. If you move or rename photos on the phone, they are backed up again in the new folder and the old copy stays on the PC.</string>
     <string name="profile_layout_adopted">Taken over from profile “%1$s”, which uses the same target. All photo profiles of one target must use the same structure.</string>
-    <string name="profile_layout_locked">The structure is fixed because files of this profile have already been synchronised. It can no longer be changed.</string>
+    <string name="profile_layout_locked">The structure, the country switch and the separation switches are fixed because files of this profile have already been synchronised. They can no longer be changed.</string>
     <string name="profile_layout_running">The structure cannot be changed while a synchronisation is running. Try again when it has finished.</string>
     <string name="profile_save_anyway">Save anyway</string>
     <string name="profile_checking_folder">Checking folder…</string>

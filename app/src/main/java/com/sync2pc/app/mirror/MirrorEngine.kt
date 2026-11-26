@@ -247,6 +247,9 @@ class MirrorEngine(
             }
             val s = smb
             if (!dryRun && s != null && EncryptionAuto.afterOpen(context, profile, s)) log("I", Msg.of(R.string.eng_enc_auto_required))
+            // SYNC-20261122-558: Rückfall ohne Signierung, je Profil nur einmal warnen
+            if (!dryRun && s != null && s.signingFallback && !s.isEncrypted && com.sync2pc.app.smb.SigningStatus.fallbackWarningDue(profile))
+                log("W", Msg.of(R.string.eng_sign_fallback))
             // B12 (SYNC-20261114-341): liegt hinter der Freigabe noch dasselbe Laufwerk? VOR Wiederherstellungen, Papierkorb-Leeren,
             // Einlesen und jeder Dateioperation. Ohne Aussage (Abfrage scheitert) nie blockieren. Die Simulation meldet nur.
             if (s != null && profile.id != 0L) {
@@ -299,8 +302,10 @@ class MirrorEngine(
                 purgesRan = true
             }
 
-            // recover: liegengebliebene ".s2pold" aufräumen bzw. zurückholen (nicht in der Simulation)
-            val localRaw = tree.listRecursive(skipTrash, recover = !dryRun)
+            // recover: liegengebliebene ".leoold"/".s2pold" zurückholen bzw. in den Papierkorb verschieben (nicht in der Simulation)
+            val localRaw = tree.listRecursive(skipTrash, recover = !dryRun, trashDate = today)
+            for (n in tree.oldFileNotes) log("W", Msg.of(
+                if (n.trashPath != null) R.string.eng_old_trashed else R.string.eng_old_kept, n.rel))
             val localListed = localRaw.filterKeys { filter.accepts(it) }
             local = localListed.entries.associate { it.key.lowercase() to (it.key to it.value) }
             // SYNC-20261120-475: Teildateien (".s2ptmp") sind aus dem Abgleich ausgeschlossen (FileFilter), werden aber für die
@@ -478,7 +483,7 @@ class MirrorEngine(
                         // Verbindungsabbruch ist erwartbar -> Lauf unterbrechen, kein Datei-Fehler
                         if (isNetworkError(e)) { connectionFailed = true; throw e }
                         failed.incrementAndGet()
-                        log("E", "✗ ${a.rel}: ${com.sync2pc.app.sync.shortError(e)}")
+                        log("E", Msg.of(R.string.eng_file_failed, a.rel, com.sync2pc.app.sync.fileErrorMsg(e)))
                     }
                 }
                 if (!wifiLost && transfers.isNotEmpty()) runTransfers(transfers)
@@ -655,13 +660,12 @@ class MirrorEngine(
             lastCompareEmit = now
             emit(str(R.string.eng_comparing), 0, 0, doneLocal + doneRemote, l.size * 2, rel)
         }
-        return try {
-            ContentCompare.same(l.size, r.size,
-                { tree.contentHash(l.docId, l.size, check) { b -> if (big) { doneLocal = b; report() } } },
-                { s.contentHash(remotePath(rel), r.size, check) { b -> if (big) { doneRemote = b; report() } } })
-        } catch (e: HashAbortedException) {
-            hashAborted = true
-            false
+        return when (ContentCompare.verdict(l.size, r.size,
+            { tree.contentHash(l.docId, l.size, check) { b -> if (big) { doneLocal = b; report() } } },
+            { s.contentHash(remotePath(rel), r.size, check) { b -> if (big) { doneRemote = b; report() } } })) {
+            ContentCompare.Verdict.SAME -> true
+            ContentCompare.Verdict.DIFFERENT -> false
+            ContentCompare.Verdict.ABORTED -> { hashAborted = true; false } // Lauf endet vor jeder Ausführung (plan-Schleife)
         }
     }
 
@@ -1004,7 +1008,7 @@ class MirrorEngine(
                                 throw e // Netz wirklich weg -> Lauf unterbrechen
                             }
                             failed.incrementAndGet()
-                            log("E", "✗ ${a.rel}: ${com.sync2pc.app.sync.shortError(e)}")
+                            log("E", Msg.of(R.string.eng_file_failed, a.rel, com.sync2pc.app.sync.fileErrorMsg(e)))
                             end = ClaimEnd.FAILED
                             break
                         }

@@ -43,6 +43,19 @@
     <string name="folder_layout_year_country_suffix">Year - Country</string>
     <string name="folder_layout_year_country_subfolder">Year\\Country</string>
     <string name="folder_layout_flat">Keep structure</string>
+    <string name="folder_type_photos">Photos</string>
+    <string name="folder_type_videos">Videos</string>
+    <string name="layout_extra_type_short">photos/videos separate</string>
+    <string name="layout_extra_source_short">by source</string>
+    <string name="split_type_title">Separate photos and videos</string>
+    <string name="split_type_hint">Subfolders “Photos” and “Videos”. The video of a Live Photo stays with the photo.</string>
+    <string name="split_source_title">Separate by source</string>
+    <string name="split_source_hint">A subfolder for each source folder, e.g. “Camera” or “WhatsApp Images”.</string>
+    <string name="split_locked_hint">Cannot be changed after the first synchronisation.</string>
+    <string name="preview_to_transfer">To transfer: %1$s</string>
+    <string name="preview_to_transfer_photos">Photos: %1$d · %2$s</string>
+    <string name="preview_to_transfer_videos">Videos: %1$d · %2$s</string>
+    <string name="preview_size_at_least">at least %1$s</string>
     <string name="overlap_same_target">Same target as profile “%1$s”. These files would be checked and transferred by both profiles.</string>
 
     <!-- Typwahl und Ordnerauswahl auf dem Share (ProfileParts) -->

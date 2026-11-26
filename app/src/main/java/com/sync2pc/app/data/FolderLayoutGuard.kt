@@ -12,9 +12,15 @@ object FolderLayoutGuard {
      */
     fun apply(incoming: Profile, stored: Profile, locked: Boolean): Profile {
         val layout = if (locked) stored.layout() else incoming.layout()
-        return if (incoming.folderLayout == layout.code) incoming else incoming.copy(folderLayout = layout.code)
+        // SYNC-20261125-583: die Zusatzschalter sind wie die Struktur gesperrt; «Struktur beibehalten» kennt sie nicht (immer aus)
+        val flat = layout == FolderLayout.FLAT
+        val byType = !flat && (if (locked) stored.splitByType else incoming.splitByType)
+        val bySource = !flat && (if (locked) stored.splitBySource else incoming.splitBySource)
+        return if (incoming.folderLayout == layout.code && incoming.splitByType == byType && incoming.splitBySource == bySource) incoming
+        else incoming.copy(folderLayout = layout.code, splitByType = byType, splitBySource = bySource)
     }
 
     /** Wechselt die Vorlage gegenüber der gespeicherten Zeile? (dann gehören offene Ordner-Rückfragen zur alten Vorlage) */
-    fun changed(toWrite: Profile, stored: Profile): Boolean = toWrite.layout() != stored.layout()
+    fun changed(toWrite: Profile, stored: Profile): Boolean = toWrite.layout() != stored.layout() ||
+        toWrite.splitByType != stored.splitByType || toWrite.splitBySource != stored.splitBySource
 }

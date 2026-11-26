@@ -2,7 +2,7 @@
 # Aufruf: python -I playstore-assets.py   (Ausgabe: .claude/AppScreenshots/playstore/phone_de|phone_en|feature)
 import os
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
-ROOT = r"C:\Users\rbald\Documents\Sync2PC\.claude\AppScreenshots"
+ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "AppScreenshots")  # .claude/AppScreenshots
 SRC = ROOT + r"\website"
 OUT = ROOT + r"\playstore"
 ICON = OUT + r"\playstore_icon_512.png"

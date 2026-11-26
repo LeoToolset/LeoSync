@@ -49,13 +49,21 @@ class VerifyLevelTest {
         for ((off, len) in r) { assertEquals(expected, off); expected += len }
     }
 
-    @Test fun offIsRaisedWhenFilesAreRemoved() {
+    // SYNC-20261122-556: «Aus» gibt es nicht mehr; der Altwert 0 wirkt als «Wenig», beim Entfernen von Fotos als «Mittel»
+    @Test fun legacyOffActsAsLowOrMediumWhenFilesAreRemoved() {
         val keep = Profile(verifyLevel = VerifyLevel.OFF.code, deleteMode = DeleteMode.KEEP.name)
-        assertEquals(VerifyLevel.OFF, keep.verify())
-        assertFalse(keep.mustVerify())
+        assertEquals(VerifyLevel.LOW, keep.verify())
+        assertTrue(keep.mustVerify())
         val trash = keep.copy(deleteMode = DeleteMode.TRASH.name)
         assertEquals(VerifyLevel.MEDIUM, trash.verify())
         assertTrue(trash.mustVerify())
+        assertEquals(VerifyLevel.MEDIUM, keep.copy(deleteMode = DeleteMode.DELETE.name).verify())
+        // Stufen ab «Wenig» bleiben unverändert
+        for (lv in VerifyLevel.entries.filter { it != VerifyLevel.OFF })
+            assertEquals(lv, Profile(verifyLevel = lv.code, deleteMode = DeleteMode.KEEP.name).verify())
+        // nie mehr wirksam OFF, für keinen gespeicherten Code und keinen Löschmodus
+        for (code in -1..5) for (m in DeleteMode.entries)
+            assertTrue("$code/$m", Profile(verifyLevel = code, deleteMode = m.name).verify() != VerifyLevel.OFF)
         // Unbekannter Code -> Standard
         assertEquals(VerifyLevel.MEDIUM, Profile(verifyLevel = 99).verify())
     }
@@ -81,6 +89,16 @@ class VerifyLevelTest {
         assertFalse(old.contains("verifyLevel"))
         assertEquals(VerifyLevel.LOW.code, parse(old).verifyLevel)
         val oldOff = old.replace("\"verifyUpload\":true", "\"verifyUpload\":false")
-        assertEquals(VerifyLevel.OFF.code, parse(oldOff).verifyLevel)
+        // Altwert 0 bleibt lesbar (keine Migration, DEC-084), wirkt aber als «Wenig»
+        val readOff = parse(oldOff)
+        assertEquals(VerifyLevel.OFF.code, readOff.verifyLevel)
+        assertEquals(VerifyLevel.LOW, readOff.verify())
+    }
+
+    @Test fun backupWithLevelZeroIsReadAndEffectiveLevelIsLow() {
+        val p = parse(json(Profile(id = 4, name = "Fotos", verifyLevel = 0, deleteMode = DeleteMode.KEEP.name)))
+        assertEquals(0, p.verifyLevel)
+        assertEquals(VerifyLevel.LOW, p.verify())
+        assertTrue(p.mustVerify())
     }
 }

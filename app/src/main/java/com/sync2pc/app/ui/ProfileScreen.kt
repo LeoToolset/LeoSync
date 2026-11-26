@@ -2,6 +2,7 @@
 
 package com.sync2pc.app.ui
 
+import androidx.compose.ui.platform.testTag
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.widget.Toast
@@ -136,6 +137,9 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
     var pcChanged by remember { mutableStateOf(false) }
     var trustAsk by remember { mutableStateOf<TrustAsk?>(null) }
     var hostAsk by remember { mutableStateOf<HostAsk?>(null) }
+    var pcSearch by remember { mutableStateOf<String?>(null) }
+    // SYNC-20261126-589 B3: Hinweis unter dem Pfadfeld nach der Wahl eines Treffers, bis ein Verbindungstest läuft oder der Pfad von Hand geändert wird
+    var pickedHint by rememberSaveable { mutableStateOf(false) }
     var confirmedHost by remember { mutableStateOf<String?>(null) }
     var folderError by remember { mutableStateOf<String?>(null) }
     // V1: Bestätigung bei Änderung von Richtung / «Löschungen übernehmen» (bestehendes Ordner-Profil)
@@ -266,6 +270,12 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
     LaunchedEffect(effectiveLayout) {
         if (effectiveLayout.code != p.folderLayout) p = p.copy(folderLayout = effectiveLayout.code)
     }
+    // SYNC-20261125-583: gleiches Ziel wie ein anderes Fotoprofil: auch dessen Zusatzschalter übernehmen (Abweichung würde beim Speichern blockiert)
+    LaunchedEffect(layoutOwner?.id, layoutEditable) {
+        val o = layoutOwner
+        if (o != null && layoutEditable && (p.splitByType != o.splitByType || p.splitBySource != o.splitBySource))
+            p = p.copy(splitByType = o.splitByType, splitBySource = o.splitBySource)
+    }
 
     LaunchedEffect(profileId) {
         if (profileId != 0L) {
@@ -328,6 +338,7 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
             testResult = "✗ " + str(R.string.profile_test_need_path, "\\\\192.168.1.20"); testFailed = true; testDetail = null
             return
         }
+        pickedHint = false
         testing = true; testResult = null; testFailed = false; testDetail = null; pcChanged = false; encLine = null; encHelp = false
         scope.launch {
             val prof = withPassword()
@@ -371,7 +382,11 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
     fun saveNow(force: Boolean, folderChoice: FolderChoice?) {
         scope.launch {
             // Leer- und Steuerzeichen am Rand des Namens entfernen (sonst "(Fotos )" im Verlauf); verifyUpload spiegelt die Stufe
-            val toSave = withPassword().let { it.copy(name = ProfileNames.normalize(it.name), verifyUpload = it.mustVerify()) }
+            // SYNC-20261122-556: ein gespeicherter Altwert «Aus» (0) wird hier durch die wirksame Stufe ersetzt
+            val toSave = withPassword().let {
+                it.copy(name = ProfileNames.normalize(it.name), verifyUpload = it.mustVerify(),
+                    verifyLevel = if (VerifyLevel.of(it.verifyLevel) == VerifyLevel.OFF) it.verify().code else it.verifyLevel)
+            }
             // SYNC-20261111-235: Name einmalig (Stand aus der Datenbank, nicht aus dem Editor); bestehende Doppelnamen nur melden
             val nameVerdict = withContext(Dispatchers.IO) {
                 val gone = PendingProfileDelete.hiddenIds() // vorgemerktes Löschen: Name frei
@@ -514,35 +529,66 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
     BackHandler(enabled = wizard && typeChosen && stepIndex > 0) { showMissing = false; step = steps[stepIndex - 1] }
 
     val trashName = MirrorEngine.TRASH_DIR
+    // Fenstername der Navigations-Kennungen (SYNC-20261126-608)
+    val navWindow = if (!wizard) "profil" else if (loaded && !typeChosen) "assistent_typ" else "assistent"
 
     // Anderer PC unter demselben Server: Rückfrage VOR dem Senden der Zugangsdaten (nur "Verbindung testen")
     trustAsk?.let { ask ->
         AlertDialog(
-            onDismissRequest = { ask.answer.complete(false) },
-            title = { Text(str(R.string.profile_pc_trust_title)) },
+            modifier = Modifier.navRoot(), onDismissRequest = { ask.answer.complete(false) },
+            title = { Text(str(R.string.profile_pc_trust_title), modifier = Modifier.testTag("nav_profil_pc_vertrauen_titel")) },
             text = { DialogScroll { Text(str(R.string.profile_pc_trust_body, ask.host)) } },
-            confirmButton = { TextButton(onClick = { ask.answer.complete(true) }) { Text(str(R.string.profile_pc_trust_yes)) } },
-            dismissButton = { TextButton(onClick = { ask.answer.complete(false) }) { Text(str(R.string.profile_pc_trust_no)) } },
+            confirmButton = { TextButton(onClick = { ask.answer.complete(true) }, modifier = Modifier.testTag("nav_profil_pc_vertrauen_bestaetigen")) { Text(str(R.string.profile_pc_trust_yes)) } },
+            dismissButton = { TextButton(onClick = { ask.answer.complete(false) }, modifier = Modifier.testTag("nav_profil_pc_vertrauen_abbrechen")) { Text(str(R.string.profile_pc_trust_no)) } },
+        )
+    }
+
+    // SYNC-20261125-580: PC-Suche im Heimnetz ("find") bzw. «PC neu suchen» nach IP-Wechsel ("again"); beides nur auf Antippen
+    pcSearch?.let { mode ->
+        val savedHost = baseline?.let { SmbTarget.hostOf(it.smbPath) }.orEmpty()
+        val savedGuid = if (mode == "again") baseline?.let { com.sync2pc.app.sync.PcIdentity.storedFor(it.pcGuid, it.pcGuidHost, savedHost) } else null
+        PcSearchDialog(
+            savedGuid = savedGuid, savedHost = savedHost,
+            onPick = { host ->
+                // Nur die Adresse übernehmen; Benutzername, Passwort und «Verbindung testen» laufen wie bisher (Kennung wird dort gelernt)
+                p = p.copy(smbPath = if (p.smbPath.isBlank()) "\\\\$host" else com.sync2pc.app.sync.PcMove.replaceHost(p.smbPath, host))
+                testResult = null; testDetail = null; pcSearch = null; pickedHint = true
+            },
+            onMove = { old, new ->
+                pcSearch = null
+                scope.launch {
+                    val changes = applyPcMove(dao, old, savedGuid.orEmpty(), new)
+                    val newHostNorm = com.sync2pc.app.sync.PcIdentity.normalizeHost(new)
+                    // nur anzeigen, was in der Datenbank wirklich geändert wurde
+                    if (changes.none { it.before.id == p.id }) return@launch
+                    p = p.copy(smbPath = com.sync2pc.app.sync.PcMove.replaceHost(p.smbPath, new), pcGuidHost = newHostNorm)
+                    baseline = baseline?.copy(smbPath = com.sync2pc.app.sync.PcMove.replaceHost(baseline!!.smbPath, new), pcGuidHost = newHostNorm)
+                    testResult = null; testDetail = null
+                    android.widget.Toast.makeText(ctx, str(R.string.pcsearch_again_done, new), android.widget.Toast.LENGTH_LONG).show()
+                }
+            },
+            onDismiss = { pcSearch = null },
         )
     }
 
     // Hostwechsel bei bestehendem Profil: Rückfrage VOR dem Senden der Zugangsdaten (-079)
     hostAsk?.let { ask ->
         AlertDialog(
-            onDismissRequest = { hostAsk = null },
-            title = { Text(str(R.string.profile_host_change_title)) },
+            modifier = Modifier.navRoot(), onDismissRequest = { hostAsk = null },
+            title = { Text(str(R.string.profile_host_change_title), modifier = Modifier.testTag("nav_profil_hostwechsel_titel")) },
             text = { DialogScroll { Text(str(R.string.profile_host_change_body, ask.oldHost, ask.newHost)) } },
-            confirmButton = { TextButton(onClick = { confirmedHost = ask.newHost; hostAsk = null; ask.action() }) { Text(str(R.string.profile_host_change_yes)) } },
-            dismissButton = { TextButton(onClick = { hostAsk = null }) { Text(str(R.string.common_cancel)) } },
+            confirmButton = { TextButton(onClick = { confirmedHost = ask.newHost; hostAsk = null; ask.action() }, modifier = Modifier.testTag("nav_profil_hostwechsel_bestaetigen")) { Text(str(R.string.profile_host_change_yes)) } },
+            dismissButton = { TextButton(onClick = { hostAsk = null }, modifier = Modifier.testTag("nav_profil_hostwechsel_abbrechen")) { Text(str(R.string.common_cancel)) } },
         )
     }
 
     ScreenScaffold(
         title = str(if (profileId == 0L) R.string.profile_title_new else R.string.profile_title_edit),
+        nav = navWindow,
         onBack = { if (wizard && typeChosen && stepIndex > 0) { showMissing = false; step = steps[stepIndex - 1] } else leave() },
         actions = {
             // Im Assistenten erst ab den optionalen Schritten speichern (vorher fehlen Pflichtangaben)
-            if (loaded && typeChosen && (!wizard || step.optional)) IconButton(onClick = { save() }, enabled = p.name.isNotBlank()) {
+            if (loaded && typeChosen && (!wizard || step.optional)) IconButton(onClick = { save() }, enabled = p.name.isNotBlank(), modifier = Modifier.testTag("nav_${navWindow}_haken")) {
                 Icon(Icons.Filled.Check, str(R.string.common_save))
             }
             // Löschen liegt seit 0.9.0 unten unter "Wartung" (nicht mehr direkt neben Speichern)
@@ -553,8 +599,8 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
                 Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { leave() }, modifier = Modifier.weight(1f)) { Text(str(R.string.common_cancel)) }
-                        Button(onClick = { save() }, enabled = p.name.isNotBlank(), modifier = Modifier.weight(1f)) {
+                        OutlinedButton(onClick = { leave() }, modifier = Modifier.testTag("nav_profil_abbrechen").weight(1f)) { Text(str(R.string.common_cancel)) }
+                        Button(onClick = { save() }, enabled = p.name.isNotBlank(), modifier = Modifier.testTag("nav_profil_speichern").weight(1f)) {
                             Text(str(R.string.common_save))
                         }
                     }
@@ -597,7 +643,7 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
                     Text(
                         str(if (step.optional) R.string.profile_step_optional else R.string.profile_step,
                             stepIndex + 1, steps.size, step.title),
-                        style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp),
+                        style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("nav_assistent_schritt_${step.name.lowercase()}").padding(top = 8.dp),
                     )
                     Text(stepIntro(step, isMirror), style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(top = 4.dp))
@@ -665,6 +711,8 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
                     OutlinedButton(onClick = { folderPicker.launch(null) }) { Text(str(R.string.profile_add_folder)) }
                     folderError?.let { ErrorText(it) }
                     HintMore(str(R.string.profile_sources_hint))
+                    // SYNC-20261126-589 E1/E2: Auffindbarkeit «getrennt ablegen»; bei gesperrter Struktur der Weg über ein weiteres Profil
+                    HintMore(str(if (layoutLocked) R.string.profile_sources_separate_locked else R.string.profile_sources_separate))
                     SwitchRow(str(R.string.profile_subfolders), p.includeSubfolders,
                         subtitle = str(R.string.profile_subfolders_sub)) { p = p.copy(includeSubfolders = it) }
                     SwitchRow(str(R.string.profile_photos), p.includeImages) { p = p.copy(includeImages = it) }
@@ -679,13 +727,20 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
                     if (readableCredentialSources.isNotEmpty()) OutlinedButton(onClick = { showCredentialPicker = true }) {
                         Text(str(R.string.profile_copy_credentials_button))
                     }
+                    // SYNC-20261126-589 B1: ein Knopf über dem Pfadfeld. Ist «PC neu suchen» möglich (gespeichertes Profil mit IP-Adresse und
+                    // gelernter Kennung), nur dieser, sonst «PC im Heimnetz suchen»; beides nur auf Antippen (SYNC-20261125-580)
+                    val knownForSearch = p.id != 0L && baseline?.let { com.sync2pc.app.sync.PcMove.searchGuid(it) } != null
+                    OutlinedButton(onClick = { pcSearch = if (knownForSearch) "again" else "find" }) {
+                        Text(str(if (knownForSearch) R.string.pcsearch_again_button else R.string.pcsearch_button))
+                    }
                     OutlinedTextField(
-                        p.smbPath, { p = p.copy(smbPath = it) },
+                        p.smbPath, { p = p.copy(smbPath = it); pickedHint = false },
                         label = { Text(str(R.string.profile_share_path)) },
                         placeholder = { Text("\\\\192.168.1.20\\" + str(R.string.profile_share_example)) },
                         isError = p.smbPath.isNotBlank() && SmbTarget.parse(p.smbPath) == null,
                         singleLine = true, modifier = Modifier.fillMaxWidth()
                     )
+                    if (pickedHint) Text(str(R.string.pcsearch_picked_hint), style = MaterialTheme.typography.bodyMedium)
                     HintMore(str(R.string.profile_share_format))
                     // 0.11.0: kein eigenes Unterordner-Feld mehr; Freigabe und Ordner wählt man unten im PC-Browser
                     OutlinedTextField(p.smbUser, { p = p.copy(smbUser = it) }, label = { Text(str(R.string.profile_user)) },
@@ -728,6 +783,10 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
                         else -> null
                     },
                     adoptedFrom = layoutOwner?.takeIf { layoutEditable }?.name,
+                    splitType = p.splitByType, splitSource = p.splitBySource,
+                    exampleSource = p.folders().let { f -> f.firstOrNull()?.let { com.sync2pc.app.sync.ExtraFolders.sourceNames(f)[it] } },
+                    onSplitType = { on -> p = p.copy(splitByType = on) },
+                    onSplitSource = { on -> p = p.copy(splitBySource = on) },
                     homeIso = homeIso, homeEditable = homeStored == null,
                     homeError = wizard && showMissing && step == Step.TARGET && homeNeeded(), homeScrollTick = homeScrollTick,
                     onHomePick = { homePick = it },
@@ -784,6 +843,7 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
                 val enc = p.encryption()
                 CollapsibleCard(
                     str(R.string.enc_title), startOpen = false, closedHint = str(R.string.enc_intro),
+                    headerModifier = Modifier.testTag("nav_profil_verschluesselung"),
                     titleSuffix = str(when (enc) {
                         SmbEncryption.OFF -> R.string.enc_value_off
                         SmbEncryption.PREFERRED -> R.string.enc_value_preferred
@@ -835,6 +895,7 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
                 ).joinToString(" · ").ifEmpty { str(R.string.profile_section_unset) }
                 OptionalCard(
                     str(R.string.profile_filter),
+                    headerModifier = Modifier.testTag("nav_profil_filter"),
                     startOpen = wizard || p.includePatterns.isNotBlank() || p.excludePatterns.isNotBlank(),
                     collapsible = !wizard,
                     closedHint = filterSummary,
@@ -867,6 +928,7 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
             if (isMirror && show(Step.GUARD)) item {
                 OptionalCard(
                     str(R.string.profile_guard),
+                    headerModifier = Modifier.testTag("nav_profil_schutzbremse"),
                     startOpen = wizard || p.massDeletePercent != Profile().massDeletePercent,
                     collapsible = !wizard,
                 ) {
@@ -895,7 +957,7 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
                     val homeMsgAtField = step == Step.TARGET && homeNeeded() && missingText == str(R.string.wizard_missing_home)
                     if (showMissing && missingText != null && !homeMsgAtField) Text(missingText, color = MaterialTheme.colorScheme.error)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (stepIndex > 0) OutlinedButton(onClick = { showMissing = false; step = steps[stepIndex - 1] }) {
+                        if (stepIndex > 0) OutlinedButton(onClick = { showMissing = false; step = steps[stepIndex - 1] }, modifier = Modifier.testTag("nav_assistent_zurueck")) {
                             Text(str(R.string.common_back))
                         }
                         Spacer(Modifier.weight(1f))
@@ -918,10 +980,10 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
                                     step = bad ?: steps[stepIndex + 1]
                                 }
                             }
-                            if (step.optional) OutlinedButton(onClick = next) { Text(str(R.string.profile_next)) }
-                            else Button(onClick = next) { Text(str(R.string.profile_next)) }
+                            if (step.optional) OutlinedButton(onClick = next, modifier = Modifier.testTag("nav_assistent_weiter")) { Text(str(R.string.profile_next)) }
+                            else Button(onClick = next, modifier = Modifier.testTag("nav_assistent_weiter")) { Text(str(R.string.profile_next)) }
                         }
-                        if (step.optional || stepIndex == steps.lastIndex) Button(onClick = { save() }) { Text(str(R.string.common_save)) }
+                        if (step.optional || stepIndex == steps.lastIndex) Button(onClick = { save() }, modifier = Modifier.testTag("nav_assistent_speichern")) { Text(str(R.string.common_save)) }
                     }
                     if (step.optional && stepIndex < steps.lastIndex)
                         HintMore(str(R.string.profile_optional_hint))
@@ -932,20 +994,21 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
             if (profileId != 0L) item {
                 SectionCard(str(R.string.profile_simulation)) {
                     HintMore(str(R.string.profile_simulation_hint))
-                    OutlinedButton(onClick = { onSimulate(profileId) }, enabled = !dirty) { Text(str(R.string.profile_simulate)) }
+                    OutlinedButton(onClick = { onSimulate(profileId) }, enabled = !dirty, modifier = Modifier.testTag("nav_profil_simulieren")) { Text(str(R.string.profile_simulate)) }
                     if (dirty) HintMore(str(R.string.profile_simulation_save_first))
                 }
             }
 
             // Wartung (zugeklappt): Sync-Status zurücksetzen und Profil löschen – beides weit weg von "Speichern"
             if (profileId != 0L) item {
-                OptionalCard(str(R.string.profile_maintenance), startOpen = false, collapsible = true,
+                OptionalCard(str(R.string.profile_maintenance), startOpen = false, collapsible = true, headerModifier = Modifier.testTag("nav_profil_wartung"),
                     closedHint = str(R.string.profile_maintenance_closed)) {
                     HintMore(str(R.string.profile_maintenance_hint))
-                    OutlinedButton(onClick = { confirmReset = true }) { Text(str(R.string.profile_reset)) }
+                    OutlinedButton(onClick = { confirmReset = true }, modifier = Modifier.testTag("nav_profil_zuruecksetzen")) { Text(str(R.string.profile_reset)) }
                     HintMore(str(R.string.profile_delete_section_hint))
                     OutlinedButton(
                         onClick = { confirmDelete = true },
+                        modifier = Modifier.testTag("nav_profil_loeschen"),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
                     ) {
@@ -966,30 +1029,30 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
     // V1: Änderung von Richtung / Löschungen bestätigen (nur «Abbrechen» und «Speichern»)
     changeAsk?.let { ask ->
         AlertDialog(
-            onDismissRequest = { changeAsk = null },
-            title = { Text(str(R.string.profile_confirm_title)) },
+            modifier = Modifier.navRoot(), onDismissRequest = { changeAsk = null },
+            title = { Text(str(R.string.profile_confirm_title), modifier = Modifier.testTag("nav_profil_aenderung_titel")) },
             text = { DialogScroll { Text(ask.text) } },
             confirmButton = {
-                TextButton(onClick = { changeAsk = null; confirmedChange = ask.signature; save(ask.force, ask.folderChoice) }) {
+                TextButton(onClick = { changeAsk = null; confirmedChange = ask.signature; save(ask.force, ask.folderChoice) }, modifier = Modifier.testTag("nav_profil_aenderung_bestaetigen")) {
                     Text(str(R.string.common_save))
                 }
             },
-            dismissButton = { TextButton(onClick = { changeAsk = null }) { Text(str(R.string.common_cancel)) } },
+            dismissButton = { TextButton(onClick = { changeAsk = null }, modifier = Modifier.testTag("nav_profil_aenderung_abbrechen")) { Text(str(R.string.common_cancel)) } },
         )
     }
 
     if (confirmDelete) AlertDialog(
-        onDismissRequest = { confirmDelete = false },
-        title = { Text(str(R.string.profile_delete_title)) },
+        modifier = Modifier.navRoot(), onDismissRequest = { confirmDelete = false },
+        title = { Text(str(R.string.profile_delete_title), modifier = Modifier.testTag("nav_profil_loeschen_dialog_titel")) },
         text = { DialogScroll { Text(str(R.string.profile_delete_text)) } },
         confirmButton = {
             TextButton(onClick = {
                 // 0.11.0: erst vormerken; die Startseite zeigt "Profil gelöscht – Rückgängig"
                 PendingProfileDelete.request(ctx, profileId, p.name.trim())
                 confirmDelete = false; onBack()
-            }) { Text(str(R.string.common_delete)) }
+            }, modifier = Modifier.testTag("nav_profil_loeschen_dialog_bestaetigen")) { Text(str(R.string.common_delete)) }
         },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(str(R.string.common_cancel)) } },
+        dismissButton = { TextButton(onClick = { confirmDelete = false }, modifier = Modifier.testTag("nav_profil_loeschen_dialog_abbrechen")) { Text(str(R.string.common_cancel)) } },
     )
 
     // Nach dem Anlegen: zuerst simulieren, gleich synchronisieren oder später (bis dahin keine Automatik)
@@ -997,8 +1060,8 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
         // Kennung wird gerade gelernt (V5): kurze Anzeige, damit ein sofortiger Start nicht an «PC unbekannt» scheitert
         val learning by com.sync2pc.app.sync.PcLearner.running.collectAsState()
         AlertDialog(
-            onDismissRequest = { createdId = null; onBack() },
-            title = { Text(str(R.string.profile_created_title)) },
+            modifier = Modifier.navRoot(), onDismissRequest = { createdId = null; onBack() },
+            title = { Text(str(R.string.profile_created_title), modifier = Modifier.testTag("nav_profil_gespeichert_titel")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(str(R.string.profile_created_text))
@@ -1024,7 +1087,7 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
             },
             confirmButton = {
                 DialogButtonColumn {
-                    StackedButton(str(R.string.home_sync)) {
+                    StackedButton(str(R.string.home_sync), modifier = Modifier.testTag("nav_profil_gespeichert_sync")) {
                         createdId = null
                         scope.launch {
                             // Neues Profil = erste Synchronisierung -> ohne Ladegerät vorher warnen
@@ -1032,8 +1095,8 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
                             else { SyncScheduler.enqueueManual(ctx); onBack() }
                         }
                     }
-                    StackedButton(str(R.string.profile_later)) { createdId = null; onBack() }
-                    StackedButton(str(R.string.profile_simulate)) { createdId = null; onSimulate(id) }
+                    StackedButton(str(R.string.profile_later), modifier = Modifier.testTag("nav_profil_gespeichert_spaeter")) { createdId = null; onBack() }
+                    StackedButton(str(R.string.profile_simulate), modifier = Modifier.testTag("nav_profil_gespeichert_simulieren")) { createdId = null; onSimulate(id) }
                 }
             },
         )
@@ -1041,13 +1104,13 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
     // Erklärung vor dem Systemdialog (muss in der App stehen); «Nicht jetzt» lässt die Länderordner aus
     askLocationFor?.let { layout ->
         AlertDialog(
-            onDismissRequest = { askLocationFor = null },
-            title = { DialogTitleText(str(R.string.loc_title)) },
+            modifier = Modifier.navRoot(), onDismissRequest = { askLocationFor = null },
+            title = { DialogTitleText(str(R.string.loc_title), Modifier.testTag("nav_standort_titel")) },
             text = { Text(str(R.string.loc_text)) },
             confirmButton = {
                 DialogButtonColumn {
-                    StackedButton(str(R.string.loc_continue)) { askLocationFor = null; requestLocation(layout) }
-                    StackedButton(str(R.string.loc_not_now)) { askLocationFor = null }
+                    StackedButton(str(R.string.loc_continue), modifier = Modifier.testTag("nav_standort_bestaetigen")) { askLocationFor = null; requestLocation(layout) }
+                    StackedButton(str(R.string.loc_not_now), modifier = Modifier.testTag("nav_standort_abbrechen")) { askLocationFor = null }
                 }
             },
         )
@@ -1066,15 +1129,15 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
     }
 
     if (askLeave) AlertDialog(
-        onDismissRequest = { askLeave = false },
-        title = { Text(str(R.string.profile_leave_title)) },
+        modifier = Modifier.navRoot(), onDismissRequest = { askLeave = false },
+        title = { Text(str(R.string.profile_leave_title), modifier = Modifier.testTag("nav_profil_verlassen_titel")) },
         text = { Text(str(R.string.profile_leave_text)) },
         // R1: drei Knöpfe gestapelt, von oben Speichern, Verwerfen, Abbrechen
         confirmButton = {
             DialogButtonColumn {
-                StackedButton(str(R.string.common_save)) { askLeave = false; save() }
-                StackedButton(str(R.string.home_discard)) { askLeave = false; onBack() }
-                StackedButton(str(R.string.common_cancel)) { askLeave = false }
+                StackedButton(str(R.string.common_save), modifier = Modifier.testTag("nav_profil_verlassen_speichern")) { askLeave = false; save() }
+                StackedButton(str(R.string.home_discard), modifier = Modifier.testTag("nav_profil_verlassen_verwerfen")) { askLeave = false; onBack() }
+                StackedButton(str(R.string.common_cancel), modifier = Modifier.testTag("nav_profil_verlassen_abbrechen")) { askLeave = false }
             }
         },
     )
@@ -1084,12 +1147,12 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
         val identical = hit.kind != ProfileOverlap.Kind.PARTIAL
         val blocked = hit.kind == ProfileOverlap.Kind.BLOCKED
         AlertDialog(
-            onDismissRequest = { overlap = null },
+            modifier = Modifier.navRoot(), onDismissRequest = { overlap = null },
             title = { Text(str(when {
                 blocked -> R.string.profile_layout_blocked_title
                 identical -> R.string.profile_exists_title
                 else -> R.string.profile_overlap_title
-            })) },
+            }), modifier = Modifier.testTag("nav_profil_ueberlappung_titel")) },
             text = {
                 // BLOCKED: roter Fehler (DEC-207) mit Namen des anderen Profils und seiner Struktur (DEC-189), kein «Trotzdem speichern»
                 DialogScroll {
@@ -1100,16 +1163,16 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
                 }
             },
             confirmButton = {
-                if (identical) TextButton(onClick = { overlap = null }) { Text(str(R.string.common_ok)) }
-                else TextButton(onClick = { overlap = null; save(force = true) }) { Text(str(R.string.profile_save_anyway)) }
+                if (identical) TextButton(onClick = { overlap = null }, modifier = Modifier.testTag("nav_profil_ueberlappung_bestaetigen")) { Text(str(R.string.common_ok)) }
+                else TextButton(onClick = { overlap = null; save(force = true) }, modifier = Modifier.testTag("nav_profil_ueberlappung_bestaetigen")) { Text(str(R.string.profile_save_anyway)) }
             },
-            dismissButton = { if (!identical) TextButton(onClick = { overlap = null }) { Text(str(R.string.common_cancel)) } },
+            dismissButton = { if (!identical) TextButton(onClick = { overlap = null }, modifier = Modifier.testTag("nav_profil_ueberlappung_abbrechen")) { Text(str(R.string.common_cancel)) } },
         )
     }
 
     if (checkingFolder) AlertDialog(
-        onDismissRequest = {},
-        title = { Text(str(R.string.profile_checking_folder)) },
+        modifier = Modifier.navRoot(), onDismissRequest = {},
+        title = { Text(str(R.string.profile_checking_folder), modifier = Modifier.testTag("nav_profil_ordnerpruefung_titel")) },
         text = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 CircularProgressIndicator()
@@ -1122,8 +1185,8 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
     // Stichprobe nach einem Ordnerwechsel passt nicht (0.4.1) – bewusst ohne Zahlen
     folderWarning?.let { w ->
         AlertDialog(
-            onDismissRequest = { folderWarning = null },
-            title = { Text(str(R.string.profile_folder_warning_title)) },
+            modifier = Modifier.navRoot(), onDismissRequest = { folderWarning = null },
+            title = { Text(str(R.string.profile_folder_warning_title), modifier = Modifier.testTag("nav_profil_ordnerwarnung_titel")) },
             text = {
                 DialogScroll(Arrangement.spacedBy(8.dp)) {
                     Text(str(R.string.profile_folder_warning_text))
@@ -1133,13 +1196,13 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
             },
             confirmButton = {
                 DialogButtonColumn {
-                    StackedButton(str(R.string.guard_choose_other)) {
+                    StackedButton(str(R.string.guard_choose_other), modifier = Modifier.testTag("nav_profil_ordnerwarnung_anderer")) {
                         folderWarning = null
                         if (Side.LOCAL in w.sides) treePicker.launch(null) else showRemotePicker = true
                     }
-                    StackedButton(str(R.string.guard_accept)) { folderWarning = null; save(w.force, FolderChoice.ACCEPT) }
-                    StackedButton(str(R.string.guard_as_new)) { folderWarning = null; save(w.force, FolderChoice.RESET) }
-                    StackedButton(str(R.string.common_cancel)) { folderWarning = null }
+                    StackedButton(str(R.string.guard_accept), modifier = Modifier.testTag("nav_profil_ordnerwarnung_uebernehmen")) { folderWarning = null; save(w.force, FolderChoice.ACCEPT) }
+                    StackedButton(str(R.string.guard_as_new), modifier = Modifier.testTag("nav_profil_ordnerwarnung_als_neu")) { folderWarning = null; save(w.force, FolderChoice.RESET) }
+                    StackedButton(str(R.string.common_cancel), modifier = Modifier.testTag("nav_profil_ordnerwarnung_abbrechen")) { folderWarning = null }
                 }
             },
         )
@@ -1151,8 +1214,8 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
             CredentialGroups.group(readableCredentialSources) { (credentialPasswords[it.id] as? DecryptResult.Ok)?.plain.orEmpty() }
         }
         AlertDialog(
-            onDismissRequest = { showCredentialPicker = false },
-            title = { Text(str(R.string.profile_copy_credentials_title)) },
+            modifier = Modifier.navRoot(), onDismissRequest = { showCredentialPicker = false },
+            title = { Text(str(R.string.profile_copy_credentials_title), modifier = Modifier.testTag("nav_profil_zugangsdaten_titel")) },
             text = {
                 // SYNC-20261112-252: DialogScroll (wie die übrigen Dialoge) statt eigenem verticalScroll: Liste bis zum letzten Eintrag erreichbar,
                 // Titel und «Abbrechen» bleiben fest
@@ -1183,26 +1246,26 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = { showCredentialPicker = false }) { Text(str(R.string.common_cancel)) } },
+            dismissButton = { TextButton(onClick = { showCredentialPicker = false }, modifier = Modifier.testTag("nav_profil_zugangsdaten_abbrechen")) { Text(str(R.string.common_cancel)) } },
         )
     }
 
     // Prüfstufe "Komplett" (0.9.0): einmal bestätigen lassen, weil sie viel Zeit und Akku braucht
     if (confirmFullVerify) AlertDialog(
-        onDismissRequest = { confirmFullVerify = false },
-        title = { Text(str(R.string.verify_full_title)) },
+        modifier = Modifier.navRoot(), onDismissRequest = { confirmFullVerify = false },
+        title = { Text(str(R.string.verify_full_title), modifier = Modifier.testTag("nav_profil_pruefung_komplett_titel")) },
         text = { Text(str(R.string.verify_full_text)) },
         confirmButton = {
-            TextButton(onClick = { confirmFullVerify = false; p = p.copy(verifyLevel = VerifyLevel.FULL.code) }) {
+            TextButton(onClick = { confirmFullVerify = false; p = p.copy(verifyLevel = VerifyLevel.FULL.code) }, modifier = Modifier.testTag("nav_profil_pruefung_komplett_bestaetigen")) {
                 Text(str(R.string.verify_full_confirm))
             }
         },
-        dismissButton = { TextButton(onClick = { confirmFullVerify = false }) { Text(str(R.string.common_cancel)) } },
+        dismissButton = { TextButton(onClick = { confirmFullVerify = false }, modifier = Modifier.testTag("nav_profil_pruefung_komplett_abbrechen")) { Text(str(R.string.common_cancel)) } },
     )
 
     if (confirmReset) AlertDialog(
-        onDismissRequest = { confirmReset = false },
-        title = { Text(str(R.string.profile_reset_title)) },
+        modifier = Modifier.navRoot(), onDismissRequest = { confirmReset = false },
+        title = { Text(str(R.string.profile_reset_title), modifier = Modifier.testTag("nav_profil_zuruecksetzen_dialog_titel")) },
         text = { DialogScroll { Text(str(R.string.profile_reset_text)) } },
         confirmButton = {
             TextButton(onClick = {
@@ -1218,9 +1281,9 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
                     val msg = if (outcome is ExclusiveRun.Outcome.Busy) R.string.sync_running_try_later else R.string.profile_reset_done
                     Toast.makeText(ctx, str(msg), Toast.LENGTH_SHORT).show()
                 }
-            }) { Text(str(R.string.profile_reset_button)) }
+            }, modifier = Modifier.testTag("nav_profil_zuruecksetzen_dialog_bestaetigen")) { Text(str(R.string.profile_reset_button)) }
         },
-        dismissButton = { TextButton(onClick = { confirmReset = false }) { Text(str(R.string.common_cancel)) } },
+        dismissButton = { TextButton(onClick = { confirmReset = false }, modifier = Modifier.testTag("nav_profil_zuruecksetzen_dialog_abbrechen")) { Text(str(R.string.common_cancel)) } },
     )
 }
 
@@ -1231,9 +1294,10 @@ private fun OptionalCard(
     startOpen: Boolean,
     collapsible: Boolean,
     closedHint: String = str(R.string.profile_section_unset),
+    headerModifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    if (collapsible) CollapsibleCard(title, startOpen, closedHint, content = content)
+    if (collapsible) CollapsibleCard(title, startOpen, closedHint, headerModifier = headerModifier, content = content)
     else SectionCard(title, content = content)
 }
 

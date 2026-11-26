@@ -1,7 +1,7 @@
 # Datenmodell – LeoSync (Sync2PC)
 
 Technische Referenz der **aktuell implementierten** persistenten Datenstrukturen.
-Stand: Version 0.24.8, nachgeführt; Architecture-Prüfung gegen Code 0.21.1 ( SYNC-20261120-470, nachgeführt von Documentation, SYNC-20261120-473), danach punktuell bis 0.24.6 ergänzt (neue Preferences `upload_identity` und `login_pause`, `allowChange_<id>` in `guard`, Sicherungsformat 2, Transaktionen beim Löschen und Zurücksetzen). **Room-Datenbankversion 12** (v12: `mirror_conflicts` um `remoteWidth`, `remoteHeight`, `remoteDurationMs`, 0.19.5; v11: `sync_runs.deferred`, DEC-238; v10: `smbEncryption`, DEC-222; v9: `folderLayout`, DEC-209; v8: `pcCheck`, `pcGuid`, `pcGuidHost`). Die `folderLayout`-Codes und «ganzes Jahr» (Monat 00) seit 0.21.0 (DEC-299) brauchten keine Migration; 0.21.2 bis 0.24.6 ändern das Schema nicht (neue Einstellungen liegen in SharedPreferences, 11.3). Versionsangaben in der Migrationstabelle (Abschnitt 10, auch 0.0.7) und «seit x.y»-Angaben sind bewusst historisch.
+Stand: Version 0.24.8, nachgeführt, mit Ergänzung zu 0.27.0: **Room-Datenbankversion 13** seit 0.26.0 (`profiles.splitByType`, `profiles.splitBySource`, DEC-310; übrige Abschnitte nicht erneut geprüft, ältere Angaben «DB-Version 12» beschreiben den Stand davor); Architecture-Prüfung gegen Code 0.21.1 ( SYNC-20261120-470, nachgeführt von Documentation, SYNC-20261120-473), danach punktuell bis 0.24.6 ergänzt (neue Preferences `upload_identity` und `login_pause`, `allowChange_<id>` in `guard`, Sicherungsformat 2, Transaktionen beim Löschen und Zurücksetzen). **Room-Datenbankversion 12** (v12: `mirror_conflicts` um `remoteWidth`, `remoteHeight`, `remoteDurationMs`, 0.19.5; v11: `sync_runs.deferred`, DEC-238; v10: `smbEncryption`, DEC-222; v9: `folderLayout`, DEC-209; v8: `pcCheck`, `pcGuid`, `pcGuidHost`). Die `folderLayout`-Codes und «ganzes Jahr» (Monat 00) seit 0.21.0 (DEC-299) brauchten keine Migration; 0.21.2 bis 0.24.6 ändern das Schema nicht (neue Einstellungen liegen in SharedPreferences, 11.3). Versionsangaben in der Migrationstabelle (Abschnitt 10, auch 0.0.7) und «seit x.y»-Angaben sind bewusst historisch.
 Der Quellcode ist massgeblich; `docs/DECISIONS.md` liefert Hintergründe (DEC-IDs). Geplantes steht nur in Abschnitt 17 und ist dort als solches gekennzeichnet.
 
 > **Hinweis zu Dateinamen:** Massgeblich sind die Dateien mit Bindestrich: `docs/DATA-MODEL.md` (diese Datei) und `docs/SYNC-ENGINE.md` (Sync-Abläufe).
@@ -47,7 +47,7 @@ Quellen (alle relativ zum Repository):
 | SharedPreferences `mirror_hints` | `renameOff\|<id>\|<treeUri>` (Umbenennen-Erkennung abgeschaltet), Einmal-Hinweise «keine Änderungszeit» | 11.3 |
 | SharedPreferences `battery_tip`, `protect_notes`, `perm_requests` | Akku-Tipp-Merker (inkl. «lief ohne Vordergrund»), Einmal-Tipps der Schutzkarten und der Checkliste, `asked_<Berechtigung>` | 11.3 |
 | Android-Keystore (`CredentialCrypto`) | Schlüssel für `profiles.smbPasswordEnc` | 3.1 |
-| Dateisystem (Handy via SAF, PC via SMB) | Papierkorb `@LeoSync-Bin/<Datum>/…` (PC-Rückfall `.LeoSync-Bin`), Temp-Dateien `.s2ptmp`, `.s2pold` | 12 |
+| Dateisystem (Handy via SAF, PC via SMB) | Papierkorb `@LeoSync-Bin/<Datum>/…` (PC-Rückfall `.LeoSync-Bin`), Hilfsdateien `.leotmp`, `.leoold` (seit 0.25.9; alte Endungen `.s2ptmp`, `.s2pold` werden weiter erkannt) | 12 |
 
 **Zugriff:** Es gibt **keine Repository-Schicht**. Alle Komponenten greifen direkt über `AppDatabase.get(ctx).dao()` auf das eine Interface `SyncDao` zu (Abschnitt 6).
 
@@ -113,12 +113,14 @@ Konvention: Kotlin `Long`/`Int`/`Boolean` → SQLite `INTEGER`, `String` → `TE
 | `trashRetentionDays` | INTEGER | nein | `30` | | MIRROR: Papierkorb-Frist in Tagen, `0` = nie leeren (v3) |
 | `massDeletePercent` | INTEGER | nein | `20` | | MIRROR: Schwelle der Schutzbremse in Prozent (v4) |
 | `keepVersions` | INTEGER | nein | `true` | | MIRROR: Versionsschutz – überschriebene Version in den Papierkorb (v5) |
-| `verifyLevel` | INTEGER | nein | `2` | | `VerifyLevel.code` 0–4, Standard MEDIUM (v6) |
+| `verifyLevel` | INTEGER | nein | `2` | | `VerifyLevel.code` 0–4, Standard MEDIUM (v6); seit 0.25.10 ist 0 nur noch Altwert (wirkt als LOW, beim Entfernen der Fotos als MEDIUM; keine Migration) |
 | `pcCheck` | TEXT | nein | `"GUID"` (Entity; der SQL-`DEFAULT` migrierter Datenbanken bleibt `'WIFI'` aus MIGRATION_7_8 und ist wirkungslos) | | PC-Erkennung (DEC-204): `WIFI` (nur WLAN-Name) / `GUID` (nur PC-Kennung) / `BOTH` (beides), **historisch**. Abgeleitet: `Profile.pcMode()` (`PcCheckMode.parse`) (v8, 0.13.0). **Umgesetzt in 0.19.0 (DEC-287, SYNC-20261115-351):** `PcCheckMode.parse` ergibt immer `GUID`, `Profile.pcMode()` immer `GUID`; die Enum-Werte `WIFI`/`BOTH` bleiben nur für alte Sicherungen, der Import speichert sie als `GUID`. Die Spalten `pcCheck` und `wifiSsids` bleiben im Schema (kein Migrationsschritt; `wifiSsids` wird ignoriert, Altzeilen mit `WIFI` behalten den Text). Bekannte Netze liegen nicht in der Datenbank, sondern in SharedPreferences `known_nets` (siehe SYNC-ENGINE.md 6.0) |
 | `pcGuid` | TEXT | nein | `""` | | Gelernte PC-Kennung (SMB-Server-GUID, kleingeschrieben); leer = unbekannt (v8) |
 | `pcGuidHost` | TEXT | nein | `""` | | Host (kleingeschrieben), zu dem `pcGuid` gelernt wurde; die Kennung gilt nur für diesen Host (`PcIdentity.storedFor`) (v8) |
 | `folderLayout` | TEXT | nein | `"MONTH_SUFFIX"` | | Ordnerstruktur auf dem PC, nur Fotoprofile (DEC-209): `MONTH_SUFFIX` (V1 `Jahr\MM[ - Land]`, Standard) / `COUNTRY_FOLDER` (V2 `Jahr\[Land\]MM`) / `COUNTRY_SUBFOLDER` (V3 `Jahr\MM\[Land]`). Seit 0.21.0 (DEC-299) zusätzlich `MONTH_ONLY` (`Jahr\MM`) / `YEAR_ONLY` (`Jahr`) / `YEAR_COUNTRY_SUFFIX` (`Jahr[ - Land]`) / `YEAR_COUNTRY_SUBFOLDER` (`Jahr\[Land]`) / `FLAT` (`Basis\<RELATIVER_PFAD>\Datei`); DB-Version unverändert, keine Migration. Abgeleitet: `Profile.layout()` (`FolderLayout.of`, unbekannt oder leer → V1). Die Codes dürfen sich nie ändern. Ab der ersten Synchronisierung gesperrt: `SyncDao.updateProfile` übernimmt dann immer den gespeicherten Wert (`FolderLayoutGuard`) (v9, 0.14.3) |
 | `smbEncryption` | TEXT | nein | `"PREFERRED"` | | SMB3-Verschlüsselung (DEC-222): `OFF` (Aus, wie bisher) / `PREFERRED` (Wenn möglich, Standard auch für bestehende Profile; `withEncryptData(true)`) / `REQUIRED` (Erforderlich: nur SMB 3.x, Pflichtprüfung vor `authenticate()`). Enum `SmbEncryption`, Zugriff `Profile.encryption()`; fehlender oder unbekannter Wert in Sicherung = `PREFERRED` (v10, 0.15.0) |
+| `splitByType` | INTEGER (Bool) | nein | `false` (SQL `DEFAULT 0`) | | PHOTOS: Unterordner «Fotos»/«Videos» unter der Ordnerstruktur (DEC-310, v13, 0.26.0); Sperre wie `folderLayout`; Sicherung schreibt und liest das Feld, fehlend = aus |
+| `splitBySource` | INTEGER (Bool) | nein | `false` (SQL `DEFAULT 0`) | | PHOTOS: Unterordner je Quellordner, vor dem Typordner (DEC-310, v13, 0.26.0); Sperre und Sicherung wie `splitByType` |
 
 **Indizes:** keine.
 **Beziehungen:** `profiles.id` wird von allen anderen Tabellen (ausser `media_info`) als `profileId` referenziert – ohne Fremdschlüssel.
@@ -135,7 +137,7 @@ Konvention: Kotlin `Long`/`Int`/`Boolean` → SQLite `INTEGER`, `String` → `TE
 | Feld | Typ | Null | Default | Schlüssel | Bedeutung |
 |---|---|---|---|---|---|
 | `profileId` | INTEGER | nein | – | **PK (Teil 1)** | Verweis auf `profiles.id` (kein FK) |
-| `sourceKey` | TEXT | nein | – | **PK (Teil 2)** | `RELATIVE_PATH + DISPLAY_NAME`, z. B. `DCIM/Camera/IMG_1.jpg` |
+| `sourceKey` | TEXT | nein | – | **PK (Teil 2)** | `RELATIVE_PATH + DISPLAY_NAME`, z. B. `DCIM/Camera/IMG_1.jpg`; seit 0.25.16 (DEC-311) erhält bei gleichem Ordner und Namen jede Datei ausser der mit der kleinsten MediaStore-ID den Zusatz `~<ID>` vor der Endung (`MediaKeys`) |
 | `mediaUri` | TEXT | nein | – | | `content://`-URI der Quelldatei; für Löschen/Papierkorb (`DeletionManager`) |
 | `size` | INTEGER | nein | – | | Grösse in Bytes beim Upload |
 | `dateModified` | INTEGER | nein | – | | Änderungsdatum in **Sekunden** (MediaStore `dateModifiedSec`) |
@@ -770,6 +772,7 @@ Legende: **DB** = von SQLite/Room erzwungen · **App** = durch Anwendungscode ab
 | **9 → 10** | 0.15.0 | `profiles.smbEncryption TEXT NOT NULL DEFAULT 'PREFERRED'` | keine | Bestehende Profile erhalten «Wenn möglich» (DEC-222); Schema `10.json`; `MigrationTest` 9→10 ergänzt, laut Development (SYNC-20261111-142 bis -144) **nicht ausgeführt** |
 | **10 → 11** | 0.16.0 | `sync_runs.deferred INTEGER NOT NULL DEFAULT 0` | keine | Bestehende Läufe haben `0` (DEC-238); `MigrationTest` 10→11 geschrieben, laut Development (SYNC-20261111-173) **nicht ausgeführt** (nur als androidTest); Schema `11.json` vorhanden |
 | **11 → 12** | 0.19.5 | `mirror_conflicts` + `remoteWidth INTEGER`, `remoteHeight INTEGER`, `remoteDurationMs INTEGER` (alle nullbar, kein DEFAULT) | keine | `MIGRATION_11_12` nur `ADD COLUMN`; Schema `12.json`; `MigrationTest` ergänzt (androidTest), laut Development kompiliert, nicht ausgeführt (SYNC-20261115-367) |
+| **12 → 13** | 0.26.0 | `profiles.splitByType INTEGER NOT NULL DEFAULT 0`, `profiles.splitBySource INTEGER NOT NULL DEFAULT 0` | keine | Bestehende Profile behalten ihr Verhalten (beide aus, DEC-310, DEC-084); `MIGRATION_12_13`; `MigrationTest.splitSwitchesFromVersion12` laut QA bestanden (API 37, SYNC-20261126-591) |
 
 Versionsangaben aus den KDoc-Kommentaren der Migrationen und DEC-084/-172; die Zuordnung `1.json`-Inhalt zu „0.0.x“ ist aus dem Quellcode **nicht** belegt (Git-Historie liegt nicht vor; das Projekt ist kein Git-Repository). **Dies ist eine offene Frage.**
 
@@ -794,6 +797,7 @@ timeline
     v10 (0.15.0) : smbEncryption
     v11 (0.16.0) : sync_runs.deferred
     v12 (0.19.5) : mirror_conflicts.remoteWidth, remoteHeight, remoteDurationMs
+    v13 (0.26.0) : splitByType, splitBySource
 ```
 
 ---
@@ -815,6 +819,8 @@ timeline
 | Passwort | `TEXT` (Base64, Keystore-verschlüsselt) | `CredentialCrypto.encrypt/decrypt` |
 
 ### 11.2 Sicherungsformat (JSON, `BackupCodec`)
+
+> **Dateiname seit 0.25.9 (DEC-314):** `<Namensanfang>_<Datum>.leo` (DE «LeoSync-Sicherung», EN «LeoSync-Backup»; MIME `application/octet-stream`). Inhalt und Format sind unverändert; der Import liest `.json` und `.leo` und erkennt die Datei am Inhalt.
 
 Format `leosync-backup`, `VERSION = 1`; **seit 0.24.2 (DEC-304)** entsteht mit Export-Passwort **Format 2** (Felder `payload`, `crypto`, `mac`; ohne Passwort flach). `mac` = HMAC-SHA256 über `leosync-backup/2` + LF + `payload`; MAC-Schlüssel = HMAC(k, `leosync-backup-mac-v2`) mit k = PBKDF2-Schlüssel; die gespeicherten Passwörter und der Prüfwert sind über AAD `leosync-backup/2` an das Format gebunden. Der Import prüft Prüfsumme und Parameter **vor** dem Schreiben (`backup_err_tampered`, `backup_err_iterations`); `MAX_ITERATIONS` 5 000 000, seit 0.24.5 1 000 000. Format 1 bleibt lesbar (ohne Prüfsumme), ältere App-Versionen erkennen Format 2 nicht. Inhalt: `settings`, `profiles` (+ optional verschlüsseltes Passwort), `folderMappings`, `syncedFiles`, `mirrorState`. Optional AES-256-GCM mit PBKDF2-HMAC-SHA256 (210 000 Iterationen) und Prüfwert. Rückwärtskompatibilität: `verifyLevel` fehlt in alten Sicherungen → aus `verifyUpload`; `folderLayout` ist optional (fehlt → V1, DEC-209). Ein vorhandener, aber unbekannter `folderLayout`-Code lässt das Profil **nicht** importieren (`FolderLayout.parse` streng, kein stilles Zurückfallen auf V1); „Ersetzen“ bricht dann ab, bevor etwas gelöscht wird. Zuordnungspfade (`folderMappings`) werden beim Lesen bereinigt (kein `..`, höchstens 2 Segmente). Beim Einlesen werden fehlende Felder mit den `Profile`-Defaults belegt (`optString/optBoolean`).
 
@@ -855,7 +861,7 @@ Die SharedPreferences gehen bei Neuinstallation verloren und werden nur teilweis
 
 1. **Erkennen:** `MediaScanner` liefert `MediaItem`; Filter, `syncedLite` → bekannt (übersprungen) oder neu/geändert; Mindestalter (`minFileAgeMinutes`).
 2. **Analyse:** `media_info` lesen/schreiben, Zielordner über `TargetResolver` (`folder_mappings`, ggf. `pending_decisions`).
-3. **Übertragen:** Namen vergeben (`name_2` …), Duplikatsuche, Upload über `.s2ptmp` mit Fortsetzen, Grössenprüfung + Prüfsumme nach `VerifyLevel`.
+3. **Übertragen:** Namen vergeben (`name_2` …), Duplikatsuche, Upload über `.leotmp` mit Fortsetzen, Grössenprüfung + Prüfsumme nach `VerifyLevel`.
 4. **Aufzeichnen:** `upsertSynced` mit `verified`, `deleteState` (`NONE`/`WANTED`) – **erst danach** existiert die Zeile.
 5. **Löschen/Papierkorb am Handy (optional):** `DeletionManager.sweep` → Zustandsmaschine 8.1; Android 11+ per Systemdialog; die Zeile **bleibt** mit `DONE` bestehen (kein Löschen der Zeile).
 6. **Speicher freigeben (manuell):** `SpaceFreer` nutzt `verifiedSynced`, prüft die Datei auf dem PC erneut.

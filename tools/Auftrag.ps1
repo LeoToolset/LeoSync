@@ -28,7 +28,7 @@ param(
     [string]$Feld, [string]$Wert, [switch]$Anhaengen, [string]$Abschnitt,
     [string]$Arbeiten, [string]$Tests, [string]$Risiken, [string]$Folgeschritt,
     # liste
-    [string]$Von, [string[]]$Status, [string]$Text, [int]$IdVon = 0, [int]$IdBis = 0, [string]$Seit, [string]$Bis, [switch]$MitDateien,
+    [string]$Von, [string[]]$Status, [string]$Text, [int]$IdVon = 0, [int]$IdBis = 0, [string]$Seit, [string]$Bis, [switch]$MitDateien, [switch]$Extern,
     # check
     [switch]$Fix, [switch]$Details,
     # Test-/Betriebsparameter
@@ -83,11 +83,30 @@ foreach ($v in @((UniText 'Tats\u00e4chlich durchgef\u00fchrte Arbeiten'), $Arbe
 $script:Alias['tests'] = $FN.Tests
 $script:BothKey = Norm $ArbeitenUndTests
 
-$Roles = @('Project Manager', 'Architecture', 'Development', 'QA & Testing', 'Documentation', 'UX-Specialist')
+# ================================================================ PRODUKTBLOCK (produktspezifisch anpassen)
+# Nur dieser Block unterscheidet die Kopien der Leo-Produkte (Vorlage: Leo/_vorlage/tools). ID-Praefix, Rollen,
+# Posteingaenge und Kurznamen der Rollen (Regex auf den normalisierten Namen, Reihenfolge zaehlt).
+# Andere Projekte und ihre Verzeichnisse stehen nicht hier, sondern zentral in Leo/projekte.json.
+$Praefix = 'SYNC'
+$Roles = @('Project Manager', 'Architecture', 'Development', 'QA & Testing', 'Documentation', 'UX-Specialist', 'Release')
 $InboxOf = @{
     'Project Manager' = 'project-manager'; 'Architecture' = 'architecture'; 'Development' = 'development'
     'QA & Testing' = 'qa-testing'; 'Documentation' = 'documentation'; 'UX-Specialist' = 'ux-designer'
+    'Release' = 'release'
 }
+$RoleMuster = [ordered]@{
+    '^(project manager|projektmanager|pm)(\b|$)' = 'Project Manager'
+    '^architect'                                  = 'Architecture'
+    '^(development|entwicklung)'                  = 'Development'
+    '^qa(\b|$)'                                   = 'QA & Testing'
+    '^(documentation|dokumentation)'              = 'Documentation'
+    '^ux(\b|-|$)'                                 = 'UX-Specialist'
+    '^release(\b|$)'                              = 'Release'
+}
+# ================================================================ Ende Produktblock
+$IdMuster = $Praefix + '-\d{8}-\d{3,}'
+$IdRx = '^' + $Praefix + '-\d{8}-(\d{3,})$'
+$IdDateiRx = '^' + $Praefix + '-\d{8}-(\d{3,})\.md$'
 $ActiveStatus = @('OPEN', 'IN_PROGRESS', 'BLOCKED')
 $AllStatus = @('OPEN', 'IN_PROGRESS', 'BLOCKED', 'COMPLETED', 'CANCELLED')
 $CoreDup = @($FN.Status, $FN.Absender, $FN.Empfaenger, $FN.Prio, $FN.Erstellt)
@@ -95,7 +114,7 @@ $LastWins = @($FN.Uebernahme, $FN.Abgeschl, $FN.Verlauf)
 $AppendOnly = @($FN.Verlauf, $FN.Arbeiten, $FN.Tests, $FN.Fragen)
 $NotChangeable = @($FN.Status, $FN.Absender, $FN.Empfaenger, $FN.Erstellt, $FN.Uebernahme, $FN.Abgeschl)
 $FieldRx = [regex]'^- (?:\*\*)?(?<n>[^:*\r]{2,60}?)(?:\*\*)?:(?:\*\*)?(?<v>.*)$'
-$HeadRx = [regex]('^#{1,3}\s+(?<id>SYNC-\d{8}-\d{3,})\s+[-' + [char]0x2013 + [char]0x2014 + ']\s+(?<t>.*?)\s*$')
+$HeadRx = [regex]('^#{1,3}\s+(?<id>' + $IdMuster + ')\s+[-' + [char]0x2013 + [char]0x2014 + ']\s+(?<t>.*?)\s*$')
 
 # ---------------------------------------------------------------- Zustand
 $script:Warn = New-Object System.Collections.Generic.List[string]
@@ -156,14 +175,128 @@ function Assert-InRoot([string]$path) {
 function Get-RoleName([string]$s) {
     $n = Norm $s
     if ($n -eq '') { return $null }
-    if ($n -match '^(project manager|projektmanager|pm)(\b|$)') { return 'Project Manager' }
-    if ($n -match '^architect') { return 'Architecture' }
-    if ($n -match '^(development|entwicklung)') { return 'Development' }
-    if ($n -match '^qa(\b|$)') { return 'QA & Testing' }
-    if ($n -match '^(documentation|dokumentation)') { return 'Documentation' }
-    if ($n -match '^ux(\b|-|$)') { return 'UX-Specialist' }
+    if ($n.Contains(':')) { $x = Get-ExternName $s; if ($x) { return $x } }
+    foreach ($k in $RoleMuster.Keys) { if ($n -match $k) { return $RoleMuster[$k] } }
     if ($n -match '^benutzer') { return 'Benutzer' }
+    return (Get-ExternName $s)
+}
+
+# ---------------------------------------------------------------- Verbindungen zu anderen Projekten
+# Zentrales Projektregister projekte.json im Portfolio-Ordner (Leo/), gesucht im Projektordner und bis zu zwei
+# Ebenen darueber. Fehlt es, gibt es nur eigene Rollen (Verhalten wie bisher). Aufbau:
+#   { "Projekte": [ { "Projekt": "Leo",     "Verzeichnis": "coordination",
+#                     "Rollen": [ { "Rolle": "Projektkoordinator", "Kurz": "PK" } ] },
+#                   { "Projekt": "LeoSync", "Verzeichnis": "LeoSync\\coordination" } ] }
+# Verzeichnis: coordination-Ordner des Projekts, relativ zu projekte.json. Das eigene Projekt wird ueber diesen
+# Ordner erkannt. Ansprache fremder Rollen: Projekt:Rolle (z. B. LeoXplorer:Entwicklung; die Rolle prueft das
+# Zielprojekt). "Rollen" (optional) erlaubt Kurzformen ohne Projekt (z. B. PK), wenn sie eindeutig sind.
+# Externe Rollen heissen hier immer "Projekt:Rolle". Geschrieben wird im Zielprojekt nur durch dessen eigenes
+# tools\Auftrag.ps1 (dessen produktspezifische Regeln, IDs und Pruefungen gelten).
+$script:Projekt = ''
+$script:Verb = @()
+$script:RegisterPfad = ''
+function Find-Register {
+    $d = Split-Path -Parent $script:Root
+    for ($i = 0; $i -le 2 -and $d; $i++) {
+        $p = Join-Path $d 'projekte.json'
+        if (Test-Path -LiteralPath $p) { return $p }
+        $d = Split-Path -Parent $d
+    }
     return $null
+}
+function Read-Verbindungen {
+    $p = Find-Register
+    if (-not $p) { return }
+    $script:RegisterPfad = $p
+    try {
+        $cfg = [IO.File]::ReadAllText($p, $script:Utf8) | ConvertFrom-Json
+        $basis = Split-Path -Parent $p
+        $list = @(); $eigen = ''; $namen = @{}
+        foreach ($e in @($cfg.Projekte)) {
+            if ($null -eq $e) { continue }
+            $ep = ([string]$e.Projekt).Trim(); $ev = ([string]$e.Verzeichnis).Trim()
+            if (-not $ep -or -not $ev -or $ep.Contains(':')) { throw 'jeder Eintrag in Projekte braucht Projekt (ohne Doppelpunkt) und Verzeichnis' }
+            if ($namen.ContainsKey((Norm $ep))) { throw "Projekt doppelt: $ep" }
+            $namen[(Norm $ep)] = $true
+            $dir = [IO.Path]::GetFullPath((Join-Path $basis $ev)).TrimEnd('\')
+            $rl = @()
+            foreach ($r in @($e.Rollen)) {
+                if ($null -eq $r) { continue }
+                $rr = ([string]$r.Rolle).Trim()
+                if (-not $rr -or $rr.Contains(':')) { throw "Rolle ohne Namen oder mit Doppelpunkt in $ep" }
+                $rl += [pscustomobject]@{ Rolle = $rr; Kurz = ([string]$r.Kurz).Trim() }
+            }
+            $o = [pscustomobject]@{ Projekt = $ep; Verzeichnis = $dir; Rollen = $rl }
+            if ($dir -ieq $script:Root) { $eigen = $ep } else { $list += $o }
+        }
+        $script:Projekt = $eigen
+        $script:Verb = $list
+    }
+    catch { $script:Verb = @(); $script:Projekt = ''; Add-Warnung ("projekte.json ungueltig ($p), Auftraege an andere Projekte deaktiviert: " + $_.Exception.Message) }
+}
+# Liefert "Projekt:Rolle" fuer eine Rolle eines anderen eingetragenen Projekts, sonst $null.
+# "EigenesProjekt:Rolle" wird als eigene Rolle aufgeloest.
+function Get-ExternName([string]$s) {
+    $raw = $s.Trim(); $i = $raw.IndexOf(':')
+    if ($i -ge 0) {
+        $pTeil = $raw.Substring(0, $i).Trim(); $rTeil = $raw.Substring($i + 1).Trim()
+        if (-not $pTeil -or -not $rTeil -or $rTeil.Contains(':')) { return $null }
+        if ($script:Projekt -and (Norm $pTeil) -eq (Norm $script:Projekt)) {
+            $loc = Get-RoleName $rTeil
+            if ($loc -and -not (Test-Extern $loc)) { return $loc }
+            return $null
+        }
+        foreach ($e in $script:Verb) { if ((Norm $pTeil) -eq (Norm $e.Projekt)) { return ($e.Projekt + ':' + $rTeil) } }
+        return $null
+    }
+    $hits = @()
+    foreach ($e in $script:Verb) {
+        foreach ($r in $e.Rollen) {
+            if ((Norm $raw) -eq (Norm $r.Rolle) -or ($r.Kurz -and (Norm $raw) -eq (Norm $r.Kurz))) { $hits += ($e.Projekt + ':' + $r.Rolle) }
+        }
+    }
+    if ($hits.Count -eq 1) { return $hits[0] }
+    return $null
+}
+function Get-ExternEintrag([string]$name) {
+    $i = $name.IndexOf(':'); if ($i -lt 0) { return $null }
+    $ep = $name.Substring(0, $i)
+    foreach ($e in $script:Verb) { if ((Norm $e.Projekt) -eq (Norm $ep)) { return [pscustomobject]@{ E = $e; Rolle = $name.Substring($i + 1) } } }
+    return $null
+}
+function Test-Extern([string]$roleN) { return ($null -ne $roleN -and $roleN.Contains(':')) }
+# Ruft das Auftragsskript des Zielprojekts auf (eigener Prozess, -Json) und gibt Exit und Antwort zurueck.
+function Invoke-Ziel($e, [string[]]$argListe) {
+    if (-not (Test-Path -LiteralPath $e.Verzeichnis)) { Stop-Auftrag 6 ("coordination-Ordner von " + $e.Projekt + " nicht gefunden: " + $e.Verzeichnis + " (projekte.json pruefen)") }
+    $skript = Join-Path (Split-Path -Parent $e.Verzeichnis) 'tools\Auftrag.ps1'
+    if (-not (Test-Path -LiteralPath $skript)) { Stop-Auftrag 6 ("Auftragsskript von " + $e.Projekt + " nicht gefunden: " + $skript) }
+    $all = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $skript) + $argListe + @('-Json')
+    $out = & powershell.exe @all
+    $code = $LASTEXITCODE
+    $txt = (@($out) -join "`n")
+    $j = $null
+    try { $j = $txt | ConvertFrom-Json } catch { }
+    if ($null -eq $j) { Stop-Auftrag 6 ("Antwort von " + $e.Projekt + " nicht auswertbar (Exit $code): " + $txt.Trim()) }
+    return [pscustomobject]@{ Exit = $code; J = $j }
+}
+# Vollen Rollennamen beim Herkunftsprojekt erfragen (Alpha:QA -> Alpha:QA & Testing); nur fuer Parameter, nicht je Task-Datei.
+function Resolve-ExternRolle([string]$name) {
+    $ze = Get-ExternEintrag $name
+    if ($null -eq $ze) { return $name }
+    $z = $null
+    try { $z = Invoke-Ziel $ze.E @('rolle', '-Rolle', $ze.Rolle) } catch { $z = $null }
+    if ($null -ne $z) {
+        if ($z.Exit -eq 0 -and $z.J.daten -and $z.J.daten.rolle) { return ($ze.E.Projekt + ':' + [string]$z.J.daten.rolle) }
+        $fe = (@($z.J.fehler) -join ' ')
+        if ($z.Exit -eq 1 -and $fe -notmatch 'Unbekannter Befehl') { Stop-Auftrag 1 ("Rolle in " + $ze.E.Projekt + " unbekannt: " + $ze.Rolle) }
+    }
+    Add-Warnung ("Rollenname von " + $ze.E.Projekt + " nicht pruefbar, verwendet wie angegeben: " + $name)
+    return $name
+}
+function Get-Selbst {
+    if (-not $script:Projekt) { Stop-Auftrag 1 ("Dieses Projekt ($script:Root) ist nicht in projekte.json eingetragen: Auftraege an andere Projekte nicht moeglich.") }
+    if ($script:RoleN -eq 'Benutzer') { return 'Benutzer' }
+    return ($script:Projekt + ':' + $script:RoleN)
 }
 
 # ---------------------------------------------------------------- Lesen / Parser
@@ -275,7 +408,7 @@ function Get-StatusWort($t) {
     return $null
 }
 function Get-Nummer([string]$id) {
-    if ($id -match '^SYNC-\d{8}-(\d{3,})$') { return [int]$Matches[1] }
+    if ($id -match $IdRx) { return [int]$Matches[1] }
     return -1
 }
 
@@ -296,7 +429,7 @@ function Get-TaskFiles([string[]]$folders) {
     foreach ($f in $folders) {
         $d = Join-Path $script:TasksDir $f
         if (Test-Path -LiteralPath $d) {
-            $res += @(Get-ChildItem -LiteralPath $d -File -Force | Where-Object { $_.Name -match '^SYNC-\d{8}-\d{3,}\.md$' } | ForEach-Object { $_.FullName })
+            $res += @(Get-ChildItem -LiteralPath $d -File -Force | Where-Object { $_.Name -match $IdDateiRx } | ForEach-Object { $_.FullName })
         }
     }
     return $res
@@ -304,8 +437,8 @@ function Get-TaskFiles([string[]]$folders) {
 function Find-TaskPath([string]$idIn) {
     if (-not $idIn) { Stop-Auftrag 1 '-Id fehlt' }
     $pattern = $null
-    if ($idIn -match '^SYNC-\d{8}-\d{3,}$') { $pattern = "$idIn.md" }
-    elseif ($idIn -match '^\d{1,6}$') { $pattern = ('SYNC-????????-{0:000}.md' -f [int]$idIn) }
+    if ($idIn -match $IdRx) { $pattern = "$idIn.md" }
+    elseif ($idIn -match '^\d{1,6}$') { $pattern = (($Praefix + '-????????-{0:000}.md') -f [int]$idIn) }
     else { Stop-Auftrag 1 "Ungueltige -Id: $idIn" }
     $hits = @()
     foreach ($f in @('OPEN', 'IN_PROGRESS', 'BLOCKED', 'COMPLETED')) {
@@ -485,13 +618,13 @@ function Get-MaxNummer {
     if (Test-Path -LiteralPath $script:TasksDir) {
         foreach ($f in Get-ChildItem -LiteralPath $script:TasksDir -Directory -Force) {
             foreach ($x in Get-ChildItem -LiteralPath $f.FullName -File -Force) {
-                if ($x.Name -match '^SYNC-\d{8}-(\d{3,})\.md$') { $n = [int]$Matches[1]; if ($n -gt $max) { $max = $n } }
+                if ($x.Name -match $IdDateiRx) { $n = [int]$Matches[1]; if ($n -gt $max) { $max = $n } }
             }
         }
     }
     if (Test-Path -LiteralPath $script:HistDir) {
         foreach ($x in Get-ChildItem -LiteralPath $script:HistDir -Directory -Force) {
-            if ($x.Name -match '^SYNC-\d{8}-(\d{3,})$') { $n = [int]$Matches[1]; if ($n -gt $max) { $max = $n } }
+            if ($x.Name -match $IdRx) { $n = [int]$Matches[1]; if ($n -gt $max) { $max = $n } }
         }
     }
     return $max
@@ -549,7 +682,7 @@ function Build-IndexText($recs, [string]$existing) {
     [void]$out.Add('')
     [void]$out.Add('<!-- Erzeugt von tools/Auftrag.ps1, nicht von Hand bearbeiten -->')
     [void]$out.Add('')
-    [void]$out.Add(('**Letzte vergebene Nummer: {0:000}** (Stand {1}). N' -f $max, $script:Heute) + [char]0xE4 + ('chste ID: `SYNC-YYYYMMDD-{0:000}`.' -f ($max + 1)))
+    [void]$out.Add(('**Letzte vergebene Nummer: {0:000}** (Stand {1}). N' -f $max, $script:Heute) + [char]0xE4 + (('chste ID: `' + $Praefix + '-YYYYMMDD-{0:000}`.') -f ($max + 1)))
     [void]$out.Add('')
     [void]$out.Add('| ID | Kurzbeschreibung | Von | An | Prio | Status | Datei |')
     [void]$out.Add('|---|---|---|---|---|---|---|')
@@ -712,6 +845,10 @@ function Invoke-Erstellen {
     $pr = $prioIn.Trim().ToUpperInvariant()
     if (@('LOW', 'MEDIUM', 'HIGH', 'CRITICAL') -notcontains $pr) { Stop-Auftrag 1 "Prioritaet ungueltig: $prioIn (LOW, MEDIUM, HIGH, CRITICAL)" }
     if (($pr -eq 'HIGH' -or $pr -eq 'CRITICAL') -and -not $beg) { Stop-Auftrag 1 "Begruendung (-Begruendung) bei $pr Pflicht" }
+    if (Test-Extern $anR) { return (Invoke-ErstellenExtern $anR @{
+                Titel = $titel; Prio = $pr; Aufgabe = $aufgabe; Ergebnis = $erg; Begruendung = $beg; Uebergabegrund = $ugr; Kontext = $ktx
+                Dateien = $dat; Abhaengigkeiten = $abh; UX = $ux; Freigabe = $frg; Folgeschritt = $fol
+            }) }
     if ($anR -eq $script:RoleN) { Add-Warnung 'Empfaenger ist die eigene Rolle: kleine Aufgaben der eigenen Rolle erzeugen keinen Auftrag (README 3).' }
     if ($anR -eq 'Project Manager' -and $script:RoleN -ne 'Project Manager' -and $script:RoleN -ne 'Benutzer') { Add-Warnung 'Auftrag an den Project Manager nur bei Koordinationsbedarf (README 3).' }
     if ($script:RoleN -eq 'Project Manager' -and $anR -eq 'Project Manager') { Add-Warnung 'Absender und Empfaenger sind beide Project Manager.' }
@@ -719,7 +856,7 @@ function Invoke-Erstellen {
 
     # Dublettenpruefung: aehnlicher Titel mit mindestens zwei gemeinsamen Woertern -> Abbruch vor dem Schreiben (Exit 3,
     # ausser -Trotzdem); sonst nur Warnung. In -Abhaengigkeiten genannte Vorgaenger sind ausgenommen (erwartete Ueberschneidung).
-    $abhIds = @([regex]::Matches($abh, 'SYNC-\d{8}-\d{3,}') | ForEach-Object { $_.Value.ToUpperInvariant() })
+    $abhIds = @([regex]::Matches($abh, $IdMuster) | ForEach-Object { $_.Value.ToUpperInvariant() })
     $dubl = New-Object System.Collections.Generic.List[string]
     $words = { param($s) @(([regex]::Split((Norm $s), '[^a-z0-9]+')) | Where-Object { $_.Length -ge 3 } | Sort-Object -Unique) }
     $wN = & $words $titel
@@ -772,7 +909,7 @@ function Invoke-Erstellen {
     $datum = (Get-Date -Format 'yyyyMMdd')
     if ($WhatIf) {
         $n = (Get-MaxNummer) + 1
-        $id = ('SYNC-{0}-{1:000}' -f $datum, $n)
+        $id = (($Praefix + '-{0}-{1:000}') -f $datum, $n)
         Add-Plan "erstellen: $id (An $anR, $pr): $titel"
         Add-Plan ((& $build $id) -replace "`r`n", "`n")
         [void]$script:Ids.Add($id)
@@ -782,7 +919,7 @@ function Invoke-Erstellen {
     $n = (Get-MaxNummer) + 1
     $fs = $null; $id = $null; $path = $null
     for ($try = 0; $try -lt 50; $try++) {
-        $id = ('SYNC-{0}-{1:000}' -f $datum, $n)
+        $id = (($Praefix + '-{0}-{1:000}') -f $datum, $n)
         $path = Join-Path (Join-Path $script:TasksDir 'OPEN') ($id + '.md')
         Assert-InRoot $path
         if (-not (Test-Path -LiteralPath (Split-Path -Parent $path))) { [void](New-Item -ItemType Directory -Path (Split-Path -Parent $path)) }
@@ -800,6 +937,44 @@ function Invoke-Erstellen {
     Invoke-Nachlauf $id { Update-Views; Add-Audit 'erstellen' $id ("An $anR, $pr, $titel") 'ok' }
     [void]$script:Ids.Add($id)
     Add-Msg "Erstellt: $id (An $anR, $pr)"
+    return 0
+}
+
+# Auftrag an eine Rolle eines anderen Projekts: das Auftragsskript des Zielprojekts legt ihn dort an
+# (dessen ID, Pruefungen, Index, Posteingang); hier nur ein Protokolleintrag.
+function Invoke-ErstellenExtern([string]$anR, $werte) {
+    if (Test-Extern $script:RoleN) { Stop-Auftrag 2 ("Weiterleitung nicht erlaubt: die externe Rolle $($script:RoleN) uebergibt hier nur an Rollen von $($script:Projekt).") }
+    $ze = Get-ExternEintrag $anR
+    if ($null -eq $ze) { Stop-Auftrag 1 "Empfaenger unbekannt: $anR (projekte.json)" }
+    $L = New-Object System.Collections.Generic.List[string]
+    [void]$L.Add('- An: ' + $ze.Rolle)
+    foreach ($k in @('Titel', 'Prio', 'Aufgabe', 'Ergebnis', 'Begruendung', 'Uebergabegrund', 'Kontext', 'Dateien', 'Abhaengigkeiten', 'UX', 'Freigabe', 'Folgeschritt')) {
+        $v = [string]$werte[$k]
+        if ($v.Trim() -eq '') { continue }
+        $vl = ($v -replace "`r`n", "`n") -split "`n"
+        [void]$L.Add('- ' + $k + ': ' + $vl[0])
+        for ($i = 1; $i -lt $vl.Count; $i++) { [void]$L.Add('  ' + $vl[$i]) }
+    }
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ('auftrag-extern-' + $PID + '-' + [DateTime]::Now.Ticks + '.txt')
+    [IO.File]::WriteAllText($tmp, (($L -join "`n") + "`n"), $script:Utf8)
+    try {
+        $a = @('erstellen', '-Rolle', (Get-Selbst), '-Eingabe', $tmp)
+        if ($Trotzdem) { $a += '-Trotzdem' }
+        if ($WhatIf) { $a += '-WhatIf' }
+        $r = Invoke-Ziel $ze.E $a
+    }
+    finally { try { [IO.File]::Delete($tmp) } catch { } }
+    $tag = '[' + $ze.E.Projekt + '] '
+    foreach ($m in @($r.J.meldungen)) { if ($m) { Add-Msg ($tag + $m) } }
+    foreach ($p in @($r.J.plan)) { if ($p) { Add-Plan ($tag + $p) } }
+    foreach ($w in @($r.J.warnungen)) { if ($w) { Add-Warnung ($tag + $w) } }
+    foreach ($x in @($r.J.ids)) { if ($x) { [void]$script:Ids.Add([string]$x) } }
+    if ($r.Exit -ne 0) { Stop-Auftrag $r.Exit ($tag + ((@($r.J.fehler) -join ' ').Trim())) }
+    if (-not $WhatIf) {
+        try { Enter-Lock; Add-Audit 'erstellen-extern' (@($r.J.ids) -join ',') ("An $anR, " + $werte['Prio'] + ', ' + $werte['Titel']) 'ok' }
+        catch { Add-Warnung ('Auftrag angelegt, aber Protokolleintrag hier fehlt: ' + $_.Exception.Message) }
+        finally { Exit-Lock }
+    }
     return 0
 }
 
@@ -1003,15 +1178,16 @@ function Invoke-Liste {
         if ($want -contains 'ALLE') { $want = $AllStatus }
         foreach ($w in $want) { if ($AllStatus -notcontains $w) { Stop-Auftrag 1 "Unbekannter Status: $w" } }
     }
-    elseif ($script:RoleN -and $script:RoleN -ne 'Benutzer' -and -not $An) { $want = @('OPEN', 'IN_PROGRESS', 'BLOCKED') }   # eigener Posteingang
+    elseif ($script:RoleN -and $script:RoleN -ne 'Benutzer' -and -not (Test-Extern $script:RoleN) -and -not $An) { $want = @('OPEN', 'IN_PROGRESS', 'BLOCKED') }   # eigener Posteingang
     else { $want = @('OPEN', 'IN_PROGRESS') }
     $folders = @('OPEN', 'IN_PROGRESS', 'BLOCKED')
     if ($want -contains 'COMPLETED' -or $want -contains 'CANCELLED') { $folders += 'COMPLETED' }
     $anF = $null
     if ($An) { $anF = Get-RoleName $An; if (-not $anF) { Stop-Auftrag 1 "Unbekannte Rolle: $An" } }
-    elseif ($script:RoleN -and $script:RoleN -ne 'Benutzer') { $anF = $script:RoleN }
+    elseif ($script:RoleN -and $script:RoleN -ne 'Benutzer' -and -not (Test-Extern $script:RoleN)) { $anF = $script:RoleN }
     $vonF = $null
     if ($Von) { $vonF = Get-RoleName $Von; if (-not $vonF) { Stop-Auftrag 1 "Unbekannte Rolle: $Von" } }
+    if (Test-Extern $vonF) { $vonF = Resolve-ExternRolle $vonF }
     $prF = @(); if ($Prio) { foreach ($p in $Prio) { $prF += ($p -split '[,;\s]+') | Where-Object { $_ } | ForEach-Object { $_.ToUpperInvariant() } } }
     $recs = @()
     foreach ($p in (Get-TaskFiles $folders)) {
@@ -1052,6 +1228,19 @@ function Invoke-Liste {
             $e
         })
     foreach ($r in $shown) { [void]$script:Ids.Add($r.Id) }
+    if ($Extern) {
+        # eigene, noch aktive Auftraege an Rollen anderer Projekte (je Projekt ein Aufruf von dessen Skript)
+        if (-not $script:RoleN -or $script:RoleN -eq 'Benutzer' -or (Test-Extern $script:RoleN)) { Stop-Auftrag 1 '-Extern braucht -Rolle mit einer eigenen Rolle (zeigt deren aktive Auftraege in anderen Projekten).' }
+        $selbst = Get-Selbst
+        foreach ($e in $script:Verb) {
+            try {
+                $z = Invoke-Ziel $e @('liste', '-Von', $selbst, '-Status', 'OPEN,IN_PROGRESS,BLOCKED')
+                if ($z.Exit -ne 0) { Add-Warnung ('[' + $e.Projekt + '] liste fehlgeschlagen: ' + ((@($z.J.fehler) -join ' ').Trim())); continue }
+                foreach ($d in @($z.J.daten)) { if ($d) { Add-Msg ('[{0}] {1}  {2} -> {3}  {4,-8}  {5,-11}  {6}' -f $e.Projekt, $d.id, $d.von, $d.an, $d.prio, $d.status, $d.titel) } }
+            }
+            catch { Add-Warnung ('[' + $e.Projekt + '] nicht abrufbar: ' + $_.Exception.Message) }
+        }
+    }
     return 0
 }
 
@@ -1069,7 +1258,7 @@ function Get-CheckFindings {
                 $rel = $d.Name + '/' + $x.Name
                 if ($x.PSIsContainer) { & $add 'Fehler' 'fremd' $rel 'Unterordner' $false; continue }
                 if ($x.Name -match '^\..*\.tmp-\d+$') { & $add 'Fehler' 'tmp' $rel 'verwaiste Temp-Datei' $true; continue }
-                if ($x.Name -notmatch '^SYNC-\d{8}-(\d{3,})\.md$') { & $add 'Fehler' 'fremd' $rel 'Datei ohne Namensmuster' $false; continue }
+                if ($x.Name -notmatch $IdDateiRx) { & $add 'Fehler' 'fremd' $rel 'Datei ohne Namensmuster' $false; continue }
                 $num = [int]$Matches[1]
                 if ($seenNum.ContainsKey($num)) { & $add 'Fehler' 'doppelt' $rel ("Nummer {0:000} doppelt (auch {1}); aeltere behalten, dem Benutzer melden" -f $num, $seenNum[$num]) $false }
                 else { $seenNum[$num] = $rel }
@@ -1108,17 +1297,17 @@ function Get-CheckFindings {
     foreach ($v in (Get-ViewTargets $recs)) {
         if ($null -eq $v.Existing) { & $add 'Fehler' 'uebersicht' $v.Name 'Datei fehlt (wird erzeugt)' $true; continue }
         if (-not (Test-ViewGleich $v)) {
-            $exIds = @([regex]::Matches($v.Existing, 'SYNC-\d{8}-\d{3,}') | ForEach-Object { $_.Value } | Sort-Object -Unique)
-            $newIds = @(($v.Text -split "`n") | Where-Object { $_ -match '^\|\s*SYNC-' } | ForEach-Object { ([regex]::Match($_, 'SYNC-\d{8}-\d{3,}')).Value } | Sort-Object -Unique)
-            $exTab = @(($v.Existing -split "`n") | Where-Object { $_ -match '^\|\s*SYNC-' } | ForEach-Object { ([regex]::Match($_, 'SYNC-\d{8}-\d{3,}')).Value })
+            $exIds = @([regex]::Matches($v.Existing, $IdMuster) | ForEach-Object { $_.Value } | Sort-Object -Unique)
+            $newIds = @(($v.Text -split "`n") | Where-Object { $_ -match ('^\|\s*' + $Praefix + '-') } | ForEach-Object { ([regex]::Match($_, $IdMuster)).Value } | Sort-Object -Unique)
+            $exTab = @(($v.Existing -split "`n") | Where-Object { $_ -match ('^\|\s*' + $Praefix + '-') } | ForEach-Object { ([regex]::Match($_, $IdMuster)).Value })
             $miss = @($newIds | Where-Object { $exTab -notcontains $_ -and $v.Name -ne 'x' })
             $extra = @($exTab | Where-Object { $newIds -notcontains $_ })
             $d = ''
             if ($miss.Count) { $d += ' fehlt: ' + ($miss -join ', ') + ';' }
             if ($extra.Count) { $d += ' ueberzaehlig: ' + ($extra -join ', ') + ';' }
             if (-not $d) {
-                $exRows = @(($v.Existing -split "`n") | Where-Object { $_ -match '^\|\s*SYNC-' } | ForEach-Object { $_.TrimEnd("`r") })
-                $newRows = @(($v.Text -split "`n") | Where-Object { $_ -match '^\|\s*SYNC-' } | ForEach-Object { $_.TrimEnd("`r") })
+                $exRows = @(($v.Existing -split "`n") | Where-Object { $_ -match ('^\|\s*' + $Praefix + '-') } | ForEach-Object { $_.TrimEnd("`r") })
+                $newRows = @(($v.Text -split "`n") | Where-Object { $_ -match ('^\|\s*' + $Praefix + '-') } | ForEach-Object { $_.TrimEnd("`r") })
                 $sameSet = (@($exRows | Where-Object { $newRows -notcontains $_ }).Count -eq 0 -and @($newRows | Where-Object { $exRows -notcontains $_ }).Count -eq 0)
                 if ($sameSet -and ($exRows -join "`n") -ne ($newRows -join "`n")) { $d = ' Zeilenreihenfolge weicht ab (Soll: nach Nummer sortiert)' }
                 elseif (-not $sameSet) { $d = ' Zeileninhalt weicht ab (Kurzbeschreibung, Von/An, Prio, Status oder Datei von Hand geaendert)' }
@@ -1227,10 +1416,15 @@ Befehle:
   aendern       Feld setzen oder anhaengen, Abschnitt anhaengen
   liste         Auftraege anzeigen und filtern (nur lesend)
   check         Konsistenz pruefen (nur lesend), -Fix repariert sicher
+  rolle         voller Name einer eigenen Rolle (nur lesend; fuer Aufrufe aus anderen Projekten)
 
 Gemeinsame Parameter:
-  -Rolle <R>         eigene Rolle: PM, Architecture, Development, QA, Documentation, UX, Benutzer
+  -Rolle <R>         eigene Rolle: PM, Architecture, Development, QA, Documentation, UX, Release, Benutzer
                      (Pflicht bei erstellen, status, abschliessen, aendern, check -Fix)
+  Andere Projekte:   Rollen anderer Leo-Produkte heissen Projekt:Rolle (z. B. LeoXplorer:Entwicklung, Leo:PK).
+                     Register: projekte.json im Portfolio-Ordner (Leo/). erstellen -An Projekt:Rolle legt den
+                     Auftrag ueber das Skript des Zielprojekts dort an (Absender = EigenesProjekt:Rolle).
+                     Eigene Auftraege dort abbrechen/ergaenzen: Skript des Zielprojekts mit -Rolle EigenesProjekt:Rolle.
   -Id <ID|Nummer>    z. B. SYNC-20261112-259 oder 259
   -Eingabe <Datei>   Werte aus UTF-8-Datei im Format "- Schluessel: Wert", Folgezeilen 2 Leerzeichen eingerueckt;
                      Datei im Scratchpad, nie unter coordination/. Parameter haben Vorrang.
@@ -1261,6 +1455,8 @@ erstellen -Rolle <R> -An <Rolle> -Titel "..." -Prio LOW|MEDIUM|HIGH|CRITICAL -Au
   -Eingabe-Schluessel: An, Titel, Prio, Aufgabe, Ergebnis, Begruendung, Uebergabegrund, Kontext, Dateien,
   Abhaengigkeiten, UX, Freigabe, Folgeschritt (oder die Feldnamen der Vorlage). Unbekannte Schluessel,
   #-Ueberschriften und Text vor dem ersten Feld: Exit 1. Abschnitte danach mit aendern -Abschnitt.
+  -An Projekt:Rolle (anderes Leo-Produkt, projekte.json): angelegt im Zielprojekt mit dessen ID und Pruefungen;
+  Meldungen erscheinen mit [Projekt]. Rollen anderer Projekte koennen nicht weiterleiten.
 Beispiel:
   ... erstellen -Rolle Development -An QA -Prio MEDIUM -Titel "Pruefung X (aus -249)" -Aufgabe "X pruefen" -Ergebnis "Pruefbericht" -Abhaengigkeiten "SYNC-20261112-249"
   ... erstellen -Rolle Architecture -Eingabe C:\...\scratchpad\auftrag.md
@@ -1306,12 +1502,13 @@ Beispiele:
 '@
     'liste' = @'
 liste [-Rolle <R>] [-An <Rolle>] [-Von <Rolle>] [-Status <S>[,<S>...]|Alle] [-Prio <P>[,<P>]] [-Text "..."]
-      [-IdVon <n>] [-IdBis <n>] [-Seit yyyy-MM-dd] [-Bis yyyy-MM-dd] [-MitDateien]
+      [-IdVon <n>] [-IdBis <n>] [-Seit yyyy-MM-dd] [-Bis yyyy-MM-dd] [-MitDateien] [-Extern]
   Mit -Rolle (ohne -An): eigener Posteingang, Standard-Status OPEN,IN_PROGRESS,BLOCKED.
   Ohne -Rolle, mit -Rolle Benutzer oder mit -An: alle bzw. die genannte Rolle, Standard-Status OPEN,IN_PROGRESS
   (BLOCKED wird dann ausgeblendet und gezaehlt). Alle = auch COMPLETED/CANCELLED.
   -Text sucht im ganzen Auftrag (z. B. Dateiname). -MitDateien zeigt je Auftrag zusaetzlich die Betroffenen
   Dateien (zum Gruppieren, ohne Task-Dateien zu lesen). Ausgabe je Zeile: ID  Von -> An  Prio  Status  Titel
+  -Extern (mit -Rolle): zusaetzlich die eigenen aktiven Auftraege an Rollen anderer Projekte, Zeilen mit [Projekt].
 Beispiele:
   ... liste -Rolle QA -MitDateien                            (eigener Posteingang beim Rollenstart)
   ... liste -Status BLOCKED                                  (alle blockierten Auftraege)
@@ -1340,14 +1537,18 @@ function Show-Hilfe([string]$cmd) {
 function Invoke-Main {
     if ($Help -or ($Befehl -and @('hilfe', 'help', '-?', '/?') -contains $Befehl.ToLowerInvariant())) { return (Show-Hilfe $Befehl) }
     $script:RoleN = $null
+    Read-Verbindungen
     if ($Rolle) {
         $script:RoleN = Get-RoleName $Rolle
-        if (-not $script:RoleN) { Stop-Auftrag 1 "Ungueltige -Rolle: $Rolle (erlaubt: $($Roles -join ', '), Benutzer)" }
+        if (-not $script:RoleN) { Stop-Auftrag 1 "Ungueltige -Rolle: $Rolle (erlaubt: $($Roles -join ', '), Benutzer; andere Projekte als Projekt:Rolle)" }
+        if (Test-Extern $script:RoleN) { $script:RoleN = Resolve-ExternRolle $script:RoleN }
         $Rolle = $script:RoleN
     }
     Read-Eingabe
     if (-not $Befehl) { Stop-Auftrag 1 'Befehl fehlt: erstellen | status | aendern | abschliessen | liste | check (Hilfe: -Help)' }
     $b = $Befehl.ToLowerInvariant()
+    # Rollen anderer Projekte duerfen hier nur Auftraege anlegen, eigene Auftraege abbrechen/ergaenzen und lesen.
+    if ((Test-Extern $script:RoleN) -and @('erstellen', 'status', 'aendern', 'liste') -notcontains $b) { Stop-Auftrag 2 "Rolle $($script:RoleN) gehoert zu einem anderen Projekt: $Befehl nur im eigenen Projekt." }
     if ($b.StartsWith('_') -and -not $script:Testmodus) { Stop-Auftrag 1 'Testbefehle nur im Testmodus' }
     if (-not (Test-Path -LiteralPath $script:Root)) { Stop-Auftrag 6 "coordination-Ordner nicht gefunden: $script:Root" }
     switch ($b) {
@@ -1357,6 +1558,11 @@ function Invoke-Main {
         'abschliessen' { return (Invoke-Abschliessen) }
         'liste' { return (Invoke-Liste) }
         'check' { return (Invoke-Check) }
+        'rolle' {
+            # nur lesend: voller Name einer eigenen Rolle (fuer Aufrufe aus anderen Projekten)
+            if (-not $script:RoleN -or (Test-Extern $script:RoleN)) { Stop-Auftrag 1 'rolle braucht -Rolle mit einer eigenen Rolle' }
+            Add-Msg $script:RoleN; $script:Daten = [ordered]@{ rolle = $script:RoleN; projekt = $script:Projekt }; return 0
+        }
         '_rundlauf' { return (Invoke-TestRundlauf) }
         '_pfad' { Assert-InRoot $Wert; Add-Msg 'pfad ok'; return 0 }
         default { Stop-Auftrag 1 "Unbekannter Befehl: $Befehl (Hilfe: -Help)" }

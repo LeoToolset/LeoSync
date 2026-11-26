@@ -6,10 +6,10 @@ import com.sync2pc.app.smb.SmbSession
 import kotlinx.coroutines.CancellationException
 
 /**
- * Reine Entscheidung, ob eine verwaiste Teildatei ("<name>.s2ptmp") gelöscht werden darf (SYNC-20261120-475), nach dem Muster
+ * Reine Entscheidung, ob eine verwaiste Teildatei ("<name>.leotmp", früher ".s2ptmp") gelöscht werden darf (SYNC-20261120-475), nach dem Muster
  * von [OldFileRecovery]; ohne Android (getestet in TempCleanupTest). Grundsatz: **eine fortsetzbare Teildatei darf nie gelöscht
  * werden.** Gelöscht wird nur, wenn ALLE Bedingungen gelten:
- *  1. Name endet (ohne Gross-/Kleinschreibung) auf [SmbSession.TEMP_SUFFIX];
+ *  1. Name endet (ohne Gross-/Kleinschreibung) auf [SmbSession.TEMP_SUFFIX] oder die alte Endung [SmbSession.LEGACY_TEMP_SUFFIX];
  *  2. nicht in einem Papierkorb ([MirrorEngine.isInTrash]);
  *  3. die Zieldatei (Basisname ohne Suffix) ist in diesem Lauf nicht als Übertragung in die betroffene Richtung geplant bzw.
  *     reserviert (sonst setzt der Lauf sie evtl. gerade fort);
@@ -24,13 +24,14 @@ object TempCleanup {
     /** Ab so vielen Löschungen je Seite genügt eine Sammelzeile im Verlauf */
     const val SUMMARY_FROM = 6
 
-    fun isTempName(name: String): Boolean = name.endsWith(SmbSession.TEMP_SUFFIX, ignoreCase = true)
+    /** Teildatei, neue oder alte Endung (SYNC-20261122-559): beide werden aufgeräumt, nur die neue je fortgesetzt */
+    fun isTempName(name: String): Boolean = HelperFiles.isTemp(name)
 
     /** Vergleichsform eines Pfads: Trenner "/", Kleinbuchstaben (Handy- und PC-Pfade, Fotoprofil mit "\") */
     fun norm(path: String): String = path.replace('\\', '/').lowercase()
 
     /** Vergleichsform des Pfads der Zieldatei hinter einer Teildatei (Suffix entfernt) */
-    fun baseKey(tempPath: String): String = norm(tempPath.dropLast(SmbSession.TEMP_SUFFIX.length))
+    fun baseKey(tempPath: String): String = norm(HelperFiles.stripTemp(tempPath))
 
     /** Darf der Lauf überhaupt aufräumen? Nur echt und mit Status OK oder PARTIAL */
     fun runEligible(status: String, dryRun: Boolean): Boolean =
@@ -47,7 +48,7 @@ object TempCleanup {
     fun mayDelete(tempPath: String, modified: Long, planned: Set<String>, now: Long, status: String, dryRun: Boolean): Boolean {
         if (!runEligible(status, dryRun)) return false
         val name = tempPath.substringAfterLast('/').substringAfterLast('\\')
-        if (!isTempName(name) || name.length <= SmbSession.TEMP_SUFFIX.length) return false
+        if (!isTempName(name) || HelperFiles.isBareSuffix(name)) return false
         if (MirrorEngine.isInTrash(norm(tempPath))) return false
         if (baseKey(tempPath) in planned) return false
         return oldEnough(modified, now)

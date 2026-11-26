@@ -3,6 +3,7 @@ package com.sync2pc.app.smb
 import android.content.Context
 import com.hierynomus.mssmb2.SMB2PacketData
 import com.hierynomus.mssmb2.SMB2MessageFlag
+import com.hierynomus.mssmb2.SMB2MessageCommandCode
 import com.hierynomus.protocol.transport.TransportException
 import com.hierynomus.smb.SMBPacketData
 import com.hierynomus.smbj.connection.Connection
@@ -67,7 +68,14 @@ object PacketPolicy {
 class SmbPlaintextRejectedException : TransportException("Plaintext reply in encrypted SMB session rejected")
 
 /** Unsignierte oder fremde Antwort in einer Verbindung mit Signierpflicht, oder die Signierung fehlt: der Server signiert nicht mehr */
-class SmbSigningRejectedException(cause: Throwable? = null) : TransportException("Unsigned reply in signed SMB session rejected", cause)
+open class SmbSigningRejectedException(cause: Throwable? = null) : TransportException("Unsigned reply in signed SMB session rejected", cause)
+
+/**
+ * Die Anmeldung scheiterte an der Signierung, die LeoSync von sich aus verlangt hat (SYNC-20261122-558): für dieses Profil gibt es
+ * noch keinen Merker, der Server signiert also (noch) nicht nachweislich. Nur diese Ausnahme löst den Rückfall ohne Signierpflicht aus
+ * ([SigningPolicy.openWithFallback]); mit Merker oder nach der Anmeldung bleibt es bei [SmbSigningRejectedException] (fail closed).
+ */
+class SmbSigningUnsupportedException(cause: Throwable? = null) : SmbSigningRejectedException(cause)
 
 /**
  * Prüfstelle in der Handlerkette einer smbj-[Connection], HINTER dem Compound-Handler (jeder Teil eines zusammengesetzten Pakets wird
@@ -76,10 +84,22 @@ class SmbSigningRejectedException(cause: Throwable? = null) : TransportException
 class SessionGuard(private val original: IncomingPacketHandler) : IncomingPacketHandler {
     @Volatile private var mode: PacketPolicy.Mode = PacketPolicy.Mode.None
 
+    /**
+     * SYNC-20261122-561: trug die letzte erfolgreiche SESSION_SETUP-Antwort (Status 0) das Signatur-Flag? null = noch keine gesehen.
+     * Ein Server ohne Signierung antwortet unsigniert; so wird das sofort nach der Anmeldung erkannt statt erst als verworfene
+     * TREE_CONNECT-Antwort mit 60 s Wartezeit.
+     */
+    @Volatile var setupResponseSigned: Boolean? = null
+        private set
+
     /** Nach der Anmeldung, vor jeder weiteren Anfrage (TREE_CONNECT, srvsvc) */
     fun setMode(m: PacketPolicy.Mode) { mode = m }
 
     override fun handle(data: SMBPacketData<*>) {
+        (data as? SMB2PacketData)?.header?.let { h ->
+            if (h.message == SMB2MessageCommandCode.SMB2_SESSION_SETUP && h.statusCode == 0L)
+                setupResponseSigned = h.isFlagSet(SMB2MessageFlag.SMB2_FLAGS_SIGNED)
+        }
         val m = mode
         if (m !== PacketPolicy.Mode.None) {
             val p = data as? SMB2PacketData
@@ -139,10 +159,44 @@ class SessionGuard(private val original: IncomingPacketHandler) : IncomingPacket
 }
 /** Reine Entscheidung zum Signier-Merker (B11b), ohne Android (getestet in SigningStatusTest) */
 object SigningPolicy {
+    /** Verlangt LeoSync die Signierung von sich aus? Nur bei einer Anmeldung mit Benutzername (Gastzugang bleibt unverändert) */
+    fun requireSigning(smbUser: String): Boolean = smbUser.isNotBlank()
+
+    /**
+     * Rückfall-Entscheidung (SYNC-20261122-558, R-SMB2/R-SMB3): Nur wenn LeoSync die Signierung von sich aus verlangt hat
+     * ([requested]), für das Profil kein Merker gesetzt ist ([remembered] = false) und die Anmeldung an der Signierung scheiterte
+     * ([e] ist [SmbSigningUnsupportedException]). Mit Merker nie (fail closed).
+     */
+    fun mayFallBack(remembered: Boolean, requested: Boolean, e: Throwable): Boolean =
+        requested && !remembered && e is SmbSigningUnsupportedException
+
+    /**
+     * Öffnet mit Signierpflicht ([requested]) und fällt bei [mayFallBack] genau einmal auf eine Verbindung ohne Signierpflicht zurück
+     * ([onFallback] läuft vor dem zweiten Versuch, z. B. Vermerk für den Verlauf). Jede andere Ausnahme und ein Scheitern des zweiten
+     * Versuchs gehen unverändert nach aussen.
+     */
+    fun <T> openWithFallback(remembered: Boolean, requested: Boolean, attempt: (requireSigning: Boolean) -> T, onFallback: () -> Unit): T =
+        try {
+            attempt(requested)
+        } catch (e: SmbSigningRejectedException) {
+            if (!mayFallBack(remembered, requested, e)) throw e
+            onFallback()
+            attempt(false)
+        }
+
+    /**
+     * SYNC-20261122-561: Hat der Server die Anmeldung trotz verlangter Signierung unsigniert beantwortet? Nur bei unverschlüsselter,
+     * weder Gast- noch anonymer Sitzung und wenn die Signierung erwartet wird ([signingExpected]: Merker oder LeoSync verlangt sie).
+     * [setupSigned] null (Antwort nicht gesehen) gilt nicht als Verstoss.
+     */
+    fun serverNotSigning(signingExpected: Boolean, setupSigned: Boolean?, encrypted: Boolean, guest: Boolean, anonymous: Boolean): Boolean =
+        signingExpected && setupSigned == false && !encrypted && !guest && !anonymous
+
     /**
      * Merken, dass dieser Server signiert? Nur bei Stufe «Wenn möglich» oder «Aus», wenn die Sitzung NICHT verschlüsselt ist
-     * (verschlüsselt schützt schon, und smbj schaltet die Pflicht dort selbst ab), weder Gast noch anonym und der Server die
-     * Signierung verlangt.
+     * (verschlüsselt schützt schon, und smbj schaltet die Pflicht dort selbst ab), weder Gast noch anonym und die Sitzung wirklich
+     * signiert ([signingRequired] = `session.isSigningRequired`: der Server verlangt sie oder LeoSync hat sie verlangt und die
+     * Anmeldung gelang, SYNC-20261122-558).
      */
     fun shouldRemember(level: SmbEncryption, sessionEncrypted: Boolean, guest: Boolean, anonymous: Boolean, signingRequired: Boolean): Boolean =
         level != SmbEncryption.REQUIRED && !sessionEncrypted && !guest && !anonymous && signingRequired
@@ -169,15 +223,38 @@ object SigningStatus {
         return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("p${p.id}", null) == fingerprint(p)
     }
 
+    /**
+     * Nach einem Hostwechsel (SYNC-20261125-580): Verlangt LeoSync für [before] signierte Antworten, wird das für [after] übernommen
+     * (der Fingerabdruck enthält den Pfad); die Anforderung darf durch den Wechsel nie wegfallen. Immer wahr, wenn nichts zu übernehmen ist.
+     */
+    fun carryOver(before: Profile, after: Profile) {
+        if (before.id == 0L || after.id == 0L) return
+        if (required(before)) remember(after)
+    }
+
     fun remember(p: Profile) {
         val ctx = appContext ?: return
         if (p.id == 0L) return
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("p${p.id}", fingerprint(p)).commit()
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("p${p.id}", fingerprint(p)).remove("fb${p.id}").commit()
     }
 
     /** Beim Löschen eines Profils und bei der bewussten Aktion «Ohne Signierung erlauben» */
     fun forget(profileId: Long) {
-        appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()?.remove("p$profileId")?.commit()
+        appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()?.remove("p$profileId")?.remove("fb$profileId")?.commit()
+    }
+
+    /**
+     * Rückfall ohne Signierung (SYNC-20261122-558): Muss der Verlauf dafür jetzt eine Warnung schreiben? Je Profil und Fingerabdruck
+     * nur einmal (true, und merkt es sich); [remember] und [forget] löschen den Vermerk, damit ein späterer Rückfall wieder warnt.
+     */
+    fun fallbackWarningDue(p: Profile): Boolean {
+        val ctx = appContext ?: return false
+        if (p.id == 0L) return false
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val key = "fb${p.id}"
+        if (prefs.getString(key, null) == fingerprint(p)) return false
+        prefs.edit().putString(key, fingerprint(p)).commit()
+        return true
     }
 
     /** Zustand «Signierung abgelehnt»: Merker gesetzt, der letzte Lauf scheiterte an der Schutzprüfung, Stufe nicht «Erforderlich» */

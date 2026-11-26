@@ -60,6 +60,7 @@
     <string name="backup_import_unavailable">Import nicht möglich: %1$s</string>
     <string name="backup_title">Sicherung</string>
     <string name="backup_hint">Sichert Profile, Einstellungen, Ordner-Zuordnungen und auf Wunsch den Abgleichstand in eine Datei – z. B. vor einem Handywechsel oder einer Neuinstallation.</string>
+    <string name="backup_move_hint">Mit Export-Passwort sind auch die SMB-Passwörter enthalten. Auf dem neuen Handy «Importieren…» wählen und danach die Handy-Ordner neu wählen.</string>
     <string name="backup_export">Exportieren…</string>
     <string name="backup_import">Importieren…</string>
     <string name="backup_export_title">Sicherung exportieren</string>
@@ -93,5 +94,8 @@
     <string name="log_undo">Rückgängig</string>
     <string name="log_advice_missing">Die Datei existiert auf dem Handy nicht mehr. Synchronisiere erneut; bleibt der Fehler, die Dateiliste im Profil prüfen.</string>
     <string name="log_advice_connection">Verbindung zum PC prüfen (WLAN, Freigabe), dann erneut synchronisieren.</string>
+    <string name="log_advice_pc_full">Am PC Speicherplatz freigeben, dann erneut synchronisieren. Es wurde nichts gelöscht.</string>
+    <string name="log_advice_write_denied">Schreibrechte auf der Freigabe am PC prüfen, dann erneut synchronisieren. Es wurde nichts gelöscht.</string>
+    <string name="log_advice_signing">Signierungs-Einstellung am PC oder NAS prüfen. Es wurde nichts übertragen. Wurde sie absichtlich geändert, für dieses Profil unsignierte Verbindungen erlauben.</string>
     <string name="log_advice_unknown">Synchronisiere erneut. Bleibt der Fehler, teile den Verlauf mit dem Entwickler.</string>
 </resources>

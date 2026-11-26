@@ -60,6 +60,7 @@
     <string name="backup_import_unavailable">Import not possible: %1$s</string>
     <string name="backup_title">Backup</string>
     <string name="backup_hint">Saves profiles, settings, folder assignments and optionally the sync status to a file – e.g. before changing phones or reinstalling.</string>
+    <string name="backup_move_hint">With an export password the SMB passwords are included. On the new phone choose “Import…”, then choose the phone folders again.</string>
     <string name="backup_export">Export…</string>
     <string name="backup_import">Import…</string>
     <string name="backup_export_title">Export backup</string>
@@ -93,5 +94,8 @@
     <string name="log_undo">Undo</string>
     <string name="log_advice_missing">The file no longer exists on the phone. Sync again; if the error stays, check the file list in the profile.</string>
     <string name="log_advice_connection">Check the connection to the PC (Wi-Fi, share), then sync again.</string>
+    <string name="log_advice_pc_full">Free up storage on the PC, then sync again. Nothing was deleted.</string>
+    <string name="log_advice_write_denied">Check the write permissions on the PC share, then sync again. Nothing was deleted.</string>
+    <string name="log_advice_signing">Check the signing setting on the PC or NAS. Nothing was transferred. If you changed it on purpose, allow unsigned connections for this profile.</string>
     <string name="log_advice_unknown">Sync again. If the error stays, share the history with the developer.</string>
 </resources>

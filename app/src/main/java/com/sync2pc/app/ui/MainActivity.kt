@@ -1,5 +1,6 @@
 package com.sync2pc.app.ui
 
+import androidx.compose.ui.Modifier
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -122,7 +123,7 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(Unit) {
                     if (splash) { delay(1_300); splash = false }
                 }
-                Crossfade(targetState = splash, animationSpec = tween(400), label = "splash") { showSplash ->
+                Crossfade(targetState = splash, modifier = Modifier.navRoot(), animationSpec = tween(400), label = "splash") { showSplash ->
                     if (showSplash) SplashScreen()
                     else AppRoot(
                         screen = screen,

@@ -110,11 +110,41 @@ class TargetResolver(
      * Andere Ordner, in denen die Datei schon liegen könnte (Duplikatsuche, Konzept -450 Punkt 6), ohne [target]:
      * Monats-Codes = Ordner desselben Monats, Jahres-Codes = Jahresvarianten, FLAT = keine.
      */
-    fun siblingFolders(year: Int, month: Int, target: String): List<String> = when (layout.decisionLevel) {
-        FolderLayout.DecisionLevel.MONTH -> monthFolders(year, month)
-        FolderLayout.DecisionLevel.YEAR -> yearFolders(year)
-        FolderLayout.DecisionLevel.NONE -> emptyList()
-    }.filter { !it.equals(target, ignoreCase = true) }
+    fun siblingFolders(year: Int, month: Int, target: String, extraDepth: Int = 0, fullTarget: String = target): List<String> {
+        val related = when (layout.decisionLevel) {
+            FolderLayout.DecisionLevel.MONTH -> monthFolders(year, month)
+            FolderLayout.DecisionLevel.YEAR -> yearFolders(year)
+            FolderLayout.DecisionLevel.NONE -> emptyList()
+        }
+        if (extraDepth <= 0) return related.filter { !it.equals(target, ignoreCase = true) }
+        // SYNC-20261125-583: mit Zusatzebenen zählen auch die Unterordner der Ordner (so tief wie Schalter aktiv sind), samt dem Ordner
+        // der Struktur selbst (andere Quelle oder anderer Typ darunter); nur der volle Zielordner dieser Datei entfällt
+        val out = LinkedHashMap<String, String>()
+        fun add(p: String) { out.putIfAbsent(p.lowercase(), p) }
+        fun expand(dir: String, depth: Int) {
+            add(dir)
+            if (depth <= 0) return
+            for (sub in foldersIn(dir)) expand(join(dir, sub), depth - 1)
+        }
+        for (r in related) expand(r, extraDepth)
+        if (layout.decisionLevel != FolderLayout.DecisionLevel.NONE) expand(target, extraDepth)
+        return out.values.filter { !it.equals(fullTarget, ignoreCase = true) }
+    }
+
+    /**
+     * Zusatzebenen unter dem Ordner der Struktur (SYNC-20261125-583), zuerst Quelle, dann Typ. Ein vorhandener Ordner mit anderer
+     * Schreibweise (Gross-/Kleinschreibung, Typname einer anderen App-Sprache) wird weiterverwendet, sonst gilt [source] bzw.
+     * der erste Name in [typeNames] (App-Sprache). Beide null = Ordner der Struktur unverändert.
+     */
+    fun withExtras(structure: String, source: String?, typeNames: List<String>?): String {
+        var cur = structure
+        if (source != null) cur = join(cur, findExisting(cur, source) ?: source)
+        if (typeNames != null && typeNames.isNotEmpty()) {
+            val existing = foldersIn(cur).firstOrNull { f -> typeNames.any { it.equals(f, ignoreCase = true) } }
+            cur = join(cur, existing ?: typeNames.first())
+        }
+        return cur
+    }
 
     /** Der Ordner (Pfad relativ zur Basis) gilt ab jetzt als vorhanden (wird vom Worker angelegt) */
     fun folderCreated(path: String) {

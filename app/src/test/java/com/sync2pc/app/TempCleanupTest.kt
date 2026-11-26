@@ -31,6 +31,22 @@ class TempCleanupTest {
         assertFalse("nur das Suffix als Name", may("Docs/.s2ptmp"))
     }
 
+    // SYNC-20261122-559: neue und alte Endung werden aufgeräumt, die alte Endung wird nie vergeben
+    @Test fun newAndLegacySuffixAreBothSweptButOldVersionFilesAreNot() {
+        assertTrue(may("Docs/a.pdf.leotmp"))
+        assertTrue(may("Docs/a.pdf.LEOTMP"))
+        assertTrue(may("Docs/a.pdf.s2ptmp"))
+        assertFalse("alte Version ist keine Teildatei", may("Docs/a.pdf.leoold"))
+        assertFalse("nur das neue Suffix als Name", may("Docs/.leotmp"))
+        assertFalse("Teilname", may("Docs/a.pdf.leotmpx"))
+        assertTrue(may("Docs/a.pdf.leotmp", planned = setOf(TempCleanup.norm("docs/b.pdf"))))
+        assertFalse("Ziel geplant, neue Endung", may("Docs/A.pdf.leotmp", planned = setOf(TempCleanup.norm("docs/a.pdf"))))
+        assertFalse("Ziel geplant, alte Endung", may("Docs/A.pdf.s2ptmp", planned = setOf(TempCleanup.norm("docs/a.pdf"))))
+        assertEquals("docs/a.pdf", TempCleanup.baseKey("Docs/A.pdf.leotmp"))
+        assertEquals("docs/a.pdf", TempCleanup.baseKey("Docs/A.pdf.s2ptmp"))
+        assertTrue(TempCleanup.isTempName("x.leotmp") && TempCleanup.isTempName("x.s2ptmp") && !TempCleanup.isTempName("x.leoold"))
+    }
+
     // ---- Papierkorb ----
     @Test fun neverInsideTrash() {
         assertFalse(may("@LeoSync-Bin/2026-11-02/a.txt.s2ptmp"))

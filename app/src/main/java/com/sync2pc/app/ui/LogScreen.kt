@@ -1,5 +1,6 @@
 package com.sync2pc.app.ui
 
+import androidx.compose.ui.platform.testTag
 import com.sync2pc.app.data.RunStatus
 
 import androidx.compose.foundation.clickable
@@ -80,10 +81,10 @@ fun LogScreen(onBack: () -> Unit) {
     }
 
     if (confirmClear) AlertDialog(
-        onDismissRequest = { confirmClear = false },
-        title = { Text(str(R.string.log_clear_title)) },
+        modifier = Modifier.navRoot(), onDismissRequest = { confirmClear = false },
+        title = { Text(str(R.string.log_clear_title), modifier = Modifier.testTag("nav_verlauf_loeschen_titel")) },
         text = { Text(str(R.string.log_clear_text, runs.size)) },
-        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(str(R.string.common_cancel)) } },
+        dismissButton = { TextButton(onClick = { confirmClear = false }, modifier = Modifier.testTag("nav_verlauf_loeschen_abbrechen")) { Text(str(R.string.common_cancel)) } },
         confirmButton = {
             TextButton(onClick = {
                 confirmClear = false
@@ -101,16 +102,17 @@ fun LogScreen(onBack: () -> Unit) {
                         dao.restoreRuns(savedRuns); dao.restoreLogs(savedLogs)
                     }
                 }
-            }) { Text(str(R.string.log_clear), color = MaterialTheme.colorScheme.error) }
+            }, modifier = Modifier.testTag("nav_verlauf_loeschen_bestaetigen")) { Text(str(R.string.log_clear), color = MaterialTheme.colorScheme.error) }
         },
     )
 
     ScreenScaffold(
         title = str(R.string.home_cd_log),
+        nav = "verlauf",
         onBack = onBack,
         snackbarHost = { LeoSnackbarHost(snackbar) },
         actions = {
-            IconButton(onClick = {
+            IconButton(modifier = Modifier.testTag("nav_verlauf_teilen"), onClick = {
                 scope.launch {
                     try {
                         val text = Diagnostics.logExport(ctx)
@@ -120,7 +122,7 @@ fun LogScreen(onBack: () -> Unit) {
                     }
                 }
             }) { Icon(Icons.Filled.Share, str(R.string.log_share)) }
-            IconButton(onClick = { confirmClear = true }, enabled = runs.isNotEmpty()) {
+            IconButton(onClick = { confirmClear = true }, enabled = runs.isNotEmpty(), modifier = Modifier.testTag("nav_verlauf_papierkorb")) {
                 Icon(Icons.Filled.Delete, str(R.string.log_clear))
             }
         },
@@ -193,6 +195,10 @@ private fun checkIcon(selected: Boolean): (@Composable () -> Unit)? =
 
 /** Handlungsempfehlung je Fehlerart (L1); nur Anzeige, erkannt am Text des Eintrags */
 internal fun errorAdviceRes(text: String): Int = when {
+    // SYNC-20261122-564: Texte aus fileError() (DE/EN), vor der allgemeinen Verbindungsregel
+    Regex("kein Speicherplatz mehr frei|no free storage left", RegexOption.IGNORE_CASE).containsMatchIn(text) -> R.string.log_advice_pc_full
+    Regex("signiert seine Antworten nicht mehr|no longer signs its replies|SmbSigningRejected|Unsigned reply", RegexOption.IGNORE_CASE).containsMatchIn(text) -> R.string.log_advice_signing
+    Regex("Keine Schreibrechte auf der Freigabe|No write permission on the PC share", RegexOption.IGNORE_CASE).containsMatchIn(text) -> R.string.log_advice_write_denied
     Regex("FileNotFound|ENOENT|No such file", RegexOption.IGNORE_CASE).containsMatchIn(text) -> R.string.log_advice_missing
     Regex("UnknownHost|Unable to resolve|SocketException|SocketTimeout|ConnectException|ECONN|timed? ?out|Connection|SMB|network|Netzwerk|Verbindung", RegexOption.IGNORE_CASE)
         .containsMatchIn(text) -> R.string.log_advice_connection

@@ -11,7 +11,10 @@ class FileFilterTest {
     @Test fun emptyAcceptsAllButTemp() {
         val f = FileFilter("", "")
         assertTrue(f.accepts("a/b/c.pdf"))
-        assertFalse(f.accepts("a/b/c.pdf.s2ptmp"))
+        assertFalse(f.accepts("a/b/c.pdf.leotmp"))
+        assertFalse(f.accepts("a/b/c.pdf.leoold"))
+        assertFalse(f.accepts("a/b/c.pdf.LEOTMP"))
+        assertFalse("alte Endung dauerhaft ausgeschlossen", f.accepts("a/b/c.pdf.s2ptmp"))
         assertFalse(f.accepts("a/b/c.pdf.s2pold")) // alte Version beim Ersetzen (0.4.1)
         assertFalse(f.accepts(".LeoSync-Bin/2026-11-01/x.txt")) // 0.8.0 bis 0.16.x (Altname, wird von der Papierkorb-Übernahme umbenannt)
         assertFalse(f.accepts(".LeoSync-Papierkorb/2026-11-01/x.txt")) // 0.0.12 bis 0.7.x

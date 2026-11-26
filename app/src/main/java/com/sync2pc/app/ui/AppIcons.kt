@@ -29,6 +29,29 @@ object AppIcons {
             .build()
     }
 
+    /** Computer (wie Material "Computer", 24 × 24) – Trefferzeilen der PC-Suche (SYNC-20261126-589 B2) */
+    val Computer: ImageVector by lazy {
+        ImageVector.Builder(name = "Computer", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+            .path(fill = SolidColor(Color.Black)) {
+                moveTo(20f, 18f)
+                curveToRelative(1.1f, 0f, 1.99f, -0.9f, 1.99f, -2f)
+                lineTo(22f, 6f)
+                curveToRelative(0f, -1.1f, -0.9f, -2f, -2f, -2f)
+                horizontalLineTo(4f)
+                curveTo(2.9f, 4f, 2f, 4.9f, 2f, 6f)
+                verticalLineToRelative(10f)
+                curveToRelative(0f, 1.1f, 0.9f, 2f, 2f, 2f)
+                horizontalLineTo(0f)
+                verticalLineToRelative(2f)
+                horizontalLineToRelative(24f)
+                verticalLineToRelative(-2f)
+                horizontalLineToRelative(-4f)
+                close()
+                moveTo(4f, 6f); horizontalLineToRelative(16f); verticalLineToRelative(10f); horizontalLineTo(4f); verticalLineTo(6f); close()
+            }
+            .build()
+    }
+
     /** Smartphone (wie Material "Smartphone", 24 × 24) – seit 0.6.1 für "Speicher freigeben" */
     val Smartphone: ImageVector by lazy {
         ImageVector.Builder(name = "Smartphone", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)

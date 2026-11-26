@@ -43,6 +43,17 @@ Mocking-Bibliotheken (Mockito, MockK, Robolectric, Turbine …) sind **nicht** e
 
 ---
 
+### Letzter QA-Stand: Version 0.27.0 (2026-11-26, SYNC-20261126-591, -593)
+- `testDebugUnitTest`: **105 Klassen, 1142 Tests, 0 Fehler**; `assembleDebug`, `assembleDebugAndroidTest` und `lintDebug` erfolgreich.
+- Instrumented-Tests (`am instrument`): **58 Tests OK auf API 35 und auf API 37**; `MigrationTest` (inkl. `splitSwitchesFromVersion12`, DB-Version 13) und `MoveHostDaoTest` auf API 37 einzeln: 12 Tests OK.
+- Android 17 (API 37, AVD `Medium_Phone_API_37.0`, targetSdk 36) geprüft: Update-Start, Berechtigungen Benachrichtigungen und Medien (ohne, teilweise, voll), Foreground-Dienst `dataSync`, Pause, WLAN-Unterbruch mit Nachlauf, Akku-Hinweis, SMB 2.0.2 (Testfreigabe), Profil-Export/Import.
+- **Nicht geprüft:** SMB 3/Verschlüsselung auf API 37; targetSdk 37 (`ACCESS_LOCAL_NETWORK` ist dort vorhanden, Flag `REVOKE_WHEN_REQUESTED`; keine Aussage für targetSdk 37).
+- Neue Testklassen seit 0.25.16 (laut Development): `MediaKeysTest`, `ExtraFoldersTest`, `SplitSwitchesTest`, `PcFinderTest`, `UxHelpers589Test` (JVM), `MoveHostDaoTest` (androidTest); ergänzt: `MediaAccessTest`, `FolderLayoutGuardTest`, `MigrationTest`.
+
+Die Zahlen in den folgenden Tabellen beschreiben ältere Stände und sind nicht neu gezählt.
+
+---
+
 ## 2. Build-System
 
 | Komponente | Wert | Quelle |
@@ -133,7 +144,7 @@ Pfade relativ zu `app/src/test/java/com/sync2pc/app/` (Ausnahme: `MigrationTest`
 | `TransferResumeTest.kt` | `mirror/TransferResume` (Entscheidung vor einer Übertragung, auch bei Wiederholung nach Verbindungsabbruch; SYNC-20261111-166, seit 0.15.5) | erster Versuch wie bisher (mit Versionsschutz erst Papierkorb, dann übertragen; ohne Versionsschutz oder ohne Zieldatei direkt übertragen; geändertes Ziel wird übersprungen); Wiederholung nach eigenem Papierkorb-Verschieben setzt fort statt zu überspringen und verschiebt nie erneut; neu entstandene Zieldatei wird nie überschrieben; Invariante: nie «überspringen» bei fehlendem Ziel nach eigenem Papierkorb. Nur die Entscheidungsfunktion, nicht die Verdrahtung in `MirrorEngine` | 8 (laut Quelltext; Development meldet grün, nicht von QA oder Documentation ausgeführt) |
 | `ConflictNameTest.kt` | `mirror/ConflictName` (freier Konfliktname für «Beide behalten», SYNC-20261111-171, seit 0.16.0) | Namenswahl `_conflict-phone`, `-2`, `-3` … mit Obergrenze 100; belegte Namen werden übersprungen. Nur die reine Namensfunktion; die Engine-Fehlerpfade (Umbenennen, Anbieter-Name, Wiederholung) sind nur am Gerät prüfbar (QA SYNC-20261111-178) | n. b. (Zahl nicht angegeben; Development meldet grün) |
 | `SkipFollowUpTest.kt` | Begrenzung des Folgelaufs nach übersprungenen Dateien (SYNC-20261111-173, seit 0.16.0) | reine Funktion: höchstens ein Folgelauf pro Stunde (`lastSkipFollowUpAt`); Planung nur bei `deferred > 0` | n. b. (Zahl nicht angegeben; Development meldet grün) |
-| `VerifyLevelTest.kt` | `VerifyLevel`/`Profile.verify()`, `PartialHash`, `BackupCodec` (Stufen) | Stufen Wenig/Mittel erzeugen dieselbe Prüfsumme wie früher; „Aus“ liest nichts; „Viel“ komplett bis 256 MB, dann Stichprobe; „Komplett“ deckt jedes Byte lückenlos ab; „Aus“ wird angehoben, wenn Dateien entfernt werden; unbekannter Code → Standard; Sicherung behält Stufe und trimmt Namen; alte Sicherung ohne Stufe nutzt `verifyUpload` | 7 |
+| `VerifyLevelTest.kt` | `VerifyLevel`/`Profile.verify()`, `PartialHash`, `BackupCodec` (Stufen) | Stufen Wenig/Mittel erzeugen dieselbe Prüfsumme wie früher; „Aus“ liest nichts; „Viel“ komplett bis 256 MB, dann Stichprobe; „Komplett“ deckt jedes Byte lückenlos ab; „Aus“ ist seit 0.25.10 nur noch Altwert und wirkt als „Wenig“, beim Entfernen von Dateien als „Mittel“; unbekannter Code → Standard; Sicherung behält Stufe und trimmt Namen; alte Sicherung ohne Stufe nutzt `verifyUpload` | 7 |
 | `FileFilterTest.kt` | `mirror/FileFilter` | leerer Filter akzeptiert alles ausser Temp-Dateien; Positivliste; Negativliste gewinnt; Namensmuster gilt in Unterordnern; seit 0.14.7 meldet `unbalancedPattern` Muster mit nicht geschlossener Klammer | 5 (laut Quelltext, vorher 4) |
 | `TrashIndexTest.kt` | `mirror/TrashIndex` (Papierkorb-Index, Wiederherstellen) | Eintrag aus Papierkorb-Pfad (Datumsordner nötig); Versionsnamen mit Uhrzeit, Rückführung auf Originalnamen, Altformat `_2`, nummerierte Namen nur bei vorhandenem Basisnamen; neueste Version pro Datei; alles eines Tages; ganzer Ordner inkl. Unterordner; nur eine Version pro Datei auswählbar; Datums-Sortierung | 8 |
 | `TrashPolicyTest.kt` | `mirror/TrashPolicy` | Ablauf alter Datumsordner (Stichtag selbst bleibt), fremde Ordnernamen laufen nie ab, Stichtagsberechnung | 3 |
@@ -201,10 +212,11 @@ Pfade relativ zu `app/src/test/java/com/sync2pc/app/` (Ausnahme: `MigrationTest`
 | `UploadVerdictTest.kt`, `FolderChangeTest.kt` | `mirror/UploadVerdict`, `mirror/FolderChange` | Upload-Urteil, Änderung der Ordnerauswahl | Anzahl nicht gezählt |
 | `MediaProbeTest.kt` | `media/MediaProbe` (0.19.5, DEC-291) | Medienwerte für Konflikte | Anzahl nicht gezählt |
 | `ProviderNamesTest.kt`, `TrashSystemEntriesTest.kt` | `mirror` Anbieternamen (0.19.8), `.thumbnails` u. a. (0.19.11) | Namensregeln der Anbieter, Systemeinträge im Papierkorb | Anzahl nicht gezählt |
-| `TempCleanupTest.kt`, `ProfileKeysTest.kt` | `mirror/TempCleanup` (0.21.2, DEC-300), `data/ProfileState` | verwaiste `.s2ptmp`, Schlüsselmuster der profilbezogenen Merker; seit 0.23.6 `uploadIdentityProfile1NeverTouchesProfile12` | 13 und 3 (laut Development SYNC-20261120-498, grün) |
+| `TempCleanupTest.kt`, `ProfileKeysTest.kt` | `mirror/TempCleanup` (0.21.2, DEC-300), `data/ProfileState` | verwaiste Teildateien (seit 0.25.9 `.leotmp` und `.s2ptmp`), Schlüsselmuster der profilbezogenen Merker; seit 0.23.6 `uploadIdentityProfile1NeverTouchesProfile12` | 13 und 3 (laut Development SYNC-20261120-498, grün) |
 | `PaletteContrastTest.kt`, `ColorModeTest.kt` | `ui/LeoSyncPalette` (0.22.0, DEC-301), `ui/ColorMode` | Kontrast der Farbpaare, Farbmodus | 6 und 3 (laut Development SYNC-20261120-484, grün) |
 | `HomeCountryTest.kt` | `data/HomeCountry` (0.23.0, DEC-302) | drei Zustände, `normalize`, Migration, Export/Import | 10 (laut Development SYNC-20261120-487, grün; `BackupCodecTest` 20, `ProfileWizardTest` 7) |
 | `MediaAccessTest.kt`, `UnusedAppTipTest.kt` | `sync/MediaAccess` (0.23.5), `ui/Permissions` (`UnusedAppTip`) | voller, teilweiser und fehlender Medienzugriff (Android 14 «Nur ausgewählte Fotos»), Tipp «Berechtigungen behalten» | 16 und 3 (laut Development SYNC-20261120-509, grün; `ProblemsTest` 25, `DataIntegrityTest` 27, `BatteryTipTest` 7, `StringsParityTest` 5, `MsgTest` 11 ebenfalls grün) |
+| `HelperFilesTest.kt`, `BackgroundChainTest.kt`, `SigningFallbackTest.kt` | `mirror/HelperFiles` (0.25.9), ausgelagerte Entscheidungen aus `SyncDecisions` (0.25.11), `SigningPolicy` (0.25.12/0.25.13) | alte und neue Endungen der Hilfsdateien; Start durch WLAN- und Boot-Empfänger; Signier-Rückfall genau einmal, nie mit Merker, keine Fehlanmeldung. Seit 0.25.9 bis 0.25.12 ausserdem ergänzt: `MirrorPlannerTest` (Toleranz «neuere Datei»), `MirrorPlannerInvariantTest`, `TempCleanupTest`, `FileFilterTest`, `VerifyLevelTest` (Altwert «Aus»), `WorkerOutcomeDecisionsTest`. Bewusst nicht abgedeckt: `TriggerWorker`, Start und `onTimeout` von `PauseService`, `onReceive` der Empfänger (SYNC-20261122-555) | `BackgroundChainTest` 6, `SigningFallbackTest` 12 (0.25.13); Gesamtlauf QA 1080 Tests ohne Fehlschlag (App 0.25.12, SYNC-20261122-562) |
 | `ConflictClaimTest.kt` | `mirror/ConflictClaim` (0.23.7) | Entscheidung erst vor der Übertragung beanspruchen, bei Misserfolg wieder eintragen | 5 (laut Development SYNC-20261120-499; dazu androidTest `ConflictDaoTest` 4 neue Tests für `restoreConflictIfAbsent`, nicht ausgeführt) |
 | `TreeStorageTest.kt` | `mirror/LocalTree` (`TreeStorage`, 0.23.8) | Laufwerkszuordnung (intern, Wechseldatenträger, `raw:`, nicht bestimmbar = kein Budget); die `StatFs`-Messung ist nur auf dem Gerät prüfbar | 6 (laut Development SYNC-20261120-508) |
 | `DataIntegrityTest.kt` (Erweiterung 0.23.2/0.23.9) | `SpaceFreer.pickRow`/`photoItems`, `DeletionManager` (`kindFromMediaUri`, `covers`, `sweep`) | «Speicher freigeben» nur gegen das gewählte Profil (`speicherFreigeben_nurZeilenDesGewaehltenProfils`); Löschen nach der Sicherung nach Medientyp und Mustern (8 Tests `c507_*`) | 35 insgesamt (laut Development SYNC-20261120-507; 0.23.2: 1 neuer Test) |
@@ -285,7 +297,7 @@ Wichtig: Das Gradle-Setup führt `MigrationTest` **nicht** beim Standard-Build (
 | Wiederholung nach Verbindungsabbruch: kein stilles Überspringen nach eigenem Papierkorb-Verschieben (-166, 0.15.5) | `retryAfterOwnTrashContinuesInsteadOfSkipping`, `retryNeverTrashesAgain`, `retryWithNewFileAtTargetIsNeverOverwritten`, `skipNeverHappensForAbsentTargetAfterOwnTrash` | `TransferResumeTest.kt` | Entscheidungsfunktion getestet; Verdrahtung in `MirrorEngine.executeTransfer`/`transferWorker` (`trashedByRun`, Wiederholung mit neuer Verbindung) und das Fortsetzen an der `.s2ptmp` **fehlen** (QA-Prüfung SYNC-20261111-169 offen) |
 | Wiederholungsversuche, Fehlerbehandlung (`Errors.kt`) | `ErrorsTest` | `ErrorsTest.kt` | Klassifikation getestet; Wiederholung im Lauf ungetestet |
 | Wiederanlauf nach App-Abbruch / Neustart | – | – | **fehlt** (nur manuell, siehe Abschnitt 8) |
-| Sichere Dateiersetzung (`replaceWith`, Temp-Datei `.s2ptmp`) | – | – | **fehlt** |
+| Sichere Dateiersetzung (`replaceWith`, Temp-Datei `.leotmp`) | `HelperFilesTest` (nur Namens- und Wiederanlaufregeln) | – | Ablauf **fehlt** |
 | Löschmodi / Papierkorb-Zuordnung | `entryFromTrashPath`, `versionNamesWithTime` u. a. | `TrashIndexTest.kt` | Namens- und Indexlogik getestet; Verschieben/Löschen selbst **fehlt** |
 | Aufbewahrungsfrist Papierkorb | `olderFoldersExpire`, `cutoffIsDaysBack` | `TrashPolicyTest.kt` | getestet |
 | Papierkorb leeren (Regeln, Vormerkung) | `rules`, `reservedEntriesAreKept` | `TrashPurgeTest.kt` | Regeln getestet; Ausführung **fehlt** |
@@ -362,6 +374,45 @@ Die Quelle ist `build.md`; sie wird hier nicht kopiert. Ergänzend die Einordnun
 - Sehr viele Dateien, sehr grosse Dateien, zu wenig Speicherplatz auf Handy oder PC.
 - Mehrere Android-Versionen (minSdk 29 bis targetSdk 36), v. a. Speicherzugriff und Hintergrundlimits.
 - Lokaler Ordner mit Sonderzeichen/langen Pfaden; Zeitzonen- und Uhrenabweichung zwischen Handy und PC.
+
+---
+
+### Emulator-Prüfungen zu 0.25.9 bis 0.25.14 (QA 2026-11-22, lokaler Testserver mit SMB 2.0.2)
+
+- **Bestanden:** Abbruch beim Hochladen mit Fortsetzen über `.leotmp` (Prüfsumme identisch, SYNC-20261122-562); Abbruch beim Herunterladen und bei einer Papierkorb-Aktion ohne Verlust; Konfliktmodus «neuere Datei» (1 Minute Abstand ergibt Konflikt, 60 Minuten entscheiden, SYNC-20261122-565); Signierung: Windows-Freigabe mit Signierpflicht (App 0.25.12, SYNC-20261122-560), Rückfall gegen einen nicht signierenden Server und sofortige Ablehnung mit Merker erst mit 0.25.13 (SYNC-20261122-567; in 0.25.12 fehlerhaft). Verlaufstexte siehe SYNC-20261122-569; der dort bemängelte Signier-Hinweis wurde mit 0.25.15 geändert.
+- **Nicht geprüft bzw. in den gelesenen Berichten nicht belegt:** Samba, NAS, Windows ohne Signierpflicht, Durchsatz mit und ohne Signierung; Update-Fall mit liegengebliebenen `.s2ptmp`/`.s2pold`; `.leo`-Export an weiteren Speicherorten als «Download» und Import einer alten `.json` mit 0.25.9; Oberfläche zur Prüfstufe (0.25.10). Offene manuelle Punkte des Inhabers: SYNC-20261122-563.
+
+### Offene manuelle Tests aus 0.25.16 bis 0.27.0 (QA SYNC-20261125-582, -585, SYNC-20261126-591; **offen, nicht bestanden**)
+
+**Einrichtung unter Windows 11 und am NAS (-582, Inhaber)** **[manuell]**:
+1. Einstellungen > Konten > Andere Benutzer: lokales Konto mit Passwort anlegen; Menünamen notieren.
+2. Ordner anlegen > Eigenschaften > Freigabe > Erweiterte Freigabe > Berechtigungen «Ändern» und «Lesen»; Register Sicherheit «Ändern».
+3. Netzwerkprofil «Privat», Datei- und Druckerfreigabe einschalten; IPv4-Adresse ablesen; Adresse im Router reservieren.
+4. LeoSync: Ziel `\\<Adresse>\<Freigabe>`, neues Konto, Verbindung testen, Lauf Handy → PC.
+5. Fehlerfälle: falsches Passwort, Microsoft-Konto, Netzwerkprofil «Öffentlich», Gastnetz, fehlende Berechtigung; Meldungen notieren.
+6. NAS: Freigabe, Profil, Verbindungstest, Lauf; notieren: Verschlüsselung, Signierung, PC-Kennung nach NAS-Neustart gleich, Papierkorbname.
+
+Die Menüwege und Berechtigungen (Schritte 1 bis 3) sind **nicht** von QA bestätigt (keine Änderungen am Testrechner erlaubt). Geprüft: lokale SMB-Testfreigabe (nur SMB 2.0.2) auf API 35 und 37. Linux/Samba nicht eingerichtet, macOS nicht verfügbar. An der Testfreigabe belegte Meldungen (EN): falsches Passwort «User name or password is wrong. …», PC nicht erreichbar «The PC is not reachable. Is it switched on and on the same Wi-Fi?», Ordner gesperrt «No access to this folder. …», nicht vorhandene Freigabe «The folder was not found on the PC. Was it renamed or moved?» (Verhalten an echtem Windows ungeprüft).
+
+**PC-Suche und Adresswechsel (-585, -591, Inhaber)** **[manuell]**:
+1. PC-Suche im echten WLAN: Windows-PC wird gefunden, Antippen übernimmt die Adresse.
+2. PC-Suche mit NAS und mit einem Gerät ohne Namensauflösung; ein fremder Rechner mit offenem Port 445 erscheint nur in der Liste, ohne Anmeldedaten.
+3. Mit verweigerter Heimnetz-Berechtigung: verständliche Meldung (wirkt erst ab targetSdk 37, mit targetSdk 36 nicht prüfbar).
+4. Adresswechsel an einem echten PC («PC neu suchen»): Merker für Signierung/Verschlüsselung und der Papierkorb bleiben.
+
+QA-Nachtrag 2026-11-26 (SYNC-20261125-585; App 0.27.0, AVD `Medium_Phone_API_37.0`, nur Testprofil, lokale Testfreigabe):
+- **«Löschen nach der Sicherung» (In den Papierkorb) mit beiden Zusatzschaltern, ohne Länderordner: bestanden.** 3 Testfotos übertragen; die App und der Android-Dialog nannten genau diese 3 Dateien; danach nicht mehr im Quellordner, auf der Freigabe vorhanden; zweiter Lauf ohne Übertragung und ohne Dubletten. **Nicht geprüft:** Inhalt des Galerie-Papierkorbs (per adb nicht auslesbar); kein Hash-Vergleich ausserhalb der App (Prüfung der App, Stufe «Mittel»).
+- **Export/Import («Ersetzen»): beide Schalter bleiben an und gesperrt**; das Ergebnis nannte 1 Profil und den Sync-Stand für 3 Dateien. Ein Folgelauf nach dem Import wurde nicht ausgeführt.
+
+QA-Nachtrag 2 vom 2026-11-26 (SYNC-20261125-585; App 0.27.0, AVD `LeoSync_API35` mit Root, lokale Testfreigabe, virtuelle SD-Karte, nachgestellter IP-Wechsel). **Im Emulator bestanden und nicht mehr als offene manuelle Tests geführt:**
+- **Gleicher Ordner und Name über zwei Speicher:** Lauf 1 lädt beide (`_2`, Prüfsummen wie auf dem Handy), Lauf 2 lädt nichts. Nach dem Löschen der Datei mit der kleinsten MediaStore-ID meldet der Folgelauf einmalig «bereits vorhanden», ohne neue Kopie; der Lauf danach hat nichts zu tun. «Speicher freigeben» bestätigte alle 4 Dateien auf dem PC; im Android-Dialog mit «Ablehnen» abgebrochen, also **nichts gelöscht**.
+- **Live-Foto mit beiden Zusatzschaltern:** Bild und Video landen beide unter «Photos» (das Video hatte Zufallsinhalt).
+- **«PC neu suchen», Erfolgsfall** (zwei Profile, derselbe PC; Schritte aus SYNC-20261126-591): «Abbrechen» ändert nichts, «Übernehmen» ändert beide Profile; der Folgelauf überträgt nur das eine neue Foto, ohne erneute Uploads und Dubletten. INFO: Bis zum nächsten Lauf steht die Meldung «PC nicht erreichbar» noch da, nun mit der neuen Adresse.
+- **PC-Suche ohne WLAN:** verständliche Meldung mit «Erneut suchen».
+
+**Weiterhin offen:** die manuellen Tests oben (PC-Suche in echten Netzen: Windows, NAS, Gerät ohne Namensauflösung, fremder Rechner mit Port 445; Merker für Signierung/Verschlüsselung und Papierkorb beim Adresswechsel an echtem PC; verweigerte Heimnetz-Berechtigung). Nicht automatisiert: Fake-SMB-Test für `SyncEngine.transfer` mit Namenskollision und `SpaceFreer` Ende-zu-Ende mit Zusatzebenen (laut Development -591 zurückgestellt).
+
+**Technik für diese Emulator-Prüfungen:** SD-Karte mit `sm set-virtual-disk true` und anschliessendem Einrichten als öffentlicher Speicher (`sm partition … public`). IP-Wechsel mit `iptables`-`REDIRECT` auf zwei erfundene Adressen (nur AVD mit Root; Regeln und virtuelle Karte danach entfernen).
 
 ---
 
@@ -522,3 +573,8 @@ Gemessen am Emulator Android 17 (API 36), Debug 0.20.3 bis 0.20.11: 30-Minuten-G
 - **Auswertung der Hauptthreads:** (1) 10:15:10: im System in `ViewRootImpl.performTraversals` → `destroyHardwareResources` → `HardwareRenderer.clearContent`, kein Frame aus `com.sync2pc`, rund 51 % Kernelzeit, kaum Benutzerzeit. (2) 10:30:15: Hauptthread untätig (`Looper.loop` → `nativePollOnce`), Meldung «Waited 5001ms for FocusEvent(hasFocus=false)».
 - **Einschätzung (Vermutung, nicht bewiesen):** Emulator- bzw. GPU-Artefakt bei vielen schnellen harten Neustarts (`am start` mit `CLEAR_TASK`) sowie Thema- und Sprachwechseln; kein App-Fehler.
 - **Empfehlung für Tests:** Die App für Varianten (hell/dunkel, DE/EN) nicht neu starten, nur Thema oder Sprache umschalten und einmal navigieren; einen ANR-Dialog mit «Close app» schliessen und die Seite neu herstellen. Tritt das im normalen Betrieb ohne Automatisierung auf, neu bewerten und Development melden.
+
+### 14.10 Hinweise aus der Prüfung 0.26.0/0.27.0 (QA, SYNC-20261126-593, Nachtrag -594)
+1. **Im Emulator nie den Startseiten-Knopf «Sync» bzw. «Start anyway» verwenden, solange Profile mit echten Netzadressen aktiv sind**; diese vorher (nach Export) deaktivieren. Anlass: Vorfall vom 2026-11-26 (SYNC-20261125-585): ein vorhandenes Profil mit echter Netzadresse lief an; laut Lauf-Datenbank nur Downloads in den Emulator, keine Uploads, Löschungen oder Konflikte, am Ziel nichts geändert.
+2. `tools\qa-smb-testshare.ps1` kehrt auch mit umgeleiteter oder gepipter Ausgabe zurück, wenn es selbst als erstes den adb-Dienst startet (SYNC-20261126-598, -602; Start, `-Status` und `-Stop` von QA in -603 mit Emulator API 35 und 37 sowie ohne Gerät geprüft; physisches Gerät und mehrere Geräte mit `-Serial` nicht). Vorher hing der Aufruf in diesem Fall. **Ausserhalb des Skripts:** Startet ein anderer Aufruf mit umgeleiteter Ausgabe als erster den adb-Dienst, kann er nach Einschätzung von Development weiterhin hängen (nicht geprüft). `adb kill-server` entfernt auch `adb reverse`; danach das Skript erneut aufrufen.
+3. Das AVD `Medium_Phone_API_37.0` lädt mit `-no-snapshot-save` bei **jedem Start einen alten Schnellstart-Stand** (App 0.20.11, alte Daten). Nach jedem Start die installierte Version prüfen bzw. die aktuelle Debug-APK installieren.

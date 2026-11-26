@@ -93,8 +93,22 @@ class MirrorPlannerInvariantTest {
     @Test fun conflictOnlyWhenBothExistAskingAndBothDirections() {
         for (c in allCases()) {
             val k = decide(c)?.kind
-            if (k == PlanKind.CONFLICT) assertTrue("$c", c.dir == SyncDirection.BOTH && !c.newer && c.l != Side.MISSING && c.r != Side.MISSING)
+            if (k == PlanKind.CONFLICT) assertTrue("$c", c.dir == SyncDirection.BOTH && c.l != Side.MISSING && c.r != Side.MISSING)
             if (k == PlanKind.KEEP_BOTH) assertTrue("$c: KEEP_BOTH kommt nicht aus dem Planner", false)
+        }
+    }
+
+    // R-K1 (SYNC-20261122-554): «neuere Datei» entscheidet nie ohne Sync-Stand und nie bei kleinem Abstand der Zeiten
+    @Test fun newerModeNeverDecidesWithoutStateOrWithinTolerance() {
+        for (c in allCases().filter { it.newer && it.dir == SyncDirection.BOTH && it.l != Side.MISSING && it.r != Side.MISSING && !it.same }) {
+            val d = decide(c) ?: continue
+            val l = local(c.l)!!; val r = remote(c.r)!!
+            val decidedByTime = (d.kind == PlanKind.UPLOAD || d.kind == PlanKind.DOWNLOAD) && d.trashOther && d.kind != PlanKind.RECORD
+            val bothChanged = !c.hasState || (c.l == Side.CHANGED && c.r == Side.CHANGED)
+            if (bothChanged && decidedByTime) {
+                assertTrue("$c: ohne Sync-Stand nie nach Zeit", c.hasState)
+                assertTrue("$c: Abstand unter der Toleranz", Math.abs(l.modified - r.modified) >= MirrorPlanner.NEWER_TOLERANCE_MS)
+            }
         }
     }
 

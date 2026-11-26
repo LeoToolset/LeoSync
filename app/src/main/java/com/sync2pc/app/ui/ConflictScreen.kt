@@ -2,6 +2,7 @@
 
 package com.sync2pc.app.ui
 
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -122,8 +123,8 @@ fun ConflictScreen(onBack: () -> Unit) {
 
     if (confirmAllNewer) {
         AlertDialog(
-            onDismissRequest = { confirmAllNewer = false },
-            title = { Text(str(R.string.conflict_all_newer)) },
+            modifier = Modifier.navRoot(), onDismissRequest = { confirmAllNewer = false },
+            title = { Text(str(R.string.conflict_all_newer), modifier = Modifier.testTag("nav_konflikte_alle_neuere_titel")) },
             text = {
                 DialogScroll {
                     Text(plural(R.plurals.conflict_all_confirm, conflicts.size, conflicts.size, newerMsgArgs))
@@ -131,7 +132,7 @@ fun ConflictScreen(onBack: () -> Unit) {
             },
             confirmButton = {
                 TextButton(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    modifier = Modifier.testTag("nav_konflikte_alle_neuere_bestaetigen").fillMaxWidth().heightIn(min = 48.dp),
                     onClick = {
                         confirmAllNewer = false
                         resolve(conflicts, plural(R.plurals.conflict_snack_all, conflicts.size, conflicts.size), ::keepNewer)
@@ -139,7 +140,7 @@ fun ConflictScreen(onBack: () -> Unit) {
                 ) { Text(str(R.string.conflict_all_newer)) }
             },
             dismissButton = {
-                TextButton(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), onClick = { confirmAllNewer = false }) {
+                TextButton(modifier = Modifier.testTag("nav_konflikte_alle_neuere_abbrechen").fillMaxWidth().heightIn(min = 48.dp), onClick = { confirmAllNewer = false }) {
                     Text(str(R.string.common_cancel))
                 }
             },
@@ -148,6 +149,7 @@ fun ConflictScreen(onBack: () -> Unit) {
 
     ScreenScaffold(
         title = str(R.string.conflict_title),
+        nav = "konflikte",
         onBack = onBack,
         snackbarHost = { LeoSnackbarHost(snackbar) },
     ) { pad ->
@@ -163,7 +165,7 @@ fun ConflictScreen(onBack: () -> Unit) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Hint(str(R.string.conflict_hint, MirrorEngine.TRASH_DIR))
                     OutlinedButton(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        modifier = Modifier.testTag("nav_konflikte_alle_neuere").fillMaxWidth().heightIn(min = 48.dp),
                         onClick = { confirmAllNewer = true },
                     ) { Text(str(R.string.conflict_all_newer)) }
                 }

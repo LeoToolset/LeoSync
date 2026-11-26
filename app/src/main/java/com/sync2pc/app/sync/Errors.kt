@@ -102,6 +102,29 @@ internal fun friendlyErrorId(e: Throwable): Int? {
 /** Für Anzeigen (Statuskachel, Verlauf-Karte): verständlich, wenn bekannt, sonst technisch */
 fun userError(e: Throwable): String = friendlyError(e) ?: shortError(e)
 
+/**
+ * Fehlertext für eine einzelne Datei im Verlauf (SYNC-20261122-564): bei «Speicher am PC voll» (STATUS_DISK_FULL) und «keine
+ * Schreibrechte» (STATUS_ACCESS_DENIED) der verständliche Text, erkannt am SMB-Status der Kette (smbj nennt ihn nicht im Meldungstext,
+ * dort steht nur «Write failed» bzw. «Create failed»); sonst wie [shortError].
+ */
+fun fileErrorMsg(e: Throwable): com.sync2pc.app.l10n.Msg {
+    val id = fileErrorId(e)
+    return if (id != null) com.sync2pc.app.l10n.Msg.of(id) else com.sync2pc.app.l10n.Msg.lit(shortError(e))
+}
+
+/** Kennung des verständlichen Texts (SYNC-20261122-568: als Msg-Kennung, damit der Verlauf nach Sprachwechsel mitzieht); null = technisch */
+internal fun fileErrorId(e: Throwable): Int? {
+    val status = generateSequence(e) { t -> t.cause?.takeIf { it !== t } }.take(9)
+        .filterIsInstance<com.hierynomus.mssmb2.SMBApiException>().firstOrNull()?.statusCode
+    val id = when {
+        status == com.hierynomus.mserref.NtStatus.STATUS_DISK_FULL.value -> com.sync2pc.app.R.string.err_friendly_pc_full
+        status == com.hierynomus.mserref.NtStatus.STATUS_ACCESS_DENIED.value -> com.sync2pc.app.R.string.err_friendly_write_denied
+        else -> friendlyErrorId(e)?.takeIf { it == com.sync2pc.app.R.string.err_friendly_pc_full || it == com.sync2pc.app.R.string.err_friendly_access }
+            ?.let { if (it == com.sync2pc.app.R.string.err_friendly_access) com.sync2pc.app.R.string.err_friendly_write_denied else it }
+    }
+    return id
+}
+
 /** Kurze, lesbare Fehlermeldung: innerste Ursache statt der ganzen Kette */
 fun shortError(e: Throwable): String {
     // Nie als rohe Ausnahme anzeigen (SYNC-20261111-144): auch die technische Kurzform ist der verständliche Text

@@ -53,11 +53,12 @@ enum class SyncDirection(@StringRes private val labelRes: Int, @StringRes privat
 
 /**
  * Prüfung nach dem Hochladen (0.9.0, nur Fotos-Profile). [code] steht in der DB (`profiles.verifyLevel`).
- * OFF vergleicht nur die Grösse und ist nur erlaubt, solange die Fotos auf dem Handy bleiben.
+ * OFF (nur noch Altwert, SYNC-20261122-556) wird nicht mehr angeboten, bleibt aber lesbar (Datenbank, Sicherungen mit
+ * verifyLevel 0 bzw. altem verifyUpload = false, DEC-084: keine Migration) und wirkt als LOW, siehe [Profile.verify].
  * Bereiche je Stufe: [com.sync2pc.app.sync.PartialHash.levelRegions].
  */
 enum class VerifyLevel(val code: Int, @StringRes private val labelRes: Int, @StringRes private val subRes: Int) {
-    OFF(0, R.string.verify_off, R.string.verify_off_sub),
+    OFF(0, R.string.verify_low, R.string.verify_low_sub), // Altwert, nie angezeigt: Texte wie LOW
     LOW(1, R.string.verify_low, R.string.verify_low_sub),
     MEDIUM(2, R.string.verify_medium, R.string.verify_medium_sub),
     HIGH(3, R.string.verify_high, R.string.verify_high_sub),
@@ -231,18 +232,35 @@ data class Profile(
     // ---- seit DB v10 (SYNC-20261111-144) ----
     /** SMB3-Verschlüsselung ([SmbEncryption.name]): OFF, PREFERRED (Standard) oder REQUIRED */
     val smbEncryption: String = SmbEncryption.PREFERRED.name,
+    // ---- seit DB v13 (SYNC-20261125-583): Zusatzebenen unter der Ordnerstruktur (nur Fotos), wie [folderLayout] nach dem ersten Sync gesperrt ----
+    /** Zusatzordner «Fotos»/«Videos» unter dem Ordner der Struktur */
+    val splitByType: Boolean = false,
+    /** Zusatzordner je Quellordner des Profils unter dem Ordner der Struktur (vor dem Typ) */
+    val splitBySource: Boolean = false,
 ) {
+    /** Wirksam nur bei Fotoprofilen mit Datumsstruktur; bei «Struktur beibehalten» (FLAT) ohne Wirkung */
+    fun extraType(): Boolean = splitByType && type() == ProfileType.PHOTOS && layout().analysesDate
+    fun extraSource(): Boolean = splitBySource && type() == ProfileType.PHOTOS && layout().analysesDate
+    /** Struktur samt Zusatzebenen als Text (Meldung bei blockierter Überschneidung) */
+    fun layoutLabel(): String = layout().label +
+        (if (extraSource()) " + " + str(R.string.layout_extra_source_short) else "") +
+        (if (extraType()) " + " + str(R.string.layout_extra_type_short) else "")
+    /** Zahl der Zusatzebenen unter dem Ordner der Struktur (0 bis 2) */
+    fun extraDepth(): Int = (if (extraType()) 1 else 0) + (if (extraSource()) 1 else 0)
     fun encryption(): SmbEncryption = SmbEncryption.parse(smbEncryption)
     fun layout(): FolderLayout = FolderLayout.of(folderLayout)
     fun folders(): List<String> = splitLines(sourceFolders)
     /** Erkennungsart: seit 0.19.0 immer GUID */
     fun pcMode(): com.sync2pc.app.sync.PcCheckMode = com.sync2pc.app.sync.PcCheckMode.parse(pcCheck)
     fun delete(): DeleteMode = if (type() == ProfileType.PHOTOS) DeleteMode.of(deleteMode) else DeleteMode.KEEP
-    /** Wirksame Prüfstufe: Wer Fotos vom Handy entfernt, prüft immer (mindestens Mittel, wie in der Oberfläche). */
+    /**
+     * Wirksame Prüfstufe (SYNC-20261122-556): «Aus» gibt es nicht mehr; ein gespeicherter Altwert 0 wirkt als «Wenig», wer Fotos
+     * vom Handy entfernt, prüft wie bisher mindestens «Mittel».
+     */
     fun verify(): VerifyLevel = VerifyLevel.of(verifyLevel).let {
-        if (it == VerifyLevel.OFF && delete() != DeleteMode.KEEP) VerifyLevel.MEDIUM else it
+        if (it == VerifyLevel.OFF) (if (delete() != DeleteMode.KEEP) VerifyLevel.MEDIUM else VerifyLevel.LOW) else it
     }
-    /** Beim Löschen ist die Prüfung immer Pflicht. */
+    /** Jede Fotosicherung prüft nach dem Hochladen mit einer Prüfsumme (seit 556 immer wahr; Feld [verifyUpload] bleibt für alte Sicherungen) */
     fun mustVerify(): Boolean = verify() != VerifyLevel.OFF
     fun type(): ProfileType = ProfileType.of(profileType)
     /** Bildordner sind immer Handy → PC */
@@ -418,7 +436,8 @@ data class MediaInfo(
 
 /**
  * Zustand eines Laufs (0.9.4). Feste Konstanten statt freier Texte im Code, damit ein Tippfehler nicht erst zur
- * Laufzeit auffällt. In der DB steht derselbe Text (keine Migration); SQL-Abfragen nutzen ihn direkt ('OK' …).
+ * Laufzeit auffällt. In der DB steht derselbe Text (keine Migration); die SQL-Abfragen in SyncDao nutzen diese Konstanten (SYNC-20261122-555, D41),
+ * die Texte dürfen sich nie ändern (RunStatusTest).
  */
 object RunStatus {
     const val RUNNING = "RUNNING"

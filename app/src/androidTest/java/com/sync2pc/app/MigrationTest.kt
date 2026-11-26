@@ -21,14 +21,14 @@ class MigrationTest {
         AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4,
         AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7,
         AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9,
-        AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12,
+        AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13,
     )
 
     @get:Rule
     val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), AppDatabase::class.java)
 
     /**
-     * SYNC-20261114-332 Punkt 7: Kette 1 -> 12 mit Zeilen in allen Daten-Tabellen, je in der Version befüllt, in der die Tabelle
+     * SYNC-20261114-332 Punkt 7: Kette 1 -> 13 mit Zeilen in allen Daten-Tabellen, je in der Version befüllt, in der die Tabelle
      * entsteht (synced_files und folder_mappings in 1, mirror_state und mirror_conflicts in 2, pending_restores in 5). Nach jedem
      * Schritt wird gegen das exportierte Schema geprüft, am Ende ist alles unverändert lesbar.
      */
@@ -53,7 +53,7 @@ class MigrationTest {
             execSQL("INSERT INTO pending_restores (profileId, side, trashPath, origPath, requestedAt) VALUES (1, 'LOCAL', '@LeoSync-Bin/2026-11-01/a.txt', 'a.txt', 99)")
             close()
         }
-        val d = helper.runMigrationsAndValidate(db, 12, true, *all)
+        val d = helper.runMigrationsAndValidate(db, 13, true, *all)
         d.query("SELECT sourceKey, mediaUri, size, dateModified, partialHash, remotePath, syncedAt, verified FROM synced_files").use { c ->
             assertEquals(1, c.count); c.moveToFirst()
             assertEquals("DCIM/Camera/a.jpg", c.getString(0)); assertEquals("content://media/1", c.getString(1))
@@ -92,7 +92,7 @@ class MigrationTest {
             )
             close()
         }
-        val d = helper.runMigrationsAndValidate(db, 12, true, *all)
+        val d = helper.runMigrationsAndValidate(db, 13, true, *all)
         d.query("SELECT name, profileType, trashRetentionDays, massDeletePercent, keepVersions, verifyLevel, folderLayout, smbEncryption FROM profiles").use { c ->
             c.moveToFirst()
             assertEquals("Fotos", c.getString(0))
@@ -103,6 +103,32 @@ class MigrationTest {
             assertEquals(1, c.getInt(5)) // Prüfung an -> "Wenig" wie bisher
             assertEquals("MONTH_SUFFIX", c.getString(6)) // Ordnerstruktur V1 wie bisher
             assertEquals("PREFERRED", c.getString(7)) // SMB3-Verschlüsselung Standard
+        }
+        // SYNC-20261125-583: neue Zusatzschalter bei bestehenden Profilen aus
+        d.query("SELECT splitByType, splitBySource FROM profiles").use { c ->
+            c.moveToFirst()
+            assertEquals(0, c.getInt(0)); assertEquals(0, c.getInt(1))
+        }
+        d.close()
+    }
+
+    /** 12 -> 13 (SYNC-20261125-583): Zusatzschalter; bestehende Profile behalten alle Daten, beide Schalter aus */
+    @Test fun splitSwitchesFromVersion12() {
+        helper.createDatabase(db, 12).apply {
+            execSQL(
+                "INSERT INTO profiles (id, name, enabled, smbPath, smbUser, smbDomain, smbPasswordEnc, sourceFolders, wifiSsids, includeImages, " +
+                    "includeVideos, includeSubfolders, deleteMode, verifyUpload, profileType, direction, localTreeUri, remoteSubfolder, propagateDeletes, " +
+                    "conflictMode, includePatterns, excludePatterns, remotePollMinutes, trashRetentionDays, massDeletePercent, keepVersions, verifyLevel, " +
+                    "pcCheck, pcGuid, pcGuidHost, folderLayout, smbEncryption) " +
+                    "VALUES (1, 'Fotos', 1, '\\\\pc\\Fotos', 'leo', '', '', 'DCIM/Camera/', '', 1, 1, 1, 'KEEP', 1, 'PHOTOS', 'UPLOAD', '', '', 0, " +
+                    "'NEWER', '', '', 60, 30, 20, 1, 2, 'GUID', '', '', 'YEAR_ONLY', 'PREFERRED')"
+            )
+            close()
+        }
+        val d = helper.runMigrationsAndValidate(db, 13, true, AppDatabase.MIGRATION_12_13)
+        d.query("SELECT folderLayout, splitByType, splitBySource FROM profiles WHERE id = 1").use { c ->
+            assertEquals(true, c.moveToFirst())
+            assertEquals("YEAR_ONLY", c.getString(0)); assertEquals(0, c.getInt(1)); assertEquals(0, c.getInt(2))
         }
         d.close()
     }

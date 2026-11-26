@@ -2,6 +2,9 @@
 
 package com.sync2pc.app.ui
 
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import android.os.Build
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -125,7 +128,9 @@ fun LeoSyncTheme(content: @Composable () -> Unit) {
     val mode = ColorMode.effective(ColorModeState.stored, Build.VERSION.SDK_INT)
     val palette = if (dark) LeoSyncPalette.Dark else LeoSyncPalette.Light
     val scheme = when {
-        mode == ColorMode.SYSTEM -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+        // SDK-Prüfung zusätzlich hier: [ColorMode.effective] schützt zwar schon, Lint (NewApi) erkennt das aber nicht (SYNC-20261125-587)
+        mode == ColorMode.SYSTEM && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+            if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
         else -> palette.toColorScheme(dark)
     }
     val extra = extraColorsOf(palette, scheme.tertiaryContainer, scheme.onTertiaryContainer)
@@ -134,9 +139,18 @@ fun LeoSyncTheme(content: @Composable () -> Unit) {
     }
 }
 
+/**
+ * Wurzel eines eigenen Fensters (Activity-Inhalt, Dialog, Menü, Sheet): ab hier erscheinen testTags im uiautomator-Dump
+ * als resource-id (blinde Navigation, SYNC-20261126-608). Namen: `nav_<fenster>_<element>`, Erkennung `nav_<fenster>_titel`.
+ */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+fun Modifier.navRoot(): Modifier = semantics { testTagsAsResourceId = true }
+
 @Composable
 fun ScreenScaffold(
     title: String,
+    /** Fenstername der Navigations-Kennungen (`nav_<nav>_titel`, `nav_<nav>_zurueck`) */
+    nav: String,
     onBack: (() -> Unit)?,
     actions: @Composable RowScope.() -> Unit = {},
     bottomBar: @Composable () -> Unit = {},
@@ -156,9 +170,9 @@ fun ScreenScaffold(
         snackbarHost = snackbarHost,
         topBar = {
             TopAppBar(
-                title = { Text(title) },
+                title = { Text(title, modifier = Modifier.testTag("nav_${nav}_titel")) },
                 navigationIcon = {
-                    if (onBack != null) IconButton(onClick = onBack) {
+                    if (onBack != null) IconButton(onClick = onBack, modifier = Modifier.testTag("nav_${nav}_zurueck")) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = str(R.string.common_back))
                     }
                 },
@@ -207,13 +221,14 @@ fun CollapsibleCard(
     titleSuffix: String? = null,
     /** Zählt hoch, wenn die Karte von aussen aufklappen soll (z. B. nach einem Fehler) */
     openSignal: Int = 0,
+    headerModifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     var open by rememberSaveable(title) { mutableStateOf(startOpen) }
     androidx.compose.runtime.LaunchedEffect(openSignal) { if (openSignal > 0) open = true }
     Card(modifier = Modifier.fillMaxWidth(), colors = leoCardColors(), border = leoCardBorder()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
+            Row(headerModifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
                 Text(if (!open && titleSuffix != null) "$title · $titleSuffix" else title,
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f))
@@ -327,9 +342,9 @@ fun DialogButtonColumn(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-fun ColumnScope.StackedButton(text: String, color: Color = Color.Unspecified, onClick: () -> Unit) {
+fun ColumnScope.StackedButton(text: String, color: Color = Color.Unspecified, modifier: Modifier = Modifier, onClick: () -> Unit) {
     // SYNC-20261111-221 B9: Text zentriert, auch wenn er bei grosser Schrift auf mehrere Zeilen umbricht
-    TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+    TextButton(onClick = onClick, modifier = modifier.fillMaxWidth().heightIn(min = 48.dp)) {
         Text(text, color = color, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
@@ -339,11 +354,11 @@ fun ColumnScope.StackedButton(text: String, color: Color = Color.Unspecified, on
  * «Synchronisierung» nicht mehr in eine Zeile und das letzte Zeichen steht allein in der nächsten (SYNC-20261112-252).
  */
 @Composable
-fun DialogTitleText(text: String) {
+fun DialogTitleText(text: String, modifier: Modifier = Modifier) {
     val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
     val cap = if (scale > 1.7f) 1.7f / scale else 1f
     val base = MaterialTheme.typography.headlineSmall
-    Text(text, style = base.copy(fontSize = base.fontSize * cap, lineHeight = base.lineHeight * cap))
+    Text(text, modifier = modifier, style = base.copy(fontSize = base.fontSize * cap, lineHeight = base.lineHeight * cap))
 }
 
 @Composable

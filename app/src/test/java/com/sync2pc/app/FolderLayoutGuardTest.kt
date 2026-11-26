@@ -65,4 +65,35 @@ class FolderLayoutGuardTest {
         // ungesperrt: neuer Code wird übernommen
         assertEquals(FolderLayout.FLAT, FolderLayoutGuard.apply(incoming("FLAT"), stored, locked = false).layout())
     }
+
+    // ---- SYNC-20261125-583: Zusatzschalter sind wie die Struktur gesperrt ----
+    @Test fun lockedProfileKeepsStoredSplitSwitches() {
+        val s = stored.copy(splitByType = true)
+        val w = FolderLayoutGuard.apply(stored.copy(name = "X", splitByType = false, splitBySource = true), s, locked = true)
+        assertTrue(w.splitByType); assertFalse(w.splitBySource)
+        assertFalse(FolderLayoutGuard.changed(w, s))
+    }
+
+    @Test fun unlockedProfileMayChangeSwitchesAndDropsDecisions() {
+        val w = FolderLayoutGuard.apply(stored.copy(splitBySource = true), stored, locked = false)
+        assertTrue(w.splitBySource)
+        assertTrue(FolderLayoutGuard.changed(w, stored))
+    }
+
+    @Test fun flatLayoutAlwaysWritesSwitchesOff() {
+        val w = FolderLayoutGuard.apply(stored.copy(folderLayout = "FLAT", splitByType = true, splitBySource = true), stored, locked = false)
+        assertFalse(w.splitByType); assertFalse(w.splitBySource)
+    }
+
+    @Test fun bothSwitchesOffIsTheOldBehaviour() {
+        val inc = stored.copy(name = "N")
+        assertSame(inc, FolderLayoutGuard.apply(inc, stored, locked = false))
+        assertEquals(0, inc.extraDepth())
+    }
+
+    @Test fun extraDepthCountsActiveSwitchesAndIgnoresFlat() {
+        assertEquals(1, stored.copy(splitByType = true).extraDepth())
+        assertEquals(2, stored.copy(splitByType = true, splitBySource = true).extraDepth())
+        assertEquals(0, stored.copy(folderLayout = "FLAT", splitByType = true, splitBySource = true).extraDepth())
+    }
 }

@@ -2,6 +2,77 @@
 
 Versionierung: Beta `0.1.x` (nur Fehlerbehebungen). Neue Funktionen eröffnen `0.2.x`, `0.3.x` usw. bis zur Freigabe von `1.0.0`. Bis 0.0.13: `0.0.x`. Neueste Version oben.
 
+## 0.27.0 (2026-11-26)
+
+### Neu
+- **PC neu suchen auf der Startseite:** Die Meldung «PC nicht erreichbar» (bzw. anderer PC unter der Adresse) hat den Knopf **PC neu suchen**, wenn das Profil eine IPv4-Adresse und eine gelernte PC-Kennung hat. Gesucht wird nur auf Antippen.
+- **Simulation:** Bei Fotoprofilen steht «Zu übertragen» mit je einer Zeile für Fotos und Videos (Anzahl und Grösse; nur eingeschaltete Typen, «mindestens» bei unbekannter Grösse).
+
+### Geändert
+- **PC-Suche:** Trefferzeilen sind antippbar (Name, Adresse, Symbol), im Dialog «PC gefunden» stehen «Übernehmen» und «Abbrechen» untereinander, ohne Treffer gibt es «Erneut suchen». Über dem Feld Freigabe-Pfad steht ein Suchknopf; nach der Wahl erscheint ein Hinweis. Eigene Adressen des Handys werden nicht angeboten.
+- **Karte Ordnerstruktur:** Die Trenn-Schalter stehen vor einem gemeinsamen Beispielblock; bei «Struktur beibehalten» sind sie ausgeblendet. Sperrhinweise und Erklärtexte nennen die Schalter.
+- **Hinweise:** Unter den Quellordnern steht, wie Dateien getrennt abgelegt werden; die Karte Sicherung erklärt den Handywechsel mit Export-Passwort.
+- Die Statuskarte reserviert zwei Zeilen für Restzeit bzw. Dateiname. Die Zeile «Nur die ersten N Dateien» der Simulation bricht bei grosser Schrift sauber um.
+
+## 0.26.0 (2026-11-25)
+
+### Neu
+- **Fotos und Videos trennen, nach Quelle trennen:** Zwei Zusatzschalter für Fotoprofile legen unter der gewählten Ordnerstruktur zuerst einen Ordner je Quelle, dann «Fotos» bzw. «Videos» an. Das Video eines Live-Fotos bleibt beim Foto. Bestehende Sicherungen werden nicht umsortiert; nach der ersten Synchronisierung sind die Schalter gesperrt. Mit ausgeschalteten Schaltern ändert sich nichts.
+- **PC-Suche im Heimnetz:** In der Einrichtung und im Profil-Editor sucht LeoSync auf Antippen im WLAN nach PCs, ohne Zugangsdaten zu senden. **PC neu suchen** findet nach einem Adresswechsel den bekannten PC und ändert die Adresse erst nach deiner Bestätigung (für alle Profile dieses PCs). Angeboten wird es nur bei einer IPv4-Adresse.
+
+### Hinweis
+- Die Datenbank wurde auf Version 13 erweitert (zwei neue Felder; die Sicherung enthält sie).
+
+## 0.25.16 (2026-11-25)
+
+### Behoben
+- **Zwei Fotos mit gleichem Ordner und Namen** (z. B. WhatsApp-Bilder): Sie überschrieben sich im Sync-Stand, sodass eines bei jedem Lauf als neu galt und nie als gesichert gezählt wurde (kein Datenverlust, am PC lag es als `…_2` ab). Beide werden jetzt getrennt geführt; auch **Speicher freigeben** unterscheidet sie. Die betroffenen Dateien werden nach dem Update einmal geprüft. Das Protokoll nennt den tatsächlichen Zielnamen.
+- Die Meldung «Nur ausgewählte Fotos und Videos» bzw. «Medienzugriff fehlt» verschwindet auf der Startseite, sobald der volle Zugriff erteilt ist.
+- Die Profilkarte zeigt «Wartet auf den ersten Start» nicht mehr während einer Synchronisierung. Fortschrittstexte und die Zeile «Nur die ersten N Dateien» sind bei grosser Schrift lesbar.
+
+### Neu
+- **Diagnosedaten als Datei teilen** (Einstellungen > Diagnose), zusätzlich zu Kopieren und «Problem melden». Die Datei enthält keine Passwörter, Namen sind maskiert.
+
+## 0.25.15 (2026-11-22)
+
+### Behoben
+- Der Hinweis bei einem Signier-Fehler im Verlauf erscheint jetzt zuverlässig.
+
+## 0.25.14 (2026-11-22)
+
+### Geändert
+- **Fehlerzeilen je Datei im Verlauf** (Speicher am PC voll, keine Schreibrechte) erscheinen jetzt in der gewählten Sprache und folgen einem Sprachwechsel. Bei einem Signier-Fehler («PC signiert nicht mehr») zeigt der Verlauf einen passenden Hinweis.
+
+## 0.25.13 (2026-11-22)
+
+### Behoben
+- **Server ohne Signierung (z. B. Samba):** Bei einem neuen Profil wird er jetzt sofort erkannt und die Verbindung ohne Signierpflicht aufgebaut (vorher 60 Sekunden Wartezeit und eine falsche Meldung). Mit gespeichertem Merker bleibt es bei der Ablehnung, ohne Wartezeit.
+
+### Neu
+- **Verständliche Fehler im Verlauf:** Bei vollem Speicher am PC und fehlenden Schreibrechten auf der Freigabe erscheinen Meldungen mit Handlungsempfehlung (Deutsch und Englisch).
+
+## 0.25.12 (2026-11-22)
+
+### Geändert
+- **Signierte Verbindung ab dem ersten Mal:** Bei Profilen mit Benutzername verlangt LeoSync die SMB-Signierung jetzt von sich aus und merkt sie sich. Danach werden unsignierte Verbindungen abgelehnt. Solange nichts gemerkt ist, ist bei einem PC ohne Signierung ein Rückfall mit einmaliger Warnung im Verlauf vorgesehen (bei solchen Servern erst mit 0.25.13 zuverlässig). Der Gastzugang bleibt unverändert.
+
+## 0.25.11 (2026-11-22)
+
+- Interne Verbesserungen und zusätzliche Tests, keine Änderung am Verhalten.
+
+## 0.25.10 (2026-11-22)
+
+### Geändert
+- **Hochlade-Prüfung bei Fotoprofilen:** Die Auswahl «Aus» entfällt. Bestehende Profile mit dieser Einstellung prüfen jetzt mit «Wenig» (mit Entfernen der Fotos vom Handy mit «Mittel»). Der Hinweis unter **Speicher freigeben** erscheint, wenn ein Profil ungeprüfte Einträge hat.
+
+## 0.25.9 (2026-11-22)
+
+### Geändert
+- **Konfliktmodus «neuere Datei»:** LeoSync entscheidet nur noch selbst, wenn die Datei schon einmal synchronisiert wurde und die Änderungszeiten mindestens 2 Minuten auseinanderliegen. Sonst fragt es nach.
+- **Liegengebliebene alte Version** (nach einem abgebrochenen Ersetzen auf dem Handy): Sie kommt in den Papierkorb auf dem Handy, statt gelöscht zu werden. Gelingt das nicht, bleibt sie liegen, mit Hinweis im Verlauf.
+- **Sicherung der Einstellungen als `.leo`-Datei:** Ältere `.json`-Sicherungen lassen sich weiterhin importieren.
+- **Hilfsdateien** heissen jetzt `.leotmp` und `.leoold`. Die alten Endungen werden weiterhin erkannt; angefangene Übertragungen mit alter Endung beginnen neu.
+
 ## 0.25.8 (2026-11-21)
 
 ### Geändert

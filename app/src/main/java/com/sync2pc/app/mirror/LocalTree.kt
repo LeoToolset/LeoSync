@@ -221,13 +221,16 @@ class LocalTree(private val context: Context, val treeUri: Uri) : LocalFiles {
 
     /**
      * Alle Dateien rekursiv, Schlüssel = relativer Pfad. [skipDir] lässt Zweige aus.
-     * Liegengebliebene "<name>.s2pold" (Abbruch beim Ersetzen, siehe [replaceWith]):
+     * Liegengebliebene "<name>.leoold" bzw. "<name>.s2pold" (Abbruch beim Ersetzen, siehe [replaceWith]):
      * fehlt "<name>", ist sie die gültige Datei -> mit [recover] zurückbenennen; sonst ist sie überholt
-     * -> mit [recover] löschen. Ohne [recover] (Simulation) wird nichts verändert.
+     * -> mit [recover] und [trashDate] in den Papierkorb verschieben (R-I7, SYNC-20261122-554; nie endgültig löschen: sie kann die
+     * einzige Kopie einer gültigen alten Version sein). Scheitert das Verschieben oder fehlt [trashDate], bleibt sie liegen
+     * (Hinweis über [oldFileNotes]). Ohne [recover] (Simulation) wird nichts verändert.
      */
-    fun listRecursive(skipDir: (String) -> Boolean = { false }, recover: Boolean = false): Map<String, LocalEntry> {
+    fun listRecursive(skipDir: (String) -> Boolean = { false }, recover: Boolean = false, trashDate: String? = null): Map<String, LocalEntry> {
         val out = LinkedHashMap<String, LocalEntry>()
         val stamps = LinkedHashMap<String, Long>()
+        oldFileNotes.clear()
         fun walk(rel: String, docId: String) {
             val all = children(docId)
             val names = all.filter { !it.isDir }.map { it.name.lowercase() }.toSet()
@@ -236,15 +239,26 @@ class LocalTree(private val context: Context, val treeUri: Uri) : LocalFiles {
                 if (e.isDir) {
                     dirIds[childRel.lowercase()] = e.docId
                     if (!skipDir(childRel)) { stamps[e.docId] = e.modified; walk(childRel, e.docId) }
-                } else if (e.name.endsWith(OLD, ignoreCase = true)) {
-                    val base = e.name.dropLast(OLD.length)
+                } else if (HelperFiles.isOld(e.name) && !HelperFiles.isBareSuffix(e.name)) {
+                    val base = HelperFiles.stripOld(e.name)
                     val baseRel = if (rel.isEmpty()) base else "$rel/$base"
                     when (OldFileRecovery.decide(base.lowercase() in names, recover)) {
-                        OldFileRecovery.Action.DELETE_OLD -> try { delete(e.docId) } catch (ignored: Exception) {}
+                        OldFileRecovery.Action.TRASH_OLD -> if (trashDate != null) {
+                            try {
+                                oldFileNotes += OldFileNote(baseRel, moveToTrashNamed(baseRel, e, trashDate, base))
+                            } catch (ex: Exception) {
+                                oldFileNotes += OldFileNote(baseRel, null) // bleibt liegen, wird nie gelöscht
+                            }
+                        }
                         OldFileRecovery.Action.IGNORE -> {}
                         OldFileRecovery.Action.RENAME_BACK -> {
-                            val id = rename(e.docId, base)
-                            out[baseRel] = stat(id) ?: e.copy(docId = id, name = base)
+                            // zwei Hilfsdateien zum selben Namen (.leoold und .s2pold): scheitert das Umbenennen, bleibt die Datei liegen
+                            try {
+                                val id = rename(e.docId, base)
+                                out[baseRel] = stat(id) ?: e.copy(docId = id, name = base)
+                            } catch (ex: Exception) {
+                                oldFileNotes += OldFileNote(baseRel, null)
+                            }
                         }
                         OldFileRecovery.Action.LIST_AS_BASE -> out[baseRel] = e.copy(name = base)
                     }
@@ -257,6 +271,10 @@ class LocalTree(private val context: Context, val treeUri: Uri) : LocalFiles {
         listingStamps = stamps
         return out
     }
+
+    /** Was [listRecursive] mit überholten alten Versionen getan hat (SYNC-20261122-554); der Aufrufer meldet es im Verlauf */
+    class OldFileNote(val rel: String, val trashPath: String?)
+    val oldFileNotes = ArrayList<OldFileNote>()
 
     /** Ordner-Stempel (ID -> letzte Änderung) beim letzten [listRecursive]; Grundlage von [FolderChange] (SYNC-20261111-213) */
     @Volatile var listingStamps: Map<String, Long> = emptyMap()
@@ -404,8 +422,11 @@ class LocalTree(private val context: Context, val treeUri: Uri) : LocalFiles {
         val old = siblings.firstOrNull { !it.isDir && it.name.equals(name, ignoreCase = true) }
         var backupId: String? = null
         if (old != null) {
-            siblings.firstOrNull { !it.isDir && it.name.equals(name + OLD, ignoreCase = true) }
-                ?.let { try { delete(it.docId) } catch (ignored: Exception) {} }
+            // Eine noch liegende alte Version (Aufräumen am Laufanfang scheiterte) nie löschen: in den Papierkorb; gelingt das nicht,
+            // wird nicht ersetzt (SYNC-20261122-554, Ausnahme wirft)
+            siblings.firstOrNull { !it.isDir && it.name.equals(name + OLD, ignoreCase = true) }?.let {
+                moveToTrashNamed(relPath, it, java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.GERMANY).format(java.util.Date()), name)
+            }
             backupId = rename(old.docId, name + OLD)
         }
         val finalUri = try {
@@ -561,7 +582,14 @@ class LocalTree(private val context: Context, val treeUri: Uri) : LocalFiles {
      * Verschiebt eine Datei in "<Ordner>/@LeoSync-Bin/<Datum>/<relPath>". Gibt es den Namen dort schon,
      * bekommt sie die Uhrzeit angehängt ("a (14-32-05).txt", 0.7.0). Liefert den Pfad im Papierkorb.
      */
-    override fun moveToTrash(relPath: String, entry: LocalEntry, dateFolder: String): String {
+    override fun moveToTrash(relPath: String, entry: LocalEntry, dateFolder: String): String =
+        moveToTrashNamed(relPath, entry, dateFolder, entry.name)
+
+    /**
+     * Wie [moveToTrash], aber die Datei bekommt im Papierkorb den Namen [wantedName] (bei Kollision mit Uhrzeit), auch wenn sie
+     * jetzt anders heisst: so landet eine liegengebliebene "<name>.leoold" unter ihrem Basisnamen im Papierkorb.
+     */
+    private fun moveToTrashNamed(relPath: String, entry: LocalEntry, dateFolder: String, wantedName: String): String {
         val parentRel = relPath.substringBeforeLast('/', "")
         val sourceParent = ensureDir(parentRel)
         // `.nomedia` vor der ersten Datei im Papierkorb (nie ein Fehler, höchstens kein Marker)
@@ -569,13 +597,22 @@ class LocalTree(private val context: Context, val treeUri: Uri) : LocalFiles {
         val trashDir = listOf(MirrorEngine.TRASH_DIR, dateFolder, parentRel).filter { it.isNotEmpty() }.joinToString("/")
         val targetParent = ensureDir(trashDir)
         val existing = children(targetParent).map { it.name.lowercase() }.toSet()
-        val name = TrashIndex.uniqueTrashName(entry.name, TrashIndex.timeNow()) { it.lowercase() in existing }
+        val name = TrashIndex.uniqueTrashName(wantedName, TrashIndex.timeNow()) { it.lowercase() in existing }
         var docId = entry.docId
-        val renamedHere = name != entry.name
+        // Gewünschter Name = jetziger Name: wie bisher am Quellort umbenennen (Kollision im Papierkorb). Anderer Name (alte Version
+        // "<name>.leoold" unter ihrem Basisnamen): erst verschieben, dann im Papierkorb umbenennen, denn am Quellort gibt es den
+        // Basisnamen schon.
+        val renamedHere = name != entry.name && wantedName == entry.name
         if (renamedHere) docId = rename(docId, name)
+        var shownName = name
         try {
-            DocumentsContract.moveDocument(resolver, docUri(docId), docUri(sourceParent), docUri(targetParent))
+            val moved = DocumentsContract.moveDocument(resolver, docUri(docId), docUri(sourceParent), docUri(targetParent))
                 ?: throw IOException(com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.tree_err_move))
+            if (wantedName != entry.name) {
+                // Misslingt das Umbenennen, liegt die Datei unter ihrem alten Namen im Papierkorb (nie verloren, aber in der
+                // Papierkorb-Ansicht verborgen wegen der Endung): der gemeldete Pfad nennt den wirklichen Namen
+                try { rename(DocumentsContract.getDocumentId(moved), name) } catch (ignored: Exception) { shownName = entry.name }
+            }
         } catch (e: Exception) {
             // Anbieter kann nicht verschieben -> kopieren + löschen. Das Original wird erst gelöscht, wenn die Kopie existiert und
             // genau so gross ist (R-I7, -333); sonst Kopie entfernen und die Umbenennung am Quellort zurücknehmen.
@@ -588,7 +625,7 @@ class LocalTree(private val context: Context, val treeUri: Uri) : LocalFiles {
             }
             delete(docId)
         }
-        return "$trashDir/$name"
+        return "$trashDir/$shownName"
     }
 
     /**
@@ -667,7 +704,7 @@ class LocalTree(private val context: Context, val treeUri: Uri) : LocalFiles {
             for (e in all) {
                 val r = "$rel/${e.name}"
                 if (e.isDir) walk(r, e.docId)
-                else if (!e.name.endsWith(TEMP, true) && !e.name.endsWith(OLD, true))
+                else if (!HelperFiles.isTemp(e.name) && !HelperFiles.isOld(e.name))
                     TrashIndex.entry(Side.LOCAL, r, e.size, e.modified, names)?.let { out += it }
             }
         }
@@ -877,19 +914,23 @@ object TreeStorage {
         volumeUuid != null && treeUuid.isNotEmpty() && volumeUuid.equals(treeUuid, ignoreCase = true)
 }
 
-/** Alte Version während des Ersetzens auf dem Handy (0.4.1), wird nie synchronisiert */
-const val OLD_SUFFIX = ".s2pold"
+/** Alte Version während des Ersetzens auf dem Handy (0.4.1), wird nie synchronisiert; seit SYNC-20261122-559 ".leoold" */
+const val OLD_SUFFIX = ".leoold"
+
+/** Alte Endung der alten Version (vorher ".s2pold"): wird nie mehr vergeben, aber dauerhaft erkannt */
+const val LEGACY_OLD_SUFFIX = ".s2pold"
 
 /**
- * Wiederanlauf nach Abbruch beim Ersetzen (P5, SYNC-20261111-207): Was geschieht mit einer liegengebliebenen "<name>.s2pold"?
- * Existiert "<name>", ist die alte Version überholt (löschen); fehlt "<name>", ist sie die gültige Datei (zurückbenennen).
+ * Wiederanlauf nach Abbruch beim Ersetzen (P5, SYNC-20261111-207): Was geschieht mit einer liegengebliebenen "<name>.leoold"
+ * (oder alt "<name>.s2pold")? Existiert "<name>", ist die alte Version überholt: sie kommt in den Papierkorb, wird nie endgültig
+ * gelöscht (R-I7, SYNC-20261122-554); fehlt "<name>", ist sie die gültige Datei (zurückbenennen).
  * Ohne [recover] (Simulation) wird nichts verändert; eine verwaiste alte Version zählt dann unter ihrem Namen.
  */
 object OldFileRecovery {
-    enum class Action { DELETE_OLD, IGNORE, RENAME_BACK, LIST_AS_BASE }
+    enum class Action { TRASH_OLD, IGNORE, RENAME_BACK, LIST_AS_BASE }
 
     fun decide(baseExists: Boolean, recover: Boolean): Action = when {
-        baseExists -> if (recover) Action.DELETE_OLD else Action.IGNORE
+        baseExists -> if (recover) Action.TRASH_OLD else Action.IGNORE
         else -> if (recover) Action.RENAME_BACK else Action.LIST_AS_BASE
     }
 }

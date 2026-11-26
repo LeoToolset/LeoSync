@@ -81,9 +81,9 @@ class WorkerOutcomeDecisionsTest {
         assertEquals(UnreachableAction.RESUME_ON_WIFI, SyncDecisions.unreachableAction(true, false, false) { false })
     }
 
-    // ---- P5: liegengebliebene «.s2pold» ----
-    @Test fun oldFileWithBaseIsDeletedOnlyWhenRecovering() {
-        assertEquals(OldFileRecovery.Action.DELETE_OLD, OldFileRecovery.decide(baseExists = true, recover = true))
+    // ---- P5: liegengebliebene «.leoold» (früher «.s2pold»); überholte Version kommt in den Papierkorb, R-I7 ----
+    @Test fun oldFileWithBaseIsTrashedOnlyWhenRecovering() {
+        assertEquals(OldFileRecovery.Action.TRASH_OLD, OldFileRecovery.decide(baseExists = true, recover = true))
         assertEquals(OldFileRecovery.Action.IGNORE, OldFileRecovery.decide(baseExists = true, recover = false))
     }
 

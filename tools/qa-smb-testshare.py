@@ -4,11 +4,16 @@
 Startet mit impacket einen SMB2-Server, der einen Ordner als Freigabe anbietet. Wird von
 tools/qa-smb-testshare.ps1 gestartet (venv, adb reverse); Aufruf von Hand:
     python qa-smb-testshare.py --dir <Ordner> [--share QA] [--user qa] [--password qa-test-1] [--port 4445]
-        [--throttle-kbps n] [--drop-after-bytes n [--drop-count k]]
+        [--volume-serial n|0xHEX] [--throttle-kbps n] [--drop-after-bytes n [--drop-count k]]
+        [--signing auto|required|off] [--user2 u --password2 p] [--lockout-after n] [--extra-share NAME:ORDNER[:ro]]
+        [--deny-path MUSTER] [--disk-full-after-bytes n] [--latency-ms n] [--drop-after-seconds s] [--address a]
 
-Hinweis: impacket meldet immer dieselbe Server-GUID ("AAAAAAAAAAAAAAAA"); fuer Tests mit einer
-anderen PC-Kennung kann --guid (16 Zeichen) gesetzt werden.
+Hinweise: impacket meldet immer dieselbe Server-GUID ("AAAAAAAAAAAAAAAA"); fuer Tests mit einer
+anderen PC-Kennung kann --guid (16 Zeichen) gesetzt werden. impacket spricht nur SMB 2.0.2 (kein SMB 3, keine
+Verschluesselung): der Server entspricht immer dem Fall "nur SMB 2.x".
 """
+from __future__ import annotations
+
 import argparse
 import logging
 import os
@@ -16,10 +21,23 @@ import sys
 import threading
 import time
 
+
+def redirect_output(argv: list[str]) -> None:
+    """--log-file: Ausgaben selbst in <Datei> und <Datei>.err schreiben. Das Startskript darf den Serverprozess nicht mit
+    umgeleiteter Ausgabe starten, sonst erbt er die Ausgabekanaele des Aufrufers und dieser kehrt nicht zurueck
+    (SYNC-20261126-597). Laeuft vor den impacket-Importen, damit auch Importfehler im Protokoll stehen."""
+    if "--log-file" in argv[:-1]:
+        path = argv[argv.index("--log-file") + 1]
+        sys.stdout = open(path, "w", encoding="utf-8", buffering=1)
+        sys.stderr = open(path + ".err", "w", encoding="utf-8", buffering=1)
+
+
+redirect_output(sys.argv)
+
 from impacket import ntlm, smbserver
 from impacket import smb3structs as smb2
 from impacket.nt_errors import (
-    STATUS_END_OF_FILE, STATUS_INVALID_HANDLE, STATUS_NO_SUCH_FILE, STATUS_OBJECT_NAME_COLLISION,
+    STATUS_ACCOUNT_LOCKED_OUT, STATUS_DISK_FULL, STATUS_END_OF_FILE, STATUS_INVALID_HANDLE, STATUS_NO_SUCH_FILE, STATUS_OBJECT_NAME_COLLISION,
     STATUS_OBJECT_NAME_NOT_FOUND, STATUS_OBJECT_PATH_SYNTAX_BAD, STATUS_ACCESS_DENIED, STATUS_SUCCESS,
 )
 
@@ -208,6 +226,168 @@ def patch_throttle_and_drop(throttle_kbps: int, drop_after_bytes: int, drop_coun
 
     smbserver.SMBSERVER.processRequest = process
 
+def patch_volume_serial(serial: int) -> None:
+    """Datentraeger-Seriennummer (FileFsVolumeInformation) setzen (SYNC-20261121-553).
+
+    impacket meldet fuer jeden Ordner fest 0xABCDEFAA. Die App erkennt seit 0.25.7 ein anderes Laufwerk an der
+    Seriennummer; mit zwei Serverstarts und verschiedenem --volume-serial laesst sich die Meldung
+    "Anderes Laufwerk erkannt" ausloesen. Nur Testserver.
+    """
+    from impacket import smb
+    smb.SMBQueryFsVolumeInfo.structure = (
+        ('VolumeCreationTime', '<q'),
+        ('SerialNumber', '<L=%d' % serial),
+        ('VolumeLabelSize', '<L=len(VolumeLabel)'),
+        ('Reserved', '<H=0x10'),
+        ('VolumeLabel', ':'),
+    )
+
+
+def patch_negotiate(guid: bytes | None, signing: str) -> None:
+    """Server-GUID (--guid) und Signierung (--signing) in der Aushandlung setzen (Development 2026-11-22).
+
+    impacket meldet SecurityMode 1 (Signierung moeglich, nicht Pflicht) und signiert, sobald der Client es will.
+      --signing auto      unveraendert (Standard)
+      --signing required  SecurityMode 3: der Server verlangt Signierung
+      --signing off       der Server signiert nie (Sitzung ohne Signierung); ein Client, der Signierung verlangt, scheitert
+    Hinweis: impacket spricht immer nur SMB 2.0.2 (kein SMB 3, keine Verschluesselung): das ist der Fall 'nur SMB 2.x'.
+    """
+    cmds = smbserver.SMB2Commands
+    orig_negotiate = cmds.smb2Negotiate
+
+    def negotiate(connId, smbServer, recvPacket, isSMB1=False):
+        out = orig_negotiate(connId, smbServer, recvPacket, isSMB1)
+        try:
+            packets = out[1]
+            if packets:
+                resp = packets[0]["Data"]
+                if guid is not None:
+                    resp["ServerGuid"] = guid
+                if signing == "required":
+                    resp["SecurityMode"] = 3
+        except Exception as e:  # nie die Aushandlung selbst kaputt machen
+            print(f"[test] Aushandlung nicht angepasst: {e}", flush=True)
+        return out
+
+    cmds.smb2Negotiate = staticmethod(negotiate)
+
+    if signing == "off":
+        orig_setup = cmds.smb2SessionSetup
+
+        def session_setup(connId, smbServer, recvPacket):
+            out = orig_setup(connId, smbServer, recvPacket)
+            try:
+                conn = smbServer.getConnectionData(connId, checkStatus=False)
+                conn["SignatureEnabled"] = False
+                smbServer.setConnectionData(connId, conn)
+            except Exception as e:
+                print(f"[test] Signierung nicht abgeschaltet: {e}", flush=True)
+            return out
+
+        cmds.smb2SessionSetup = staticmethod(session_setup)
+
+
+def patch_lockout(limit: int) -> None:
+    """--lockout-after n: nach n Fehlanmeldungen eines Kontos lehnt der Server dieses Konto mit STATUS_ACCOUNT_LOCKED_OUT ab
+    (auch mit richtigem Passwort), bis der Server neu gestartet wird. Eine gelungene Anmeldung setzt den Zaehler zurueck."""
+    orig = smbserver.computeNTLMv2
+    fails: dict[str, int] = {}
+    lock = threading.Lock()
+
+    def compute(identity, *a, **kw):
+        with lock:
+            if fails.get(identity, 0) >= limit:
+                print(f"[test] Konto {identity} gesperrt ({fails[identity]} Fehlanmeldungen)", flush=True)
+                return STATUS_ACCOUNT_LOCKED_OUT, None
+        code, key = orig(identity, *a, **kw)
+        with lock:
+            if code == STATUS_SUCCESS:
+                fails[identity] = 0
+            else:
+                fails[identity] = fails.get(identity, 0) + 1
+                print(f"[test] Fehlanmeldung {identity}: {fails[identity]}/{limit}", flush=True)
+        return code, key
+
+    smbserver.computeNTLMv2 = compute
+
+
+def patch_fault_injection(deny: list[str], disk_full_after: int, latency_ms: int, drop_after_seconds: float, drop_count: int) -> None:
+    """Fehlerinjektion (Development 2026-11-22), nur Testserver:
+    --deny-path MUSTER      Oeffnen von Pfaden, die zum Muster passen (fnmatch, ohne Gross-/Kleinschreibung, Trenner '/'), ergibt
+                            STATUS_ACCESS_DENIED (mehrfach angebbar, z. B. 'Gesperrt/*')
+    --disk-full-after-bytes n  nach n geschriebenen Bytes (seit Serverstart) STATUS_DISK_FULL beim Schreiben
+    --latency-ms n          jede Anfrage n Millisekunden verzoegern
+    --drop-after-seconds s  Verbindung s Sekunden nach der ersten Anfrage hart trennen (die ersten --drop-count Verbindungen)
+    """
+    import fnmatch
+    cmds = smbserver.SMB2Commands
+
+    if deny:
+        orig_create = cmds.smb2Create
+        patterns = [d.replace("\\", "/").lower() for d in deny]
+
+        def create(connId, smbServer, recvPacket):
+            try:
+                req = smb2.SMB2Create(recvPacket["Data"])
+                name = smbserver.normalize_path(req["Buffer"][:req["NameLength"]].decode("utf-16le")).replace("\\", "/").lower()
+                if any(fnmatch.fnmatch(name, p) for p in patterns):
+                    print(f"[test] Zugriff verweigert: {name}", flush=True)
+                    return [smb2.SMB2Error()], None, STATUS_ACCESS_DENIED
+            except Exception:
+                pass
+            return orig_create(connId, smbServer, recvPacket)
+
+        cmds.smb2Create = staticmethod(create)
+
+    if disk_full_after > 0:
+        orig_write = cmds.smb2Write
+        written = {"n": 0}
+        wlock = threading.Lock()
+
+        def write(connId, smbServer, recvPacket):
+            try:
+                n = int(smb2.SMB2Write(recvPacket["Data"])["Length"])
+            except Exception:
+                n = 0
+            with wlock:
+                if written["n"] + n > disk_full_after:
+                    print(f"[test] Datentraeger voll nach {written['n']} Bytes", flush=True)
+                    return [smb2.SMB2Error()], None, STATUS_DISK_FULL
+                written["n"] += n
+            return orig_write(connId, smbServer, recvPacket)
+
+        cmds.smb2Write = staticmethod(write)
+
+    if latency_ms > 0 or drop_after_seconds > 0:
+        orig_process = smbserver.SMBSERVER.processRequest
+        started: dict = {}
+        dropped = {"n": 0}
+        plock = threading.Lock()
+
+        def process(self, connId, data):
+            if latency_ms > 0:
+                time.sleep(latency_ms / 1000.0)
+            if drop_after_seconds > 0:
+                with plock:
+                    t0 = started.setdefault(connId, time.monotonic())
+                    if time.monotonic() - t0 >= drop_after_seconds and dropped["n"] < drop_count:
+                        dropped["n"] += 1
+                        started.pop(connId, None)
+                        print(f"[test] Verbindung {connId} nach {drop_after_seconds} s getrennt ({dropped['n']}/{drop_count})", flush=True)
+                        raise ConnectionAbortedError("Testabbruch (--drop-after-seconds)")
+            return orig_process(self, connId, data)
+
+        smbserver.SMBSERVER.processRequest = process
+
+
+def parse_serial(text: str) -> int:
+    """Seriennummer als Dezimal- oder 0x-Hexzahl, 32 Bit, nicht 0 (0 gilt in der App als 'keine Angabe')."""
+    value = int(text, 0)
+    if not 0 < value <= 0xFFFFFFFF:
+        raise argparse.ArgumentTypeError("--volume-serial muss zwischen 1 und 0xFFFFFFFF liegen")
+    return value
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="SMB-Testfreigabe fuer LeoSync")
     ap.add_argument("--dir", required=True, help="Ordner, der als Freigabe bereitgestellt wird")
@@ -217,43 +397,74 @@ def main() -> int:
     ap.add_argument("--port", type=int, default=4445, help="lokaler Port (Standard 4445; Windows belegt 445)")
     ap.add_argument("--address", default="127.0.0.1", help="Bindeadresse (Standard nur localhost)")
     ap.add_argument("--guid", default="", help="optional: 16 Zeichen Server-GUID statt AAAA...")
+    ap.add_argument("--volume-serial", type=parse_serial, default=0xABCDEFAA,
+                    help="Datentraeger-Seriennummer (dezimal oder 0x..., Standard 0xABCDEFAA)")
     ap.add_argument("--throttle-kbps", type=int, default=0, help="Datenrate in KB/s begrenzen (0 = unbegrenzt)")
     ap.add_argument("--drop-after-bytes", type=int, default=0, help="Verbindung nach n uebertragenen Bytes trennen (0 = aus)")
     ap.add_argument("--drop-count", type=int, default=1, help="nur die ersten k Verbindungen trennen (Standard 1)")
+    ap.add_argument("--signing", choices=("auto", "required", "off"), default="auto",
+                    help="Signierung: auto = impacket-Standard (moeglich, nicht Pflicht), required = Server verlangt sie, off = nie")
+    ap.add_argument("--user2", default="", help="zweiter Benutzer (optional, zusammen mit --password2)")
+    ap.add_argument("--password2", default="", help="Passwort des zweiten Benutzers")
+    ap.add_argument("--lockout-after", type=int, default=0, help="Konto nach n Fehlanmeldungen sperren (0 = aus)")
+    ap.add_argument("--extra-share", action="append", default=[], metavar="NAME:ORDNER[:ro]",
+                    help="weitere Freigabe, optional schreibgeschuetzt (:ro); mehrfach angebbar")
+    ap.add_argument("--deny-path", action="append", default=[], metavar="MUSTER",
+                    help="Oeffnen passender Pfade ergibt Zugriff verweigert (fnmatch, z. B. 'Gesperrt/*'); mehrfach angebbar")
+    ap.add_argument("--disk-full-after-bytes", type=int, default=0, help="nach n geschriebenen Bytes 'Datentraeger voll' (0 = aus)")
+    ap.add_argument("--latency-ms", type=int, default=0, help="jede Anfrage um n Millisekunden verzoegern (0 = aus)")
+    ap.add_argument("--drop-after-seconds", type=float, default=0, help="Verbindung n Sekunden nach der ersten Anfrage trennen (0 = aus)")
+    ap.add_argument("--log-file", default="", help="Ausgaben in diese Datei und <Datei>.err schreiben (statt Umleitung durch den Aufrufer)")
     args = ap.parse_args()
 
     os.makedirs(args.dir, exist_ok=True)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 
+    guid = None
     if args.guid:
         if len(args.guid) != 16:
             print("--guid braucht genau 16 Zeichen", file=sys.stderr)
             return 2
-        # impacket setzt die GUID fest im Modul (smbserver.py): hier zur Laufzeit ersetzen
-        guid = args.guid.encode("ascii")
-        orig = smbserver.SMB2Commands.smb2Negotiate
-
-        def negotiate(connId, smbServer, recvPacket, isSMB1=False):
-            cmd = orig(connId, smbServer, recvPacket, isSMB1)
-            try:
-                resp = cmd[0] if isinstance(cmd, tuple) else cmd
-                resp["ServerGuid"] = guid
-            except Exception:
-                pass
-            return cmd
-
-        smbserver.SMB2Commands.smb2Negotiate = staticmethod(negotiate)
+        guid = args.guid.encode("ascii")  # impacket setzt die GUID fest im Modul: zur Laufzeit ersetzen
+    if bool(args.user2) != bool(args.password2):
+        print("--user2 und --password2 gehoeren zusammen", file=sys.stderr)
+        return 2
+    extra = []
+    for spec in args.extra_share:
+        parts = spec.split(":")
+        # Laufwerksbuchstabe im Pfad ("QA2:C:\\x:ro"): Name = erster Teil, Rest ist Ordner, optional ":ro" am Ende
+        name, rest = parts[0], parts[1:]
+        read_only = bool(rest) and rest[-1].lower() == "ro"
+        folder = ":".join(rest[:-1] if read_only else rest)
+        if not name or not folder:
+            print(f"--extra-share '{spec}' ungueltig (NAME:ORDNER[:ro])", file=sys.stderr)
+            return 2
+        os.makedirs(folder, exist_ok=True)
+        extra.append((name.upper(), os.path.abspath(folder), read_only))
 
     patch_windows_behaviour()
+    patch_negotiate(guid, args.signing)
+    if args.volume_serial != 0xABCDEFAA:
+        patch_volume_serial(args.volume_serial)
     if args.throttle_kbps > 0 or args.drop_after_bytes > 0:
         patch_throttle_and_drop(args.throttle_kbps, args.drop_after_bytes, args.drop_count)
+    if args.lockout_after > 0:
+        patch_lockout(args.lockout_after)
+    if args.deny_path or args.disk_full_after_bytes > 0 or args.latency_ms > 0 or args.drop_after_seconds > 0:
+        patch_fault_injection(args.deny_path, args.disk_full_after_bytes, args.latency_ms, args.drop_after_seconds, args.drop_count)
     server = smbserver.SimpleSMBServer(listenAddress=args.address, listenPort=args.port)
     server.addShare(args.share.upper(), os.path.abspath(args.dir), "LeoSync-Test")
+    for name, folder, read_only in extra:
+        server.addShare(name, folder, "LeoSync-Test", readOnly="yes" if read_only else "no")
     server.setSMB2Support(True)
-    nthash = ntlm.compute_nthash(args.password).hex()
-    server.addCredential(args.user, 1000, "aad3b435b51404eeaad3b435b51404ee", nthash)
+    server.addCredential(args.user, 1000, "aad3b435b51404eeaad3b435b51404ee", ntlm.compute_nthash(args.password).hex())
+    if args.user2:
+        server.addCredential(args.user2, 1001, "aad3b435b51404eeaad3b435b51404ee", ntlm.compute_nthash(args.password2).hex())
     server.setLogFile("")
-    print(f"SMB-Testserver auf {args.address}:{args.port}, Freigabe {args.share.upper()} -> {os.path.abspath(args.dir)}, Benutzer {args.user}")
+    print(f"SMB-Testserver auf {args.address}:{args.port}, Freigabe {args.share.upper()} -> {os.path.abspath(args.dir)}, Benutzer {args.user}"
+          f", Signierung {args.signing}", flush=True)
+    for name, folder, read_only in extra:
+        print(f"  weitere Freigabe {name} -> {folder}{' (nur lesen)' if read_only else ''}", flush=True)
     server.start()
     return 0
 

@@ -67,6 +67,11 @@ object BackupCodec {
     const val DEFAULT_ITERATIONS = 210_000
     /** Obergrenze für «iterations» aus einer Datei (SYNC-20261120-506; von 5 Mio. auf 1 Mio. gesenkt, SYNC-20261120-515) */
     const val MAX_ITERATIONS = 1_000_000
+    /** Endung der Sicherungsdatei (SYNC-20261122-559; früher ".json", der Import liest beide, erkannt wird am Inhalt) */
+    const val FILE_EXTENSION = ".leo"
+
+    /** Vorgeschlagener Dateiname: «[prefix]_[Datum]» + [FILE_EXTENSION] (Datum als yyyy-MM-dd, vom Aufrufer) */
+    fun fileName(prefix: String, date: String): String = prefix + "_" + date + FILE_EXTENSION
     private const val MAC_KEY_LABEL = "leosync-backup-mac-v2"
     private const val CHECK_PLAIN = "LeoSync"
     private const val GCM_IV = 12
@@ -275,6 +280,7 @@ object BackupCodec {
         put("pcCheck", p.pcCheck); put("pcGuid", p.pcGuid); put("pcGuidHost", p.pcGuidHost)
         put("folderLayout", p.layout().code)
         put("smbEncryption", p.encryption().name)
+        put("splitByType", p.splitByType); put("splitBySource", p.splitBySource)
     }
 
     /** Prüfstufe (0.9.0); ältere Sicherungen kennen nur verifyUpload: an = "Wenig" (wie bisher), aus = "Aus" */
@@ -328,6 +334,9 @@ object BackupCodec {
             folderLayout = FolderLayout.parse(if (o.has("folderLayout")) o.optString("folderLayout") else null)?.code ?: FolderLayout.MONTH_SUFFIX.code,
             // SMB3-Verschlüsselung (SYNC-20261111-144): fehlend/leer = PREFERRED, vorhanden aber unbekannt = REQUIRED (-172)
             smbEncryption = SmbEncryption.parse(if (o.isNull("smbEncryption")) "" else o.optString("smbEncryption", "")).name,
+            // Zusatzebenen (SYNC-20261125-583): fehlend = aus (alte Sicherungen)
+            splitByType = o.optBoolean("splitByType", false),
+            splitBySource = o.optBoolean("splitBySource", false),
         )
     }
 

@@ -111,11 +111,43 @@ class MirrorPlannerTest {
         assertEquals(Decision(PlanKind.CONFLICT), decide(local(), remote(), null, BOTH))
     }
 
-    @Test fun bothChangedNewerWinsInBothDirectionsMode() {
+    private val tol = MirrorPlanner.NEWER_TOLERANCE_MS
+    private val t0 = 1_700_000_000_000L
+
+    @Test fun bothChangedNewerWinsInBothDirectionsModeOutsideTolerance() {
         val st = state()
-        assertEquals(Decision(PlanKind.UPLOAD, true), decide(local(11, 300), remote(12, 200), st, BOTH, newer = true))
-        assertEquals(Decision(PlanKind.UPLOAD, true), decide(local(11, 200), remote(12, 200), st, BOTH, newer = true)) // gleich: Handy
-        assertEquals(Decision(PlanKind.DOWNLOAD, true), decide(local(11, 200), remote(12, 300), st, BOTH, newer = true))
+        assertEquals(Decision(PlanKind.UPLOAD, true), decide(local(11, t0 + tol), remote(12, t0), st, BOTH, newer = true))
+        assertEquals(Decision(PlanKind.DOWNLOAD, true), decide(local(11, t0), remote(12, t0 + tol + 5), st, BOTH, newer = true))
+        assertEquals(Decision(PlanKind.UPLOAD, true), decide(local(11, t0 + 10 * tol), remote(12, t0), st, BOTH, newer = true))
+    }
+
+    // R-K1: knapp unter der Toleranz, Gleichstand, Zeit 0 und fehlender Sync-Stand fragen nach statt zu entscheiden
+    @Test fun newerModeAsksWithinToleranceOnTieOnZeroTimeAndWithoutState() {
+        val st = state()
+        assertEquals(Decision(PlanKind.CONFLICT), decide(local(11, t0 + tol - 1), remote(12, t0), st, BOTH, newer = true))
+        assertEquals(Decision(PlanKind.CONFLICT), decide(local(11, t0), remote(12, t0 + tol - 1), st, BOTH, newer = true))
+        assertEquals(Decision(PlanKind.CONFLICT), decide(local(11, t0), remote(12, t0), st, BOTH, newer = true)) // Gleichstand
+        assertEquals(Decision(PlanKind.CONFLICT), decide(local(11, 0), remote(12, t0), st, BOTH, newer = true))
+        assertEquals(Decision(PlanKind.CONFLICT), decide(local(11, t0), remote(12, 0), st, BOTH, newer = true))
+        assertEquals(Decision(PlanKind.CONFLICT), decide(local(11, t0 + 10 * tol), remote(12, t0), null, BOTH, newer = true)) // kein Sync-Stand
+    }
+
+    @Test fun newerModeDecidesExactlyAtTheTolerance() {
+        assertEquals(Decision(PlanKind.UPLOAD, true), decide(local(11, t0 + tol), remote(12, t0), state(), BOTH, newer = true))
+    }
+
+    @Test fun newerIsReliableRules() {
+        assertEquals(false, MirrorPlanner.newerIsReliable(t0 + tol, t0, hasState = false))
+        assertEquals(false, MirrorPlanner.newerIsReliable(0, t0, hasState = true))
+        assertEquals(false, MirrorPlanner.newerIsReliable(t0, -5, hasState = true))
+        assertEquals(false, MirrorPlanner.newerIsReliable(t0, t0 + tol - 1, hasState = true))
+        assertEquals(true, MirrorPlanner.newerIsReliable(t0, t0 + tol, hasState = true))
+        assertEquals(120_000L, tol)
+    }
+
+    @Test fun newerModeOneWayDirectionsUnchangedByTolerance() {
+        assertEquals(Decision(PlanKind.UPLOAD, true), decide(local(11, t0), remote(12, t0), null, UPLOAD, newer = true))
+        assertEquals(Decision(PlanKind.DOWNLOAD, true), decide(local(11, t0), remote(12, t0), null, DOWNLOAD, newer = true))
     }
 
     @Test fun bothChangedAskingCreatesConflictOnlyInBothMode() {

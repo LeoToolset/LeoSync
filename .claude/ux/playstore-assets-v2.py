@@ -2,7 +2,7 @@
 # Hintergrund background2.png, Teil der Bilder im 3D-Smartphone (smartphone_3d_cleaned.png, Rahmen mit transparentem Bildschirm)
 import os, sys, numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageChops
-ROOT = r"C:\Users\rbald\Documents\Sync2PC\.claude\AppScreenshots"
+ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "AppScreenshots")  # .claude/AppScreenshots
 SRC = ROOT + r"\website\neu-2026-11-16";OUT = ROOT + r"\playstore"; TMP = os.environ.get("LS_OUT", OUT)
 BG = Image.open(OUT + r"\background2.png").convert("RGB").resize((1080, 1920), Image.LANCZOS)
 PHONE = Image.open(OUT + r"\smartphone_3d_cleaned.png").convert("RGBA")

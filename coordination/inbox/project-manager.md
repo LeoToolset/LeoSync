@@ -4,4 +4,4 @@ Nur Verweise auf aktive, an den Project Manager adressierte Aufträge (Details i
 
 | ID | Von | Kurzbeschreibung | Prio | Status | Datei |
 |---|---|---|---|---|---|
-| SYNC-20261115-388 | Architecture | Erinnerung an den Inhaber: offene Pruefpunkte vor der Produktionsfreigabe ch.leo.sync (aus -378) | MEDIUM | OPEN | ../tasks/OPEN/SYNC-20261115-388.md |
+| SYNC-20261122-563 | QA & Testing | Erinnerung Inhaber: offene manuelle Tests (TESTING.md §8) | LOW | OPEN | ../tasks/OPEN/SYNC-20261122-563.md |

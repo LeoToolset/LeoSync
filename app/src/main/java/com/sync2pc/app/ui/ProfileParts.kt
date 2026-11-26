@@ -1,5 +1,6 @@
 package com.sync2pc.app.ui
 
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -43,17 +44,19 @@ fun ProfileTypeChooser(modifier: Modifier, onChoose: (ProfileType) -> Unit) {
         TypeCard(
             "📷  " + ProfileType.PHOTOS.label,
             str(R.string.type_chooser_photos),
+            Modifier.testTag("nav_assistent_typ_fotos"),
         ) { onChoose(ProfileType.PHOTOS) }
         TypeCard(
             "📁  " + ProfileType.MIRROR.label,
             str(R.string.type_chooser_mirror),
+            Modifier.testTag("nav_assistent_typ_ordner"),
         ) { onChoose(ProfileType.MIRROR) }
     }
 }
 
 @Composable
-private fun TypeCard(title: String, text: String, onClick: () -> Unit) {
-    Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+private fun TypeCard(title: String, text: String, modifier: Modifier, onClick: () -> Unit) {
+    Card(modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(text, style = MaterialTheme.typography.bodyMedium)
@@ -110,8 +113,8 @@ fun RemoteFolderPicker(
     }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(str(if (parts.isEmpty()) R.string.remote_picker_title_shares else R.string.remote_picker_title)) },
+        modifier = Modifier.navRoot(), onDismissRequest = onDismiss,
+        title = { Text(str(if (parts.isEmpty()) R.string.remote_picker_title_shares else R.string.remote_picker_title), modifier = Modifier.testTag("nav_pc_ordner_titel")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("\\\\" + (listOf(host) + parts).joinToString("\\"), style = MaterialTheme.typography.bodySmall)
@@ -151,16 +154,16 @@ fun RemoteFolderPicker(
         // Auf der Ebene der Freigaben gibt es noch nichts zu übernehmen
         confirmButton = {
             TextButton(onClick = { onPick("\\\\" + (listOf(host) + parts).joinToString("\\")) },
-                enabled = error == null && parts.isNotEmpty()) { Text(str(R.string.remote_picker_use)) }
+                enabled = error == null && parts.isNotEmpty(), modifier = Modifier.testTag("nav_pc_ordner_bestaetigen")) { Text(str(R.string.remote_picker_use)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(str(R.string.common_cancel)) } },
+        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("nav_pc_ordner_abbrechen")) { Text(str(R.string.common_cancel)) } },
     )
 
     if (creating) {
         val close = { if (!createBusy) creating = false }
         AlertDialog(
-            onDismissRequest = close,
-            title = { Text(str(R.string.remote_picker_new_folder)) },
+            modifier = Modifier.navRoot(), onDismissRequest = close,
+            title = { Text(str(R.string.remote_picker_new_folder), modifier = Modifier.testTag("nav_pc_ordner_neu_titel")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
@@ -172,7 +175,7 @@ fun RemoteFolderPicker(
                 }
             },
             confirmButton = {
-                TextButton(enabled = !createBusy && newName.isNotBlank(), onClick = {
+                TextButton(modifier = Modifier.testTag("nav_pc_ordner_neu_bestaetigen"), enabled = !createBusy && newName.isNotBlank(), onClick = {
                     val name = newName.trim()
                     val bad = invalidFolderName(name)
                     when {
@@ -202,7 +205,7 @@ fun RemoteFolderPicker(
                     }
                 }) { Text(str(R.string.remote_picker_create)) }
             },
-            dismissButton = { TextButton(enabled = !createBusy, onClick = close) { Text(str(R.string.common_cancel)) } },
+            dismissButton = { TextButton(enabled = !createBusy, onClick = close, modifier = Modifier.testTag("nav_pc_ordner_neu_abbrechen")) { Text(str(R.string.common_cancel)) } },
         )
     }
 }

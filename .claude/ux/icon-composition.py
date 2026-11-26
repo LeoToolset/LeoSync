@@ -1,6 +1,6 @@
-import math, sys
+import math, os, sys
 from PIL import Image, ImageDraw, ImageFilter
-LEO = r"C:\Users\rbald\Documents\Sync2PC\.claude\images\icon.png"
+LEO = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "images", "icon.png")  # .claude/images
 LEO_SCALE=0.98; LEO_DY=0.10; EAR_Y=0.62
 def composition(S, diam_frac, bg=True):
     """Leo + Sync-Ring; Ring-Aussendurchmesser = diam_frac * S."""

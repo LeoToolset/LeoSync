@@ -1,5 +1,6 @@
 package com.sync2pc.app.ui
 
+import androidx.compose.ui.platform.testTag
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.TextButton
@@ -62,17 +64,17 @@ import kotlin.math.roundToInt
  * Rubriken der Einstellungen (0.4.0). Das Zahnrad auf der Startseite öffnet ein Menü mit diesen Punkten;
  * jede Rubrik ist eine eigene Seite.
  */
-enum class SettingsSection(@StringRes val title: Int) {
-    NOTIFICATIONS(R.string.settings_notifications),
-    TRANSFER(R.string.settings_transfer),
-    PERMISSIONS(R.string.settings_permissions),
-    APP(R.string.settings_app),
-    DIAGNOSE(R.string.settings_diagnose),
+enum class SettingsSection(@StringRes val title: Int, val nav: String) {
+    NOTIFICATIONS(R.string.settings_notifications, "benachrichtigungen"),
+    TRANSFER(R.string.settings_transfer, "uebertragung"),
+    PERMISSIONS(R.string.settings_permissions, "berechtigungen"),
+    APP(R.string.settings_app, "sprache"),
+    DIAGNOSE(R.string.settings_diagnose, "diagnose"),
 }
 
 @Composable
 fun SettingsScreen(section: SettingsSection, onBack: () -> Unit) {
-    ScreenScaffold(title = str(section.title), onBack = onBack) { pad ->
+    ScreenScaffold(title = str(section.title), nav = "einstellungen_" + section.nav, onBack = onBack) { pad ->
         LazyColumn(
             Modifier.fillMaxSize().padding(pad),
             contentPadding = PaddingValues(16.dp),
@@ -281,8 +283,8 @@ private fun CountryFoldersCard() {
         val oldName = homeCountryName(old, lookup, quoted = true)
         val newName = homeCountryName(new, lookup, quoted = true)
         AlertDialog(
-            onDismissRequest = { confirmTo = NO_CONFIRM },
-            title = { DialogTitleText(str(R.string.home_change_title)) },
+            modifier = Modifier.navRoot(), onDismissRequest = { confirmTo = NO_CONFIRM },
+            title = { DialogTitleText(str(R.string.home_change_title), Modifier.testTag("nav_heimatland_wechsel_titel")) },
             text = {
                 DialogScroll(spacing = Arrangement.spacedBy(8.dp)) {
                     Text(str(R.string.home_change_intro, oldName, newName))
@@ -295,8 +297,8 @@ private fun CountryFoldersCard() {
                 }
             },
             // «Abbrechen» links (Standard: Zurück-Taste und Tippen ausserhalb brechen ab), «Ändern» rechts als Textbutton
-            dismissButton = { TextButton(onClick = { confirmTo = NO_CONFIRM }) { Text(str(R.string.common_cancel)) } },
-            confirmButton = { TextButton(onClick = { apply(new); confirmTo = NO_CONFIRM }) { Text(str(R.string.home_change_confirm)) } },
+            dismissButton = { TextButton(onClick = { confirmTo = NO_CONFIRM }, modifier = Modifier.testTag("nav_heimatland_wechsel_abbrechen")) { Text(str(R.string.common_cancel)) } },
+            confirmButton = { TextButton(onClick = { apply(new); confirmTo = NO_CONFIRM }, modifier = Modifier.testTag("nav_heimatland_wechsel_bestaetigen")) { Text(str(R.string.home_change_confirm)) } },
         )
     }
 }
@@ -391,6 +393,19 @@ private fun LazyListScope.diagnosePage() {
         var diagBusy by remember { mutableStateOf(false) }
         SectionCard(str(R.string.settings_diag_title)) {
             HintMore(str(R.string.settings_diag_hint, s.deviceId))
+            // SYNC-20261125-575: Datei über das Teilen-Menü ist der Standardweg (grosse Berichte sprengen Messenger-Texte), die Zwischenablage zweitrangig
+            Button(enabled = !diagBusy, onClick = {
+                diagBusy = true
+                scope.launch {
+                    try {
+                        Diagnostics.shareAsFile(ctx, Diagnostics.build(ctx), str(R.string.diag_file_name, Diagnostics.fileStamp()))
+                    } catch (e: Exception) {
+                        android.widget.Toast.makeText(ctx, str(R.string.settings_diag_failed, e.message ?: ""), android.widget.Toast.LENGTH_LONG).show()
+                    } finally {
+                        diagBusy = false
+                    }
+                }
+            }) { Text(str(if (diagBusy) R.string.settings_diag_busy else R.string.settings_diag_share)) }
             OutlinedButton(enabled = !diagBusy, onClick = {
                 diagBusy = true
                 scope.launch {

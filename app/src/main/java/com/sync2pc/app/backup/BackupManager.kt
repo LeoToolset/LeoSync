@@ -49,8 +49,12 @@ object BackupManager {
         val confirmPc: List<String> = emptyList(),
     )
 
-    fun suggestedFileName(): String =
-        "LeoSync-Sicherung_" + SimpleDateFormat("yyyy-MM-dd", Locale.GERMANY).format(Date()) + ".json"
+    /** MIME-Typ des Speichern-Dialogs: kein Speicherort soll ".json" anhängen (SYNC-20261122-559) */
+    const val EXPORT_MIME = "application/octet-stream"
+
+    fun suggestedFileName(): String = BackupCodec.fileName(
+        com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.backup_file_prefix),
+        SimpleDateFormat("yyyy-MM-dd", Locale.GERMANY).format(Date()))
 
     suspend fun export(context: Context, target: Uri, includeSyncState: Boolean, exportPassword: String?): ExportResult =
         withContext(Dispatchers.IO) {

@@ -36,7 +36,7 @@ object ProfileOverlap {
             cross == Cross.PC_FROM_MIRROR -> str(R.string.overlap_cross_pc_from_mirror, other.name)
             cross == Cross.PHONE_FROM_PHOTOS -> str(R.string.overlap_cross_phone_from_photos, other.name)
             cross == Cross.PHONE_FROM_MIRROR -> str(R.string.overlap_cross_phone_from_mirror, other.name)
-            kind == Kind.BLOCKED -> str(R.string.overlap_blocked_layout, other.name, other.layout().label)
+            kind == Kind.BLOCKED -> str(R.string.overlap_blocked_layout, other.name, other.layoutLabel())
             kind == Kind.IDENTICAL -> str(R.string.overlap_identical, other.name)
             nested && remoteSide && !localSide -> str(R.string.overlap_nested_remote, other.name)
             nested && localSide && !remoteSide -> str(R.string.overlap_nested_local, other.name)
@@ -77,7 +77,7 @@ object ProfileOverlap {
                 ProfileType.MIRROR -> mirrorHit(p, o, t, canonical)
                 ProfileType.PHOTOS -> if (target(o) == t) {
                     // Gleiches Ziel, andere Ordnerstruktur: blockiert (die Struktur eines Ziels muss einheitlich sein)
-                    if (o.layout() != p.layout()) Hit(o, Kind.BLOCKED, emptyList()) else photosHit(p, o)
+                    if (o.layout() != p.layout() || o.extraType() != p.extraType() || o.extraSource() != p.extraSource()) Hit(o, Kind.BLOCKED, emptyList()) else photosHit(p, o)
                 } else null
             } ?: continue
             when (hit.kind) {

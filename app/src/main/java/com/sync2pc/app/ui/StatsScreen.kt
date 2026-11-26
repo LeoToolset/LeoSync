@@ -98,7 +98,7 @@ fun StatsScreen(onBack: () -> Unit) {
         stats = withContext(Dispatchers.IO) { compute(dao.statRows(id)) }
     }
 
-    ScreenScaffold(title = str(R.string.home_cd_stats), onBack = onBack) { pad ->
+    ScreenScaffold(title = str(R.string.home_cd_stats), nav = "statistik", onBack = onBack) { pad ->
         LazyColumn(
             Modifier.fillMaxSize().padding(pad),
             contentPadding = PaddingValues(16.dp),

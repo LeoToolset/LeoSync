@@ -158,11 +158,18 @@ class SmbSession private constructor(
     val target: SmbTarget,
 ) : RemoteStore {
 
+    /** Diese Sitzung entstand im Rückfall ohne Signierpflicht (SYNC-20261122-558): der Aufrufer schreibt die Warnung in den Verlauf */
+    @Volatile var signingFallback: Boolean = false
+        internal set
+
     /** Ist diese Sitzung tatsächlich verschlüsselt? (für die automatische Umstellung der Stufe, B11a) */
     val isEncrypted: Boolean get() = smbSessionEncrypted(session)
 
     companion object {
-        const val TEMP_SUFFIX = ".s2ptmp"
+        /** Teildatei einer Übertragung (SYNC-20261122-559; vorher ".s2ptmp", siehe [LEGACY_TEMP_SUFFIX]) */
+        const val TEMP_SUFFIX = ".leotmp"
+        /** Alte Endung der Teildatei: wird nie mehr vergeben, aber dauerhaft erkannt und aufgeräumt, nie fortgesetzt */
+        const val LEGACY_TEMP_SUFFIX = ".s2ptmp"
         private const val BUFFER = 1 shl 20 // 1 MB
 
         /** Freigabe-Pfad + optionaler Unterordner des Profils */
@@ -186,10 +193,15 @@ class SmbSession private constructor(
          */
         @Volatile var loginPause: com.sync2pc.app.sync.LoginPause? = null
 
+        /** Ganzes Wort «sign», «signing», «signed», «signature» in einer smbj-Meldung (Review 558) */
+        internal val SIGNING_WORD = Regex("""\bsign(?:ing|ed|ature)?\b""", RegexOption.IGNORE_CASE)
+
         /** smbj-Verbindung hinter der Schnittstelle von [PcLogin] (Aushandlung hier, Anmeldung erst in [authenticate]) */
         private class SmbLink(
             private val client: SMBClient, private val connection: Connection, private val profile: Profile,
             private val guard: SessionGuard? = null,
+            /** LeoSync verlangt in diesem Versuch die Signierung (Merker oder SYNC-20261122-558: Benutzername vorhanden, nicht im Rückfall) */
+            private val requireSigning: Boolean = false,
         ) : PcLink<Session> {
             override fun serverGuid(): String? = connection.getConnectionContext().getServerGuid()?.toString()
             // smbj 0.14.0: Dialekt SMB 3.x und ConnectionContext.supportsEncryption() (3.1.1: Verfahren ausgehandelt;
@@ -206,7 +218,8 @@ class SmbSession private constructor(
                     DecryptResult.Unreadable -> throw CredentialUnreadableException()
                     DecryptResult.Unavailable -> throw CredentialUnavailableException()
                 }
-                val signingExpected = SigningStatus.required(profile)
+                val remembered = SigningStatus.required(profile)
+                val signingExpected = remembered || requireSigning
                 val session = try {
                     connection.authenticate(AuthenticationContext(
                         profile.smbUser, password.toCharArray(), profile.smbDomain.ifBlank { null },
@@ -215,8 +228,13 @@ class SmbSession private constructor(
                     val chain = generateSequence<Throwable>(e) { t -> t.cause?.takeIf { it !== t } }.take(9).toList()
                     // Gastsitzung bei Signierpflicht gehört zur Gast-Ablehnung, nicht zur Signier-Karte (SYNC-20261115-371)
                     if (chain.any { it is com.hierynomus.smbj.session.SMB2GuestSigningRequiredException }) throw SmbGuestSessionException()
-                    // B11b: verlangt LeoSync Signierung, der Server bietet sie nicht mehr an, scheitert die Anmeldung in smbj
-                    if (signingExpected && chain.any { it.message?.contains("sign", ignoreCase = true) == true }) throw SmbSigningRejectedException(e)
+                    // B11b: verlangt LeoSync Signierung, der Server bietet sie nicht mehr an, scheitert die Anmeldung in smbj.
+                    // Ohne Merker (SYNC-20261122-558) ist das der Fall «Server unterstützt keine Signierung»: Rückfall in open()
+                    // Review 558: nur ganze Wörter (nicht «design», «assign» in Benutzer-/Hostnamen) und nie bei einer abgelehnten Anmeldung
+                    // (falsches Passwort): sonst gäbe es einen zweiten Anmeldeversuch (Kontosperre)
+                    if (signingExpected && com.sync2pc.app.sync.friendlyErrorId(e) != com.sync2pc.app.R.string.err_friendly_login &&
+                        chain.any { SIGNING_WORD.containsMatchIn(it.message.orEmpty()) })
+                        throw if (remembered) SmbSigningRejectedException(e) else SmbSigningUnsupportedException(e)
                     throw e
                 }
                 // Gast- und anonyme Sitzungen ablehnen, wenn ein Benutzer konfiguriert ist (-334 Punkt 6): ein falsches Passwort
@@ -228,6 +246,13 @@ class SmbSession private constructor(
                 // Antwortprüfung (SYNC-20261115-365/-371): ab jetzt gilt sie für jedes Paket der Verbindung, vor jeder weiteren Anfrage
                 // (TREE_CONNECT, srvsvc). Signierpflicht = der Server verlangt sie oder der B11b-Merker (bei Verschlüsselung entfällt sie).
                 val encrypted = smbSessionEncrypted(session)
+                // SYNC-20261122-561: signiert der Server die Anmeldung nicht, obwohl Signierung erwartet wird, sofort abbrechen
+                // (sonst wird die unsignierte TREE_CONNECT-Antwort verworfen und es folgt eine 60-s-Wartezeit). Ohne Merker
+                // Rückfall in open(), mit Merker fail closed («signiert nicht mehr»).
+                if (SigningPolicy.serverNotSigning(signingExpected, guard?.setupResponseSigned, encrypted, session.isGuest, session.isAnonymous)) {
+                    try { session.close() } catch (ignored: Exception) {}
+                    throw if (remembered) SmbSigningRejectedException() else SmbSigningUnsupportedException()
+                }
                 guard?.setMode(PacketPolicy.modeAfterLogin(encrypted, signingExpected || session.isSigningRequired, session.sessionId))
                 return session
             }
@@ -240,7 +265,9 @@ class SmbSession private constructor(
             val rawConnection: Connection get() = connection
         }
 
-        private class SmbTransport(private val config: SmbConfig, private val profile: Profile) : PcTransport<Session> {
+        private class SmbTransport(
+            private val config: SmbConfig, private val profile: Profile, private val requireSigning: Boolean = false,
+        ) : PcTransport<Session> {
             override fun connect(host: String): PcLink<Session> {
                 val client = SMBClient(config)
                 return try {
@@ -253,7 +280,7 @@ class SmbSession private constructor(
                         if (profile.encryption() == SmbEncryption.REQUIRED) throw SmbEncryptionUnavailableException(host)
                         throw SmbSigningRejectedException()
                     }
-                    SmbLink(client, connection, profile, guard)
+                    SmbLink(client, connection, profile, guard, requireSigning)
                 } catch (e: Exception) {
                     try { client.close() } catch (ignored: Exception) {}
                     // «Erforderlich» schränkt die Dialekte auf SMB 3.x ein: lehnt der Server die Aushandlung ab
@@ -295,9 +322,9 @@ class SmbSession private constructor(
             profile: Profile, host: String, config: SmbConfig, access: PcAccess,
             learn: Boolean, learnNetOk: Boolean,
             onChangedGuid: ((host: String, oldGuid: String, newGuid: String) -> Boolean)?,
-            authenticate: Boolean, seen: PcSeen? = null,
+            authenticate: Boolean, seen: PcSeen? = null, requireSigning: Boolean = false,
         ): PcChecked<Session> = PcLogin.connect(
-            profile, host, SmbTransport(config, profile), pcStore, access, learn, learnNetOk, onChangedGuid, authenticate, seen, loginPause,
+            profile, host, SmbTransport(config, profile, requireSigning), pcStore, access, learn, learnNetOk, onChangedGuid, authenticate, seen, loginPause,
         )
 
         /**
@@ -314,12 +341,33 @@ class SmbSession private constructor(
             learnNetOk: Boolean = true,
             quick: Boolean = false,
         ): SmbSession {
+            // SYNC-20261122-558: Signierung ab der ersten Verbindung verlangen (Benutzername vorhanden); ohne Merker ein einziger
+            // Rückfall ohne Signierpflicht, mit Merker nie (fail closed). Der Rückfall zählt weder als Fehlanmeldung noch als Netzfehler.
+            val remembered = SigningStatus.required(profile)
+            val requested = remembered || SigningPolicy.requireSigning(profile.smbUser)
+            var fellBack = false
+            // Review 558: eine im Profil-Editor bestätigte geänderte PC-Kennung nicht im zweiten Versuch erneut erfragen
+            val answers = HashMap<String, Boolean>()
+            val ask: ((String, String, String) -> Boolean)? = onChangedGuid?.let { f ->
+                { h: String, o: String, n: String -> answers.getOrPut("$h|$o|$n") { f(h, o, n) } }
+            }
+            val s = SigningPolicy.openWithFallback(remembered, requested,
+                attempt = { require -> openOnce(profile, access, ask, learn, learnNetOk, quick, require) },
+                onFallback = { fellBack = true })
+            s.signingFallback = fellBack
+            return s
+        }
+
+        private fun openOnce(
+            profile: Profile, access: PcAccess,
+            onChangedGuid: ((host: String, oldGuid: String, newGuid: String) -> Boolean)?,
+            learn: Boolean, learnNetOk: Boolean, quick: Boolean, signing: Boolean,
+        ): SmbSession {
             val target = targetOf(profile)
                 ?: throw IllegalArgumentException(com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.smb_err_path, profile.smbPath))
-            val signing = SigningStatus.required(profile)
             val config = if (quick) smbConfigFor(profile.encryption(), 30, 30, multiProtocol = true, signingRequired = signing)
                 else smbConfigFor(profile.encryption(), 60, 90, multiProtocol = true, signingRequired = signing)
-            val c = connectChecked(profile, target.host, config, access, learn, learnNetOk, onChangedGuid, authenticate = true)
+            val c = connectChecked(profile, target.host, config, access, learn, learnNetOk, onChangedGuid, authenticate = true, requireSigning = signing)
             try {
                 val link = c.link as SmbLink
                 val session = c.session!!
@@ -328,7 +376,8 @@ class SmbSession private constructor(
                 PcLogin.commit(c, pcStore)
                 // Erst nach dem erfolgreichen TREE_CONNECT gilt die Sitzung als verschlüsselt (Klartext-Antworten wären abgewiesen worden)
                 EncryptionStatus.record(profile, smbSessionEncrypted(session))
-                // B11b: signiert der Server (ohne Verschlüsselung), künftig verlangen
+                // B11b: signiert die Sitzung nachweislich (Server verlangt es oder LeoSync hat es verlangt und die Anmeldung gelang;
+                // ohne Verschlüsselung), künftig verlangen. Im Rückfall ohne Signierpflicht ist isSigningRequired nur wahr, wenn der Server es verlangt.
                 if (SigningPolicy.shouldRemember(profile.encryption(), smbSessionEncrypted(session), session.isGuest, session.isAnonymous, session.isSigningRequired))
                     SigningStatus.remember(profile)
                 return SmbSession(link.rawClient, link.rawConnection, session, share, target)
@@ -350,6 +399,18 @@ class SmbSession private constructor(
             return connectChecked(profile, host, config, access, false, true, null, authenticate = false, seen = seen).decision
         }
 
+        /** Ergebnis von [probePc]: ausgehandelt; [guid] = normalisierte PC-Kennung (null = nicht lesbar) */
+        class PcProbe(val guid: String?)
+
+        /**
+         * PC-Suche (SYNC-20261125-580): nur aushandeln und die PC-Kennung lesen, ohne Profil und ohne Anmeldung (es werden nie Zugangsdaten
+         * gesendet). null = kein SMB2/3-Gerät oder Fehler. Kurze Zeitlimits.
+         */
+        fun probePc(host: String): PcProbe? = try {
+            val link = SmbTransport(smbConfigFor(SmbEncryption.OFF, 4, 4), Profile()).connect(host)
+            try { PcProbe(com.sync2pc.app.sync.PcIdentity.normalize(try { link.serverGuid() } catch (e: Exception) { null })) } finally { link.close() }
+        } catch (e: Exception) { null }
+
         /**
          * Freigaben des PCs auflisten (0.11.0, über den Windows-Dienst "srvsvc", Bibliothek dcerpc).
          * Nur normale Datei-Freigaben, keine versteckten/administrativen ("C$", "IPC$" …).
@@ -363,8 +424,19 @@ class SmbSession private constructor(
         ): List<String> {
             val host = SmbTarget.hostOf(profile.smbPath)
                 ?: throw IllegalArgumentException(com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.smb_err_path, profile.smbPath))
-            val config = smbConfigFor(profile.encryption(), 30, signingRequired = SigningStatus.required(profile))
-            val c = connectChecked(profile, host, config, access, false, learnNetOk, onChangedGuid, authenticate = true)
+            // SYNC-20261122-558: wie open(): Signierung verlangen, ohne Merker ein Rückfall
+            val remembered = SigningStatus.required(profile)
+            return SigningPolicy.openWithFallback(remembered, remembered || SigningPolicy.requireSigning(profile.smbUser),
+                attempt = { require -> listSharesOnce(profile, host, access, onChangedGuid, learnNetOk, require) },
+                onFallback = {})
+        }
+
+        private fun listSharesOnce(
+            profile: Profile, host: String, access: PcAccess,
+            onChangedGuid: ((host: String, oldGuid: String, newGuid: String) -> Boolean)?, learnNetOk: Boolean, signing: Boolean,
+        ): List<String> {
+            val config = smbConfigFor(profile.encryption(), 30, signingRequired = signing)
+            val c = connectChecked(profile, host, config, access, false, learnNetOk, onChangedGuid, authenticate = true, requireSigning = signing)
             try {
                 val transport = com.rapid7.client.dcerpc.transport.SMBTransportFactories.SRVSVC.getTransport(c.session!!)
                 val shares = filterShares(

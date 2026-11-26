@@ -2,7 +2,10 @@
 
 Wegbeschreibungen zu Zielfenstern der App für **blinde Navigation** per adb: Wer der Beschreibung folgt, braucht keine Screenshots, um sich zurechtzufinden. Pflege: UX-Specialist **und** QA & Testing (Pflicht für beide). Hier stehen nur Wegbeschreibungen, keine anderen Informationen.
 
+Start-Intent: `ch.leo.sync.debug/com.sync2pc.app.ui.MainActivity`
+
 ## Regeln (diesen Kopf einmal je Sitzung lesen)
+0. **Zuerst das Skript (spart die meisten Tokens):** `powershell -NoProfile -ExecutionPolicy Bypass -File tools\navigiere.ps1 -Ziel "<Teil der Überschrift>"` erkennt das aktuelle Fenster, wählt den kürzesten bekannten Weg im Wegnetz (Regel 10), prüft jeden Übergang, plant bei Abweichung neu und meldet nur «angekommen» (mit Weg) oder «NICHT angekommen» mit kompakter Diagnose (wo die App steht, sichtbare Texte) (`-Geraet <Seriennummer>` bei mehreren Geräten; Übersicht `-Liste`; Schritte ansehen `-Trockenlauf`). Abschnitt und Dump dann nicht lesen. Nur wenn der Abschnitt keine Weg-Zeile hat oder das Skript scheitert: nach den Regeln 1–9 von Hand und danach Regel 10.
 1. **Nicht vollständig einlesen:** den Abschnitt des Zielfensters per Grep nach seiner Überschrift suchen und nur diesen lesen.
 2. **Ausgangslage einmal je Sitzung bestimmen:** Gerät/AVD und Auflösung (`adb shell wm size`) sowie Schriftgrösse (`adb shell settings get system font_scale`). Koordinaten gelten nur für Gerät **und** Schriftgrösse; Hell/Dunkel ändert sie nicht. Schriftgrösse wechseln: `adb shell settings put system font_scale <1.0|1.5|2.0>`; die App startet dabei neu, jeder Weg beginnt danach wieder auf der Startseite.
 3. **Blind folgen:** Stehen Koordinaten für das aktuelle Gerät und die aktuelle Schriftgrösse da, die Schritte ohne Screenshot ausführen (`adb shell input tap x y`, Scrollen mit `adb shell input swipe x1 y1 x2 y2 300`).
@@ -12,12 +15,16 @@ Wegbeschreibungen zu Zielfenstern der App für **blinde Navigation** per adb: We
 7. **Systemdialoge und Ordnerauswahlen** (Dateiauswahl, «Ordner wählen», Speichern-Dialog) nur bis zum Einstieg dokumentieren (wie man sie öffnet, woran man sie erkennt), nie deren Inhalt, Ordner oder Dateien.
 8. **Scrollen:** «Wischer» = `swipe 30 1900 30 600 300` (am linken Rand, damit keine Schaltfläche getroffen wird); auf der Startseite «Ende» = 2× `swipe 540 1900 540 400 300`. Nach einem Fling schwanken Positionen um bis zu 200 px: bei Werten mit «ca.» die Karte kurz per uiautomator bestätigen.
 9. **Ganz nach unten (Langwischer, 0.20.14, Medium_Phone_API_37.0, 1080x2400):** `swipe 30 2100 30 250 150` (Start bei y ≤ 2100, sonst trifft der Wischer die untere Leiste «Abbrechen/Speichern» und scrollt nicht; 150 ms gibt Schwung). Profil-Editor: 2× statt bisher 4 bis 8 kurze Wischer, Startseite: 2×, Einstellungsseiten meist 1×. Nie blind eine feste Zahl wischen, sondern nach jedem Wischer 1 s warten und abbrechen, sobald der uiautomator-Dump unverändert ist (Seitenende). Zu einem Element: Abstand zum Zielpunkt als Wischlänge (bis 1800 px) statt vieler kurzer Wischer. Umschalten von hell/dunkel (`cmd uimode night yes|no`) und Sprache (`cmd locale set-app-locales <Paket> --locales de|en`) behält Seite und Position, kein erneutes Öffnen und Navigieren nötig.
+10. **Wegnetz pflegen** (Pflicht nach jedem Weg von Hand): Jeder Abschnitt ist ein Fenster mit drei Zeilen: `Erkennung: <Auswahl> …` (woran das Fenster im Dump erkannt wird; eine genügt), `Von: <Fenster>` bzw. `Von: Start` (App frisch gestartet) und `Weg: <Schritt> | …` (nur der Übergang vom Von-Fenster hierher; der Rückweg `zurueck` ist implizit). Danach mit `navigiere.ps1 -Ziel …` bestätigen; `-Liste` meldet Lücken im Netz. **Auswahl** in dieser Reihenfolge: `#resource-id` (Compose: `testTag`, unabhängig von Sprache, Schrift und Gerät) · `«Text|Alternative»` (Text oder Beschreibung, DE und EN als Alternativen) · Koordinaten nur, wenn beides fehlt (`tippe x,y` bzw. `tippe 1.0=x,y 1.5=x,y 2.0=x,y`). Schritte: `tippe <Auswahl>` · `wische`, `wische lang`, `wische bis <Auswahl>` · `zurueck` · `warte [s]` · `shell <adb-shell-Befehl>` · `start` · `pruefe <Auswahl>`. Ältere Zeilen `Weg: start | … | pruefe «…»` gelten weiter (Von: Start). Die beschreibenden Schritte bleiben für Menschen und Sonderfälle stehen.
 
 ## Aufbau eines Abschnitts
 
 ```text
 ## <Name des Zielfensters>
 Stand: <App-Version> · Gerät: <AVD> (<Breite>x<Höhe>)
+Erkennung: #<resource-id> «<Prüftext DE>|<Prüftext EN>»
+Von: <Ausgangsfenster> | Start
+Weg: tippe #<resource-id> | tippe «<Element DE>|<Element EN>»
 1. Start: Startseite
 2. <Element> antippen (Scrollposition) – Schrift 1,0: x=…, y=… · 1,5: x=…, y=… · 2,0: x=…, y=…
 3. <Element> antippen – Schrift 1,0: x=…, y=… · 1,5: ? · 2,0: ? -> Zielfenster (Prüftext: «<Text, der nur im Zielfenster steht>»)
@@ -25,6 +32,15 @@ Stand: <App-Version> · Gerät: <AVD> (<Breite>x<Höhe>)
 Unbekannte Werte mit «?» kennzeichnen, nie raten. Ältere Abschnitte ohne Gerät oder Schriftgrösse: Koordinaten bei der nächsten Benutzung einmal per uiautomator bestätigen und dann im neuen Aufbau ergänzen.
 
 ---
+
+## Startseite: «Sync» / «Start anyway» (Achtung vor dem Antippen)
+Stand: 0.27.0 · Gerät: Medium_Phone_API_37.0 (1080x2400)
+1. «Sync» und der Dialog «First sync» -> «Start anyway» starten **alle aktiven Profile**, auch solche mit echten Netzadressen. Vorher (nach Profilexport) alle Profile deaktivieren, die nicht auf eine freigegebene Testfreigabe zeigen; für ein einzelnes neues Testprofil nicht verwenden, solange andere aktiv sind
+
+## Startseite: Meldung «PC nicht erreichbar» mit «PC neu suchen»
+Stand: 0.27.0 · Gerät: LeoSync_API35 (1080x2400, EN, Schrift 1,0)
+1. Start: Startseite -> Meldungskarte, mit «Next message»/«Previous message» (Text per uiautomator) blättern bis «PC not reachable – <Adresse>» (erscheint erst nach mindestens einem Tag ohne Verbindung)
+2. «Find PC again» antippen -> Suchdialog (Prüftext «Find PC again»; ohne Treffer «Search again» und «Close»)
 
 ## Kopfzeile der Startseite (Pause, Statistik, Verlauf, Einstellungen)
 Stand: 0.16.35 · Gerät: LeoSync_API29 (1080x2280)
@@ -147,7 +163,7 @@ Stand: 0.16.35 · Gerät: LeoSync_API29 (1080x2280)
 
 ## Profil testweise anlegen und löschen
 Stand: 0.16.35 · Gerät: LeoSync_API29 (1080x2280)
-1. Anlegen: siehe «Neues Profil (Assistent)» und «Assistent: Schritt Filter und Schutzbremse»; vorher Sicherung exportieren (Pflicht). Schritt 3: unerreichbarer Host z. B. \\192.168.3.250\Fotos für «PC nicht erreichbar»; Schritt 5 oder 6 «Speichern» -> Dialog «Profil gespeichert» (Koordinaten: ?, nicht ausgelöst, um keine Testprofile zu erzeugen)
+1. Anlegen: siehe «Neues Profil (Assistent)» und «Assistent: Schritt Filter und Schutzbremse»; vorher Sicherung exportieren (Pflicht). Schritt 3: unerreichbarer Host z. B. \\<IP>\Fotos für «PC nicht erreichbar»; Schritt 5 oder 6 «Speichern» -> Dialog «Profil gespeichert» (Koordinaten: ?, nicht ausgelöst, um keine Testprofile zu erzeugen)
 2. Löschen: Profilkarte -> ganz nach oben scrollen und Namen prüfen -> ganz nach unten, «Wartung» -> «Profil löschen» -> «Löschen»: Koordinaten siehe «Profil löschen (Dialog)»
 
 ## Sicherung exportieren (Dialog)
@@ -242,7 +258,7 @@ Stand: 0.24.8 · Gerät: Medium_Phone_API_37.0 (1080x2400, für Aufnahmen `wm si
 ## Testumgebung UX: Import der Sicherung, Aufnahmen 1080x2412, Schutzbremse «ersetzt», «Nächste Prüfung» (EN, Schrift 1,0)
 Stand: 0.24.8 · Gerät: LeoSync_API35 (1080x2400, `wm size 1080x2412`; nach jedem Neustart des Emulators `wm size reset` und erneut setzen, sonst ist die Statusleiste abgeschnitten)
 1. Profile: Einstellungen (Zahnrad x=1006 y=210) -> «Diagnostics & backup» (x=860 y=864) -> «Import…» (x=540 y=822) -> Dateiauswahl (öffnet in «Downloads», Datei vorher per `adb push` nach `/sdcard/Download/`; Zeile x=346 y=1335) -> Exportpasswort (Feld x=540 y=1311, «Next» x=822 y=1512) -> Vorschau (Prüftext «Import backup»; «Add» x=540 y=1754, «Replace» x=540 y=1880, «Cancel» x=540 y=1628) -> «Import finished» («OK» x=821 y=1492). Bei Schrift 2,0 liegen «Replace» x=540 y=2216 und «OK» x=819 y=1893
-2. Testfreigabe: Pfad `\\127.0.0.1\QA\UX\<Ordner>`, Benutzer `qa`; Verschlüsselung der importierten Profile auf «If possible» stellen (Karte «Encryption», Bestätigung «Reduce protection» x=540 y=1502), sonst «Connection not possible: … encrypted connection»; `adb root` + `adb reverse tcp:445 tcp:4445` je Emulator
+2. Testfreigabe: Pfad `\\127.0.0.1\QA\UX\<Ordner>`, Benutzer `qa`; Verschlüsselung der importierten Profile auf «If possible» stellen (Karte «Encryption», Bestätigung «Reduce protection» x=540 y=1502), sonst «Connection not possible: … encrypted connection»; `adb root` + `adb reverse tcp:445 tcp:4445` je Emulator. Für Prüfungen von Fehlerzuständen kann der Testserver (seit 0.25.12, Details in `.claude/roles/qa/smb-testshare.md`) gezielt eingestellt werden, z. B. `-Signing off` (Verlaufswarnung «Der PC unterstützt keine signierten Verbindungen …»), `-LockoutAfter 2` (Kontosperre nach falschem Passwort), `-DenyPath 'Gesperrt','Gesperrt/*'` (Zugriff verweigert), `-DiskFullAfterBytes 100000` (Datenträger voll), `-LatencyMs`/`-DropAfterSeconds` (langsame oder abbrechende Verbindung), `-ReadOnlyShare` (Freigabe `QARO` nur lesen), `-VolumeSerial` (Karte «Anderes Laufwerk erkannt»); `-Status` zeigt die laufende Konfiguration, `-Reset` leert den Freigabeordner. Eigene UX-Server (Port 4446) mit denselben Optionen direkt über `qa-smb-testshare.py --…` starten
 3. Eingabe in Formularfeldern: Feld per Koordinaten antippen (nicht über den Schwebetext), `input text`, danach Zurück 1×; der erste Tipp nach Zurück geht oft verloren, die Ankunft per uiautomator prüfen. Auf API 35 erscheint beim ersten Tippen eine Stift-Anleitung («Try out your stylus», «Cancel» x=600 y=2222)
 4. Schutzbremse «viele ersetzt»: Ordnerprofil «Beidseitig» mit 10 Dateien, am PC 5 Dateien ändern, Startseite «Sync» (x=540 y=1210) -> Kachel «Meldungen» («Show», falls eine wichtigere Meldung angekündigt wird, sonst sofort «Decision needed · sync stopped»); «Not now» (Hinweis «Nothing was transferred…»), «Transfer anyway» (bei Versionsschutz aus Dialog «Replaced versions will be lost»: «Transfer anyway» x=540 y=1517, «Cancel» zuerst). Simulation: Profil -> ans Ende -> «Simulate» -> «Start simulation» (x=275 y=1010)
 5. «Next check at …»: erscheint nur bei zeitversetztem Nachhol-Lauf: neues Foto in den Fotoordner legen (`adb push` + `touch`), «Sync» -> Zeile «Next check at hh:mm» unter «Nothing to do»
@@ -252,7 +268,7 @@ Stand: 0.24.8 · Gerät: LeoSync_API35 (1080x2400, `wm size 1080x2412`; nach jed
 
 ## Website-Aufnahmen mit eigenem SMB-Server und Testprofilen (EN, Schrift 1,0)
 Stand: 0.25.0 · Gerät: LeoSync_API35 (1080x2400, für Aufnahmen `wm size 1080x2412`, Port 5556 neben QA auf API 37)
-1. Server: `tools\qa-smb-testshare.py --dir D:\testsync\ux536 --share Sicherung --user LeoSyncUser --port 4446` (Passwort `qa-test-1`), dazu `adb -s <Serial> root`, `reverse tcp:445 tcp:4446`, `sysctl -w net.ipv4.conf.all.route_localnet=1`, `iptables -t nat -A OUTPUT -d 192.193.10.7 -p tcp --dport 445 -j DNAT --to-destination 127.0.0.1:445`; Ordner `Fotos`, `Dokumente`, `Projekte` darin; Drosselung mit `--throttle-kbps` bremst nur gering, für einen sichtbaren Lauf besser 12 Dateien à 250 KB und alle 2 s den Zähler per uiautomator lesen
+1. Server: `tools\qa-smb-testshare.py --dir D:\testsync\ux536 --share Sicherung --user <Konto> --port 4446` (Passwort `qa-test-1`), dazu `adb -s <Serial> root`, `reverse tcp:445 tcp:4446`, `sysctl -w net.ipv4.conf.all.route_localnet=1`, `iptables -t nat -A OUTPUT -d <IP> -p tcp --dport 445 -j DNAT --to-destination 127.0.0.1:445`; Ordner `Fotos`, `Dokumente`, `Projekte` darin; Drosselung mit `--throttle-kbps` bremst nur gering, für einen sichtbaren Lauf besser 12 Dateien à 250 KB und alle 2 s den Zähler per uiautomator lesen
 2. Profile: leere Sicherung importieren («Replace») entfernt alte Profile; Assistent: Startseite «Add profile» (Typwahl-Zeilen haben führende Leerzeichen im Text, per Regex `\s*` suchen) -> «Sync a folder»/«Back up photos & videos»; Ordnerwahl im Systemdialog startet im zuletzt benutzten Ordner: oben «sdk_gphone64_x86_64» antippen, dann «Download»/«DCIM»; Export-Dialog «Choose file…» speichert im zuletzt benutzten Ordner (nie in einen Sync-Ordner speichern, danach ggf. per `adb shell mv` verschieben)
 3. «Noch keine Synchronisierung»: Profile ohne Sync-Status importieren (Export mit abgewähltem «Include sync status»), dazu Verlauf löschen (Verlauf -> Papierkorbsymbol x=1003 y=171 -> «Delete history»), sonst bleibt «Last sync …» stehen
 4. Fotoprofil überträgt erst nach dem Mindestalter (5 Minuten ab MediaStore-`date_added`): Uhr nicht zurückstellen, erst nach 5 Minuten «Sync»; «Known networks: 1» entsteht erst nach der Berechtigung ACCESS_FINE_LOCATION und einer Synchronisierung (Profil bearbeiten -> Karte «PC ID»)
@@ -265,7 +281,7 @@ Stand: 0.24.8 · Gerät: LeoSync_API35 (Auflösung per `wm size`/`wm density` um
 1. 7 Zoll: `wm size 1200x1920` + `wm density 320` · 10 Zoll: `wm size 1600x2560` + `wm density 360` (bei Dichte 320 passt die Startseite ohne Scrollen, die Fusszeile «Version …-debug» wäre sichtbar) · Die App sperrt das Hochformat (`SCREEN_ORIENTATION_PORTRAIT`): `wm size 2560x1600` ergibt dasselbe Hochformat gedreht, Querformat ist nicht möglich
 2. Desktop: `wm size 1920x1080` + `wm density 200`, `settings put global force_resizable_activities 1` und `enable_freeform_support 1`, dann `cmd activity start-activity --windowingMode 5 -n ch.leo.sync.debug/com.sync2pc.app.ui.MainActivity`, Fenstergrösse `am task resize <Task-Id> 360 30 1560 1060` (Task-Id aus `dumpsys activity activities`); danach Einstellungen zurück auf 0 und `wm size reset`/`wm density reset`
 3. Fusszeile «Version …-debug» ausblenden: Startseite ans Ende scrollen, dann 70 bis 90 px per langsamem Wischer zurück (`swipe 30 800 30 892 1000`), sodass die Zeile unter der Navigationsleiste liegt
-4. Ersatzwerte IP 192.193.10.7: `adb root`, `adb reverse tcp:445 tcp:<Port>`, `sysctl -w net.ipv4.conf.all.route_localnet=1`, `iptables -t nat -A OUTPUT -d 192.193.10.7 -p tcp --dport 445 -j DNAT --to-destination 127.0.0.1:445`; eigener Testserver auf Port 4446 (`qa-smb-testshare.py --share Sicherung --user LeoSyncUser`), Ordner `.build\qa-smb-share\UX\play\{Fotos,Dokumente}`; Uhr: `cmd alarm set-time` (09.11.2026 10:00), danach `settings put global auto_time 1` und Realzeit setzen
+4. Ersatzwerte IP <IP>: `adb root`, `adb reverse tcp:445 tcp:<Port>`, `sysctl -w net.ipv4.conf.all.route_localnet=1`, `iptables -t nat -A OUTPUT -d <IP> -p tcp --dport 445 -j DNAT --to-destination 127.0.0.1:445`; eigener Testserver auf Port 4446 (`qa-smb-testshare.py --share Sicherung --user <Konto>`), Ordner `.build\qa-smb-share\UX\play\{Fotos,Dokumente}`; Uhr: `cmd alarm set-time` (09.11.2026 10:00), danach `settings put global auto_time 1` und Realzeit setzen
 5. Papierkorb («Trash»/«Papierkorb», Kachel unten auf der Startseite): erste Zeile antippen markiert sie (Auswahlleiste mit «Restore»/«Delete permanently»); die Kachel nur über den Text exakt «Trash» antippen, nicht über Textteile in Meldungen (sonst wird «Don't delete»/«Move to trash anyway» getroffen)
 
 ## Fehler- und Sonderlagen für Website-Aufnahmen herstellen (API 37, rootlos, EN, Schrift 1,0)
@@ -277,3 +293,17 @@ Stand: 0.25.0 · Gerät: Medium_Phone_API_37.0 (1080x2400, `wm size 1080x2412`)
 5. «No connection» + «Start not possible – … PC not reachable»: Testserver beenden, 2 neue Dateien in den Handy-Ordner des Ordnerprofils legen, «Sync» (x=540 y=1146)
 6. Tipps (Kachel «Messages»): «Next message» x=934 y=1471 blättert; «Not now» je Tipp schliesst ihn (Lage per uiautomator, Kachel wandert); Akku-Tipp «Reliable background sync» bleibt als einziger Tipp, wenn «Keep permissions», «Pulling down…» und der Importtipp erledigt sind. `pm grant` für `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `POST_NOTIFICATIONS`, `ACCESS_MEDIA_LOCATION` ersetzt die Systemdialoge nach `pm clear`
 7. Verbindungstest verschlüsselt: Profil bearbeiten -> 1× `swipe 30 1900 30 600 400` -> «Test connection» x=278 y=1106; «Known networks» auf 0 halten: vor jedem Test «Forget» (x=911 y≈1611) antippen; nur eine Windows-Freigabe liefert «Encrypted (SMB 3.1.1)» (der Python-Testserver nicht)
+## PC-Suche, Trenn-Schalter und Simulation (Fotoprofil)
+Stand: 0.26.0 · Gerät: LeoSync_API35 (1080x2400)
+1. PC suchen: Assistent Fotoprofil Schritt 3 (Weg siehe «Einstellungen ab 0.22.0», Punkt 5) -> «Find PC on home network»/«PC im Heimnetz suchen» (per uiautomator-Text; Schrift 1,0: x=356 y=1297) -> Dialog (Prüftext «PC on your home network»), Ergebnis nach ca. 10 s
+2. Trenn-Schalter: ein Wischer `input swipe 30 2100 30 500 600`; 1,0: «Separate by source» x=929 y=1380, «Separate photos and videos» x=929 y=1655
+3. «PC neu suchen»: Fotoprofil mit IP und erkanntem PC öffnen, 2 bis 3x `swipe 30 1900 30 900 700`, Knopf per Text
+4. Simulation: Profil-Editor ans Ende (Regel 9) -> «Simulate»/«Simulieren» -> «Start simulation»/«Simulation starten» (Prüftext «Nur die ersten»/«Only the first»)
+5. Verlassen des Assistenten ohne Speichern: bis zu 3x Zurück -> «Discard»/«Verwerfen»
+6. Nach einem Import oder Dateiänderungen vor `emu kill` immer `adb shell sync` ausführen, sonst können sie verloren gehen
+
+## Meldung «PC nicht erreichbar» mit «PC neu suchen» (Startseite)
+Stand: 0.27.0 · Gerät: LeoSync_API35 (1080x2400, root)
+1. Voraussetzung: IP-Profil mit erkanntem PC, Testserver aus; die Meldungsseite entsteht erst nach 24 h ohne erfolgreichen Lauf: `settings put global auto_time 0`, `cmd alarm set-time <ms, +25 h>`, App neu starten, nach dem Test Uhr zurückstellen und `auto_time 1`
+2. «PC gefunden» herstellen: Testserver auf 4446, `adb reverse tcp:445 tcp:4446`, `sysctl -w net.ipv4.conf.all.route_localnet=1`, `iptables -t nat -A OUTPUT -d <IP> -p tcp --dport 445 -j DNAT --to-destination 127.0.0.1:445` -> «PC neu suchen» meldet <IP>; ohne die Regel «nicht gefunden»; mit `svc wifi disable` «kein WLAN»
+3. Vor Tests mit «Synchronisieren» Profile mit echten Netzadressen deaktivieren (Profil öffnen, Schalter «Profil aktiv» x=927 y=727 bei 1,0 EN, Haken oben rechts)

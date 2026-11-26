@@ -103,6 +103,8 @@
     <string name="err_friendly_folder_missing">The folder was not found on the PC. Was it renamed or moved?</string>
     <string name="err_friendly_access">No access to this folder. Allow the user to read and write on the PC (Properties → Sharing).</string>
     <string name="err_friendly_access_unencrypted">No access to this folder. Allow the user to read and write on the PC (Properties → Sharing). If the share requires encryption, set the encryption level of this profile to “If possible” or “Required”.</string>
+    <string name="eng_file_failed">✗ %1$s: %2$s</string>
+    <string name="err_friendly_write_denied">No write permission on the PC share. Allow the user to write there (Properties → Sharing), or the share is read-only.</string>
     <string name="err_friendly_pc_full">The PC has no free storage left.</string>
     <string name="err_friendly_phone_full">The phone has no free storage left.</string>
     <string name="err_friendly_unknown_host">The PC name was not found. Best enter the IP address, e.g. \\\\192.168.1.20.</string>
@@ -124,7 +126,8 @@
     <string name="backup_err_write">File cannot be written</string>
     <string name="backup_err_read">File cannot be read</string>
     <string name="backup_err_version">Backup has format version %1$s – this app knows up to version %2$s. Please update LeoSync.</string>
-    <string name="backup_err_json">The file is not a LeoSync backup (no valid JSON).</string>
+    <string name="backup_err_json">The file is not a LeoSync backup (content not readable).</string>
+    <string name="backup_file_prefix">LeoSync-Backup</string>
     <string name="backup_err_format">The file is not a LeoSync backup.</string>
     <string name="backup_err_tampered">The backup was modified or is damaged. Nothing was imported.</string>
     <string name="backup_err_iterations">The backup is invalid (encryption parameters out of range). Nothing was imported.</string>
@@ -231,6 +234,9 @@
         <item quantity="other">%1$s orphaned partial files removed (%2$s)</item>
     </plurals>
     <string name="eng_tmp_remove_failed">Orphaned partial file not removed: %1$s – %2$s</string>
+    <string name="eng_sign_fallback">The PC does not support signed connections. The transfer is not protected against tampering on the network.</string>
+    <string name="eng_old_trashed">An outdated old version left over from an interrupted replace was moved to the trash: %1$s</string>
+    <string name="eng_old_kept">An outdated old version left over from an interrupted replace could not be moved to the trash and was left in place (never deleted): %1$s</string>
     <string name="eng_pv_upload_trash">↑ Phone → PC (PC version to trash)</string>
     <string name="eng_pv_upload">↑ Phone → PC</string>
     <string name="eng_pv_download_trash">↓ PC → Phone (phone version to trash)</string>

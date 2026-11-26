@@ -1,5 +1,6 @@
 package com.sync2pc.app.ui
 
+import androidx.compose.ui.platform.testTag
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -60,8 +61,8 @@ fun PermissionRows(perms: PermStatus, showDone: Boolean, needs: PermNeeds = Perm
     }
 
     if (blockedHint) AlertDialog(
-        onDismissRequest = { blockedHint = false },
-        title = { Text(str(R.string.perm_blocked_title)) },
+        modifier = Modifier.navRoot(), onDismissRequest = { blockedHint = false },
+        title = { Text(str(R.string.perm_blocked_title), modifier = Modifier.testTag("nav_berechtigung_blockiert_titel")) },
         text = { Text(str(R.string.perm_blocked_text)) },
         confirmButton = {
             TextButton(onClick = {
@@ -69,9 +70,9 @@ fun PermissionRows(perms: PermStatus, showDone: Boolean, needs: PermNeeds = Perm
                 try {
                     ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
                 } catch (ignored: Exception) {}
-            }) { Text(str(R.string.settings_perm_app_info)) }
+            }, modifier = Modifier.testTag("nav_berechtigung_blockiert_bestaetigen")) { Text(str(R.string.settings_perm_app_info)) }
         },
-        dismissButton = { TextButton(onClick = { blockedHint = false }) { Text(str(R.string.common_cancel)) } },
+        dismissButton = { TextButton(onClick = { blockedHint = false }, modifier = Modifier.testTag("nav_berechtigung_blockiert_abbrechen")) { Text(str(R.string.common_cancel)) } },
     )
 
     /**

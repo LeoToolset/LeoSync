@@ -71,6 +71,13 @@ object SyncDecisions {
     fun wifiTriggerThrottled(resumeOnWifi: Boolean, now: Long, lastTriggerAt: Long): Boolean =
         !resumeOnWifi && now - lastTriggerAt < WIFI_THROTTLE_MS
 
+    /** Darf der WLAN-Receiver überhaupt einen Lauf einreihen? Nicht bei «nur manuell» (für immer pausiert) und nicht ohne Auto-Sync im WLAN (SYNC-20261122-555) */
+    fun wifiReceiverMayStart(autoSyncOnWifi: Boolean, manualOnly: Boolean): Boolean = autoSyncOnWifi && !manualOnly
+
+    /** Der Neustart-Receiver verarbeitet nur diese zwei System-Broadcasts (R-BG8); alles andere sofort verlassen */
+    fun isBootAction(action: String?): Boolean =
+        action == android.content.Intent.ACTION_BOOT_COMPLETED || action == android.content.Intent.ACTION_MY_PACKAGE_REPLACED
+
     /**
      * SYNC-20261111-207 (B1): Scheitert work() UND der Abschluss, bleibt die Ursache aus work() erhalten; die zweite Ausnahme
      * wird nur angehängt. Scheitert nur der Abschluss, ist sie selbst die Ursache. Ergebnis: die zu werfende Ausnahme.

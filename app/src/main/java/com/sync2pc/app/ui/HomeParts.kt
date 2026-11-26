@@ -1,5 +1,6 @@
 package com.sync2pc.app.ui
 
+import androidx.compose.ui.platform.testTag
 import com.sync2pc.app.data.RunStatus
 
 import androidx.compose.foundation.clickable
@@ -164,8 +165,8 @@ internal fun PauseDialog(onDismiss: () -> Unit, onPause: (Int) -> Unit, onForeve
     val hours = if (hoursText.isNotEmpty()) custom else preset?.takeIf { it != PAUSE_FOREVER }
     val valid = forever || hours != null
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(str(R.string.home_pause_title)) },
+        modifier = Modifier.navRoot(), onDismissRequest = onDismiss,
+        title = { Text(str(R.string.home_pause_title), modifier = Modifier.testTag("nav_pause_titel")) },
         text = {
             // SYNC-20261111-218 B1: scrollbar und geclippt, damit Hinweis und eingebettetes Icon bei Schrift 2,0 erreichbar bleiben
             DialogScroll(Arrangement.spacedBy(8.dp)) {
@@ -196,11 +197,11 @@ internal fun PauseDialog(onDismiss: () -> Unit, onPause: (Int) -> Unit, onForeve
             }
         },
         confirmButton = {
-            TextButton(enabled = valid, onClick = { if (forever) onForever() else hours?.let(onPause) }) {
+            TextButton(enabled = valid, onClick = { if (forever) onForever() else hours?.let(onPause) }, modifier = Modifier.testTag("nav_pause_bestaetigen")) {
                 Text(str(R.string.common_pause))
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(str(R.string.common_cancel)) } },
+        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("nav_pause_abbrechen")) { Text(str(R.string.common_cancel)) } },
     )
 }
 
@@ -248,6 +249,8 @@ internal fun StatusCard(
     compact: Boolean = false,
     /** Vorgemerkte Löschungen und Wiederherstellungen (SYNC-20261115-416 F), eine Zeile je Eintrag */
     pendingLines: List<String> = emptyList(),
+    /** SYNC-20261125-572: voller Medienzugriff erteilt -> eine gespeicherte Laufmeldung «Medienzugriff fehlt/eingeschränkt» ist überholt */
+    mediaFull: Boolean = false,
 ) {
     val userPaused = userPausedUntil > 0
     SectionCard(title = str(R.string.home_status)) {
@@ -269,20 +272,20 @@ internal fun StatusCard(
         when {
             isRunning -> {
                 // Feste Zeilenzahl während des Laufs (0.9.2), damit die Kachel nicht springt: Fortschritt bzw. Phase
-                // immer 2 Zeilen, Dateiname immer genau 1 Zeile (auch wenn noch keiner bekannt ist)
+                // immer mindestens 2 Zeilen, Dateiname immer 2 Zeilen reserviert (auch wenn noch keiner bekannt ist, SYNC-20261126-589)
                 val withFiles = progress?.takeIf { it.totalFiles > 0 }
                 val mainText = if (withFiles != null) str(R.string.home_progress, withFiles.profileName.trim(),
                     withFiles.doneFiles, withFiles.totalFiles, Notifications.formatBytes(withFiles.doneBytes),
                     Notifications.formatBytes(withFiles.totalBytes))
                     else progress?.phase ?: str(R.string.home_starting) // die Überschrift sagt schon «Synchronisierung läuft»
-                Text(mainText, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(mainText, minLines = 2, maxLines = 3, overflow = TextOverflow.Ellipsis) // -573 (3): bei grosser Schrift bleibt die Datenmenge lesbar
                 if (withFiles != null) {
                     val f = if (withFiles.totalBytes > 0) withFiles.doneBytes.toFloat() / withFiles.totalBytes else 0f
                     LinearProgressIndicator(progress = { f.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                 } else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 Text(
                     // Restzeit (0.11.0) vor dem Dateinamen, sobald sie geschätzt werden kann
-                    listOfNotNull(etaText, progress?.currentFile).joinToString(" · "), minLines = 1, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    listOfNotNull(etaText, progress?.currentFile).joinToString(" · "), minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 // Platz für eine zusätzliche Hinweiszeile («Danach: …»), die der Mindesthöhe entspricht (zweite kleine Zeile)
@@ -342,7 +345,9 @@ internal fun StatusCard(
                     if (nextPlanned != null) R.plurals.home_pending_hint else R.plurals.home_pending_hint_check,
                     pendingFiles, pendingFiles))
                 else if (nothing && headline == HomeHeadline.UP_TO_DATE) Hint(str(R.string.home_nothing_to_do))
-                else if (!nothing) Hint(lastRun.messageText())
+                else if (!nothing && !com.sync2pc.app.sync.MediaAccess.runMessageObsolete(
+                        com.sync2pc.app.l10n.Msg.keys(lastRun.messageCode),
+                        if (mediaFull) com.sync2pc.app.sync.MediaAccessLevel.FULL else com.sync2pc.app.sync.MediaAccessLevel.NONE)) Hint(lastRun.messageText())
             }
             else -> Text(str(R.string.home_no_sync_yet))
         }
@@ -362,12 +367,12 @@ internal fun StatusCard(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val w = Modifier.weight(1f)
             // "Pausieren" hält nur den laufenden Sync an; beim nächsten automatischen Start geht es weiter
-            if (isRunning) OutlinedButton(onClick = onCancel, modifier = w) { Text(str(R.string.common_pause), maxLines = 1) }
+            if (isRunning) OutlinedButton(onClick = onCancel, modifier = w.testTag("nav_startseite_lauf_pausieren")) { Text(str(R.string.common_pause), maxLines = 1) }
             // Befristete Pause -> "Fortsetzen"; "für immer" -> weiterhin manuell synchronisieren können
-            else if (userPaused && userPausedUntil != Long.MAX_VALUE) Button(onClick = onResume, modifier = w) { Text(str(R.string.home_resume), maxLines = 1) }
+            else if (userPaused && userPausedUntil != Long.MAX_VALUE) Button(onClick = onResume, modifier = w.testTag("nav_startseite_weiter")) { Text(str(R.string.home_resume), maxLines = 1) }
             // SYNC-20261120-478: Gelb nur für die Hauptaktion; fest #FFD21F/#273443, auch unter Systemfarben (UX -479)
             else Button(
-                onClick = onSync, enabled = hasProfiles, modifier = w,
+                onClick = onSync, enabled = hasProfiles, modifier = w.testTag("nav_startseite_sync"),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = LocalLeoSyncExtraColors.current.syncButton,
                     contentColor = LocalLeoSyncExtraColors.current.onSyncButton,
@@ -435,7 +440,8 @@ internal class ToolTile(
 internal fun ToolCard(t: ToolTile, modifier: Modifier) {
     val ctx = LocalContext.current
     Card(
-        modifier = modifier.alpha(if (t.enabled) 1f else 0.45f).clickable {
+        modifier = modifier.testTag("nav_startseite_" + if (t.id == "free") "speicher_freigeben" else "papierkorb")
+            .alpha(if (t.enabled) 1f else 0.45f).clickable {
             if (t.enabled) t.onClick()
             else t.disabledHint?.let { Toast.makeText(ctx, it, Toast.LENGTH_LONG).show() }
         },
@@ -513,15 +519,15 @@ internal fun GuardBody(g: Guard, profileName: String, onChooseFolder: () -> Unit
                     // SYNC-20261120-528: nach «Jetzt nicht» nur «Nichts wurde übertragen…», nicht zusätzlich der Hinweis darunter
                     if (stay) Hint(str(R.string.guard_not_now_stay)) else Hint(str(R.string.guard_change_hint))
                     if (confirmChange) androidx.compose.material3.AlertDialog(
-                        onDismissRequest = { confirmChange = false },
-                        title = { DialogTitleText(str(R.string.guard_change_confirm_title)) },
+                        modifier = Modifier.navRoot(), onDismissRequest = { confirmChange = false },
+                        title = { DialogTitleText(str(R.string.guard_change_confirm_title), Modifier.testTag("nav_schutzbremse_bestaetigen_titel")) },
                         text = {
                             Column(Modifier.verticalScroll(rememberScrollState())) {
                                 Text(com.sync2pc.app.l10n.plural(R.plurals.guard_change_confirm_text, g.count, g.count))
                             }
                         },
                         confirmButton = {
-                            SafeFirstButtons(str(R.string.prot_cancel), str(R.string.guard_change_anyway), { confirmChange = false }) {
+                            SafeFirstButtons(nav = "schutzbremse_bestaetigen", str(R.string.prot_cancel), str(R.string.guard_change_anyway), { confirmChange = false }) {
                                 confirmChange = false; onChoice(MirrorGuard.Choice.CHANGE_ANYWAY)
                             }
                         },
@@ -537,12 +543,12 @@ internal fun GuardBody(g: Guard, profileName: String, onChooseFolder: () -> Unit
                     if (stay) Hint(str(R.string.prot_vol_stay))
                     Hint(str(R.string.guard_volume_hint))
                     if (confirmVolume) androidx.compose.material3.AlertDialog(
-                        onDismissRequest = { confirmVolume = false },
-                        title = { DialogTitleText(str(R.string.prot_vol_confirm_title)) },
+                        modifier = Modifier.navRoot(), onDismissRequest = { confirmVolume = false },
+                        title = { DialogTitleText(str(R.string.prot_vol_confirm_title), Modifier.testTag("nav_laufwerk_bestaetigen_titel")) },
                         text = { Text(str(R.string.prot_vol_confirm_text)) },
                         confirmButton = {
                             // SYNC-20261115-414: «Abbrechen» gefüllt und zuerst, die riskante Aktion als Textknopf darunter
-                            SafeFirstButtons(str(R.string.prot_cancel), str(R.string.prot_vol_confirm_ok), { confirmVolume = false }) {
+                            SafeFirstButtons(nav = "laufwerk_bestaetigen", str(R.string.prot_cancel), str(R.string.prot_vol_confirm_ok), { confirmVolume = false }) {
                                 confirmVolume = false; onChoice(MirrorGuard.Choice.ACCEPT_VOLUME)
                             }
                         },
@@ -623,7 +629,7 @@ internal fun ProfileCard(p: Profile, awaitingFirstStart: Boolean, problem: Probl
     // PC-Kennung erkannt (Bedingung der Zeile «PC erkannt»): Symbol in der Kopfzeile und Textzeile unten
     val pcKnownIcon = com.sync2pc.app.sync.PcIdentity.storedFor(
         p.pcGuid, p.pcGuidHost, com.sync2pc.app.smb.SmbTarget.hostOf(p.smbPath).orEmpty()) != null
-    Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+    Card(Modifier.testTag("nav_startseite_profil").fillMaxWidth().clickable(onClick = onClick)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(p.name.trim(), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))

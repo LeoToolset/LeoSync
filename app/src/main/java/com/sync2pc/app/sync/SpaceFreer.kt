@@ -65,8 +65,10 @@ object SpaceFreer {
         val takenMs: Long, val favorite: Boolean,
         /** MediaStore DATE_MODIFIED in Sekunden (wie [SyncedFile.dateModified]) */
         val modifiedSec: Long = 0,
+        /** Schlüsselzusatz bei Ordner+Name-Kollision, wie im Scan ([com.sync2pc.app.media.MediaKeys], SYNC-20261125-576) */
+        val keyTag: String = "",
     ) {
-        val sourceKey get() = relPath + name
+        val sourceKey get() = com.sync2pc.app.media.MediaKeys.keyOf(relPath, name, keyTag)
         val group get() = (relPath + name.substringBeforeLast('.')).lowercase()
     }
 
@@ -168,12 +170,13 @@ object SpaceFreer {
             session.use { s ->
                 val finder = RemoteFinder(s)
                 val layout = profile?.layout() ?: FolderLayout.MONTH_SUFFIX
+                val extraDepth = profile?.extraDepth() ?: 0 // SYNC-20261125-583: Zusatzebenen unter der Struktur
                 for (c in list) {
                     currentCoroutineContext().ensureActive()
                     // Zuerst am gespeicherten Pfad; nur wenn dort nichts liegt: Monat aus media_info als Zusatz zum Pfad
                     // Am Pfad zählt nur gleiche Grösse UND gleicher Teil-Hash (R-I2): Name und Grösse allein beweisen nichts
                     if (finder.existsAtPath(c.remotePath, c.size) { c.hash ?: localHash(context, c) } ||
-                        finder.existsElsewhere(c.remotePath, c.size, layout, dao.mediaInfo(c.sourceKey)?.month) {
+                        finder.existsElsewhere(c.remotePath, c.size, layout, dao.mediaInfo(c.sourceKey)?.month, extraDepth) {
                             c.hash ?: localHash(context, c)
                         }
                     ) ok += c.sourceKey
@@ -293,7 +296,11 @@ object SpaceFreer {
                 )
             }
         }
-        return out.values.toList()
+        // SYNC-20261125-576 (Review): dieselbe Schlüssel-Unterscheidung wie im Scan, sonst fände die zweite Datei ihre Zeile nie
+        // und beide überschrieben sich in der Auswahl
+        val list = out.values.toList()
+        val tags = com.sync2pc.app.media.MediaKeys.tagsFor(list.map { it.id to it.relPath + it.name })
+        return if (tags.isEmpty()) list else list.map { m -> tags[m.id]?.let { m.copy(keyTag = it) } ?: m }
     }
 }
 
@@ -332,15 +339,18 @@ internal class RemoteFinder(private val s: RemoteFiles) {
      * Monat: aus dem gespeicherten Pfad gemäss Vorlage und aus [monthHint] (media_info); beide werden durchsucht.
      * Kann der Pfad nicht zerlegt werden (kein Jahresordner), wird nicht gesucht (= nicht gefunden).
      */
-    fun existsElsewhere(remotePath: String, size: Long, layout: FolderLayout, monthHint: Int?, hash: () -> String?): Boolean {
+    fun existsElsewhere(remotePath: String, size: Long, layout: FolderLayout, monthHint: Int?, extraDepth: Int = 0, hash: () -> String?): Boolean {
         if (remotePath.isBlank()) return false
         // SYNC-20261117-454: Jahres-Codes nur in den Jahresvarianten (ohne Monatshinweis), FLAT nur am exakten Pfad
         when (layout.family) {
             FolderLayout.Family.FLAT -> return false
-            FolderLayout.Family.YEAR -> return existsInYearVariants(remotePath, size, hash)
+            FolderLayout.Family.YEAR -> return existsInYearVariants(remotePath, size, extraDepth, hash)
             FolderLayout.Family.MONTH -> {}
         }
-        val loc = MonthFolderSearch.locate(remotePath) ?: return false
+        // SYNC-20261125-583: Zusatzebenen des Profils vor der Monatsbestimmung abziehen; ohne sichere Zuordnung «nicht gefunden»
+        val stripped = ExtraFolders.stripExtras(remotePath, extraDepth) ?: return false
+        val loc = MonthFolderSearch.locate(stripped) ?: return false
+        val ownDir = remotePath.substringBeforeLast('\\')
         val name = remotePath.substringAfterLast('\\')
         val months = listOfNotNull(MonthFolderSearch.monthOfLocation(loc, layout), monthHint).distinct()
         var h: String? = null
@@ -352,9 +362,19 @@ internal class RemoteFinder(private val s: RemoteFiles) {
                     s.listDir(p).filter { it.isDirectory }.map { it.name }
                 }
             }
-            for (rel in folders) {
-                if (rel.equals(loc.relDir, ignoreCase = true)) continue
+            // Mit Zusatzebenen: jeder Ordner und seine Unterordner bis zur Tiefe der Schalter (Datei kann unter anderer Quelle/Typ liegen)
+            val withExtras = LinkedHashMap<String, String>()
+            fun expand(rel: String, depth: Int) {
+                withExtras.putIfAbsent(rel.lowercase(), rel)
+                if (depth <= 0) return
+                val full = "${loc.yearPath}\\$rel"
+                val subs = dirListings.getOrPut(full.lowercase()) { s.listDir(full).filter { it.isDirectory }.map { it.name } }
+                for (sub in subs) expand("$rel\\$sub", depth - 1)
+            }
+            for (rel in folders) expand(rel, extraDepth)
+            for (rel in withExtras.values) {
                 val path = "${loc.yearPath}\\$rel"
+                if (path.equals(ownDir, ignoreCase = true)) continue
                 val files = fileListings.getOrPut(path.lowercase()) {
                     s.listDir(path).filter { !it.isDirectory }.associateBy { it.name.lowercase() }
                 }
@@ -373,7 +393,7 @@ internal class RemoteFinder(private val s: RemoteFiles) {
      * Ordner darunter beginnt mit der Jahreszahl. Gesucht wird in allen Jahresvarianten ([MonthFolderSearch.yearRelated])
      * ausser dem Ordner der Datei selbst; gleicher Name, gleiche Grösse und gleicher Teil-Hash (DEC-136).
      */
-    private fun existsInYearVariants(remotePath: String, size: Long, hash: () -> String?): Boolean {
+    private fun existsInYearVariants(remotePath: String, size: Long, extraDepth: Int, hash: () -> String?): Boolean {
         val base = s.path()
         val rel = when {
             base.isEmpty() -> remotePath
@@ -386,12 +406,18 @@ internal class RemoteFinder(private val s: RemoteFiles) {
         val ownDir = segs.dropLast(1).joinToString("\\")
         val name = segs.last()
         fun full(r: String) = if (base.isEmpty()) r else if (r.isEmpty()) base else "$base\\$r"
-        val folders = MonthFolderSearch.yearRelated(year) { r ->
-            dirListings.getOrPut(full(r).lowercase()) { s.listDir(full(r)).filter { it.isDirectory }.map { it.name } }
+        fun dirsIn(r: String) = dirListings.getOrPut(full(r).lowercase()) { s.listDir(full(r)).filter { it.isDirectory }.map { it.name } }
+        val variants = MonthFolderSearch.yearRelated(year) { r -> dirsIn(r) }
+        // SYNC-20261125-583: mit Zusatzebenen auch deren Unterordner bis zur Tiefe der Schalter
+        val folders = LinkedHashMap<String, String>()
+        fun expand(r: String, depth: Int) {
+            folders.putIfAbsent(r.lowercase(), r)
+            if (depth > 0) for (sub in dirsIn(r)) expand("$r\\$sub", depth - 1)
         }
+        for (v in variants) expand(v, extraDepth)
         var h: String? = null
         var hashed = false
-        for (r in folders) {
+        for (r in folders.values) {
             if (r.equals(ownDir, ignoreCase = true)) continue
             val path = full(r)
             val files = fileListings.getOrPut(path.lowercase()) {
