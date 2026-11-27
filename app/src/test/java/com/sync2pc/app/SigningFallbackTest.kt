@@ -48,6 +48,21 @@ class SigningFallbackTest {
         assertEquals(1, fallbacks)
     }
 
+    /** SYNC-20261127-652: der erste Versuch hat angemeldet; lehnt der Rückfall den PC ab, vermerkt die Meldung das */
+    @Test fun identityRejectionAfterFallbackKnowsThatSignInWasSent() {
+        try {
+            SigningPolicy.openWithFallback(false, true, { req ->
+                if (req) throw unsupported()
+                throw com.sync2pc.app.sync.PcIdentityException(com.sync2pc.app.sync.PcDecision.CHANGED, "pc")
+            }, {})
+            fail("PcIdentityException erwartet")
+        } catch (e: com.sync2pc.app.sync.PcIdentityException) {
+            assertTrue(e.afterLogin)
+            assertEquals(com.sync2pc.app.sync.PcDecision.CHANGED, e.decision)
+            assertEquals("pc", e.host)
+        }
+    }
+
     @Test fun firstAttemptSucceedingNeverFallsBack() {
         val attempts = ArrayList<Boolean>()
         var fallbacks = 0
@@ -163,7 +178,7 @@ class SigningFallbackTest {
         override fun connect(host: String): PcLink<String> = object : PcLink<String> {
             override fun serverGuid(): String? = guid
             override fun encryptionAvailable(): Boolean = true
-            override fun authenticate(): String { auths++; authError?.let { throw it }; return "session" }
+            override fun authenticate(gate: com.sync2pc.app.smb.PcNameGate): String { gate.onChallenge(null); auths++; authError?.let { throw it }; return "session" }
             override fun sessionEncrypted(session: String): Boolean = false
             override fun close() {}
         }
@@ -171,8 +186,10 @@ class SigningFallbackTest {
 
     private class FakeStore(val p: Profile) : PcStore {
         override fun profile(id: Long): Profile? = p
-        override fun learn(id: Long, host: String, guid: String, mode: String): Int = 1
-        override fun trust(host: String, oldGuid: String, newGuid: String): Int = 1
+        override fun learn(id: Long, host: String, guid: String, mode: String, names: com.sync2pc.app.sync.PcNames?): Int = 1
+        override fun trust(host: String, oldGuid: String, newGuid: String, names: com.sync2pc.app.sync.PcNames?): Int = 1
+        override fun renew(host: String, newGuid: String, names: com.sync2pc.app.sync.PcNames): Int = 1
+        override fun updateNames(host: String, guid: String, names: com.sync2pc.app.sync.PcNames): Int = 1
     }
 
     @Test fun signingFailureDoesNotStartTheLoginPause() {

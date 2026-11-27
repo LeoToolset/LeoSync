@@ -5,6 +5,7 @@ import com.sync2pc.app.sync.PcFinder
 import com.sync2pc.app.sync.PcFinder.Found
 import com.sync2pc.app.sync.PcFinder.Rediscover
 import com.sync2pc.app.sync.PcMove
+import com.sync2pc.app.sync.ProblemKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -155,5 +156,26 @@ class PcFinderTest {
     @Test fun hostComparisonIgnoresCase() {
         val p = prof(1, "\\\\MeinPC\\Fotos", gHost = "meinpc")
         assertEquals(1, PcMove.plan(listOf(p), "MEINPC", guid, "10.0.0.9").size)
+    }
+
+    // SYNC-20261126-620: gemeinsamer Zustand nur entfernen, wenn ausschliesslich geänderte Profile betroffen sind
+    @Test fun sharedStateOnlyClearedWhenNoOtherProfileAffected() {
+        assertEquals(emptySet<Long>(), PcMove.stillAffected(setOf(1L), setOf(1L, 2L)))
+        assertEquals(emptySet<Long>(), PcMove.stillAffected(setOf(1L, 2L), setOf(1L, 2L)))
+        assertEquals(setOf(3L), PcMove.stillAffected(setOf(1L, 3L), setOf(1L, 2L)))
+        assertNull(PcMove.stillAffected(emptySet(), setOf(1L))) // unbekannt oder gemischter Grund: bleibt
+    }
+
+    // SYNC-20261126-622: zwei betroffene PCs nacheinander übernehmen, erst A (Profil 1), dann B (Profil 2)
+    @Test fun sharedStateClearedAfterBothPcsMovedOneAfterTheOther() {
+        val afterA = PcMove.stillAffected(setOf(1L, 2L), setOf(1L))
+        assertEquals(setOf(2L), afterA)
+        assertEquals(emptySet<Long>(), PcMove.stillAffected(afterA!!, setOf(2L)))
+        // dieselbe PC-Übernahme erneut oder ein unbeteiligtes Profil ändert nichts
+        assertEquals(setOf(2L), PcMove.stillAffected(afterA, setOf(1L, 9L)))
+    }
+
+    @Test fun onlyPcMessagesAreObsoleteAfterMove() {
+        assertEquals(setOf(ProblemKind.PC_UNREACHABLE, ProblemKind.PC_UNRECOGNISED), PcMove.OBSOLETE_PROBLEMS)
     }
 }

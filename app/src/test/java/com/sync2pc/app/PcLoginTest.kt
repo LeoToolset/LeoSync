@@ -11,6 +11,7 @@ import com.sync2pc.app.smb.PcTransport
 import com.sync2pc.app.sync.PcAccess
 import com.sync2pc.app.sync.PcDecision
 import com.sync2pc.app.sync.PcIdentityException
+import com.sync2pc.app.sync.PcNames
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -37,7 +38,7 @@ class PcLoginTest {
     ) : PcLink<String> {
         override fun serverGuid(): String? { log += "guid#$n"; return guid }
         override fun encryptionAvailable(): Boolean { if (encThrows) throw IllegalStateException("kaputt"); return encAvailable }
-        override fun authenticate(): String { log += "auth#$n"; return "session#$n" }
+        override fun authenticate(gate: com.sync2pc.app.smb.PcNameGate): String { gate.onChallenge(null); log += "auth#$n"; return "session#$n" }
         override fun sessionEncrypted(session: String): Boolean { log += "sessenc#$n"; return sessionEnc }
         override fun close() { log += "close#$n" }
     }
@@ -62,8 +63,10 @@ class PcLoginTest {
         val learned = ArrayList<Triple<Long, String, String>>()
         val trusted = ArrayList<Triple<String, String, String>>()
         override fun profile(id: Long): Profile? = db
-        override fun learn(id: Long, host: String, guid: String, mode: String): Int { learned += Triple(id, host, guid); return 1 }
-        override fun trust(host: String, oldGuid: String, newGuid: String): Int { trusted += Triple(host, oldGuid, newGuid); return 1 }
+        override fun learn(id: Long, host: String, guid: String, mode: String, names: PcNames?): Int { learned += Triple(id, host, guid); return 1 }
+        override fun trust(host: String, oldGuid: String, newGuid: String, names: PcNames?): Int { trusted += Triple(host, oldGuid, newGuid); return 1 }
+        override fun renew(host: String, newGuid: String, names: PcNames): Int = 1
+        override fun updateNames(host: String, guid: String, names: PcNames): Int = 1
     }
 
     private fun profile(mode: String, guid: String = "", guidHost: String = "", id: Long = 1, enc: SmbEncryption = SmbEncryption.PREFERRED) =
@@ -74,7 +77,11 @@ class PcLoginTest {
         copy: Profile, transport: PcTransport<String>, store: PcStore?, access: PcAccess,
         learn: Boolean = false, net: Boolean = true, ask: ((String, String, String) -> Boolean)? = null,
         authenticate: Boolean = true, seen: PcSeen? = null,
-    ) = PcLogin.connect(copy, host, transport, store, access, learn, net, ask, authenticate, seen)
+    ) = PcLogin.connect(
+        copy, host, transport, store, access, learn, net,
+        ask?.let { f -> { h: String, o: String, n: String, _: Boolean -> f(h, o, n) } },
+        authenticate, seen,
+    )
 
     private fun assertRejected(d: PcDecision, block: () -> Unit) {
         try { block(); fail("PcIdentityException erwartet ($d)") } catch (e: PcIdentityException) { assertEquals(d, e.decision) }
@@ -203,7 +210,7 @@ class PcLoginTest {
         })
         // aushandeln, Kennung lesen, schliessen, (fragen), neu verbinden, Kennung prüfen, erst dann anmelden
         assertEquals(listOf("connect#1", "guid#1", "close#1", "connect#2", "guid#2", "auth#2"), log)
-        assertEquals(Triple(host, a, b), c.trust)
+        assertEquals(com.sync2pc.app.smb.PcTrust(host, a, b, null), c.trust)
         assertTrue("Übernahme erst nach der Anmeldung", store.trusted.isEmpty())
         PcLogin.commit(c, store)
         assertEquals(listOf(Triple(host, a, b)), store.trusted)
@@ -256,17 +263,21 @@ class PcLoginTest {
 
     @Test fun commitSurvivesStoreFailureAndZeroRows() {
         val c = run(profile("GUID", a, host), FakeTransport(b, b), FakeStore(profile("GUID", a, host)), PcAccess.SETUP, ask = { _, _, _ -> true })
-        assertEquals(Triple(host, a, b), c.trust)
+        assertEquals(com.sync2pc.app.smb.PcTrust(host, a, b, null), c.trust)
         val failing = object : PcStore {
             override fun profile(id: Long): Profile? = null
-            override fun learn(id: Long, host: String, guid: String, mode: String) = 0
-            override fun trust(host: String, oldGuid: String, newGuid: String): Int = throw IllegalStateException("db zu")
+            override fun learn(id: Long, host: String, guid: String, mode: String, names: PcNames?) = 0
+            override fun trust(host: String, oldGuid: String, newGuid: String, names: PcNames?): Int = throw IllegalStateException("db zu")
+            override fun renew(host: String, newGuid: String, names: PcNames) = 0
+            override fun updateNames(host: String, guid: String, names: PcNames) = 0
         }
         PcLogin.commit(c, failing) // darf nicht werfen
         val zero = object : PcStore {
             override fun profile(id: Long): Profile? = null
-            override fun learn(id: Long, host: String, guid: String, mode: String) = 0
-            override fun trust(host: String, oldGuid: String, newGuid: String): Int = 0
+            override fun learn(id: Long, host: String, guid: String, mode: String, names: PcNames?) = 0
+            override fun trust(host: String, oldGuid: String, newGuid: String, names: PcNames?): Int = 0
+            override fun renew(host: String, newGuid: String, names: PcNames) = 0
+            override fun updateNames(host: String, guid: String, names: PcNames) = 0
         }
         PcLogin.commit(c, zero) // darf nicht werfen
     }
@@ -299,8 +310,10 @@ class PcLoginTest {
         val store = object : PcStore {
             val all = listOf(p1, p2, p3, p4).associateBy { it.id }
             override fun profile(id: Long) = all[id]
-            override fun learn(id: Long, host: String, guid: String, mode: String) = 0
-            override fun trust(host: String, oldGuid: String, newGuid: String) = 0
+            override fun learn(id: Long, host: String, guid: String, mode: String, names: PcNames?) = 0
+            override fun trust(host: String, oldGuid: String, newGuid: String, names: PcNames?) = 0
+            override fun renew(host: String, newGuid: String, names: PcNames) = 0
+            override fun updateNames(host: String, guid: String, names: PcNames) = 0
         }
         val d1 = run(p1, t, store, PcAccess.AUTO, authenticate = false, seen = seen).decision
         val d2 = run(p2, t, store, PcAccess.AUTO, authenticate = false, seen = seen).decision

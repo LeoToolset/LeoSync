@@ -196,6 +196,7 @@
     <string name="profile_pc_status_changed">Ein anderer PC hat geantwortet. Mit „Verbindung testen“ prüfen.</string>
     <string name="profile_pc_trust_title">Anderem PC vertrauen?</string>
     <string name="profile_pc_trust_body">Unter %1$s antwortet ein anderer PC als bisher. Nur fortfahren, wenn du den PC neu installiert oder ersetzt hast. Deine Anmeldedaten werden nur gesendet, wenn du dem neuen PC vertraust.</string>
+    <string name="profile_pc_trust_body_sent">Unter %1$s antwortet ein anderer PC als bisher, und die Verbindung ist nicht geschützt. Die Anmeldung wurde bereits an diesen PC gesendet. Nur fortfahren, wenn du den PC neu installiert oder ersetzt hast. Bist du unsicher, wähle „Nicht vertrauen“ und ändere das Passwort dieses Windows-Benutzers.</string>
     <string name="profile_pc_trust_yes">Neuem PC vertrauen</string>
     <string name="profile_pc_trust_no">Nicht vertrauen</string>
     <string name="profile_host_change_title">Anderen PC verwenden?</string>

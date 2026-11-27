@@ -1,7 +1,7 @@
 # Datenschutzerklärung – LeoSync
 
-**Stand:** 15. November 2026  
-**Version:** 1.2
+**Stand:** 26. November 2026  
+**Version:** 1.3
 
 Diese Datenschutzerklärung informiert darüber, welche Daten durch die Android-App LeoSync verarbeitet werden und wie mit diesen Daten umgegangen wird.
 
@@ -61,7 +61,7 @@ Bei der Übertragung von Originalfotos können deren ursprüngliche EXIF-Metadat
 
 ### 4.1 Keine Standortberechtigung, Erkennung des PCs
 
-LeoSync fragt den Standort des Geräts nicht ab und benötigt dafür keine Standortberechtigung. Der Name des WLANs (SSID) wird nicht gelesen. Den PC erkennt LeoSync an seiner Kennung (SMB-Server-Kennung), die geprüft wird, bevor Benutzername und Passwort gesendet werden.
+LeoSync fragt den Standort des Geräts nicht ab und benötigt dafür keine Standortberechtigung. Der Name des WLANs (SSID) wird nicht gelesen. Den PC erkennt LeoSync an seiner Kennung (SMB-Server-Kennung) und zusätzlich an seinem Rechnernamen (NetBIOS- und DNS-Name, den der PC beim Anmeldevorgang nennt). Beides wird geprüft, bevor die Anmeldung mit dem Passwort gesendet wird. Kennung und Rechnername speichert LeoSync lokal auf dem Gerät; sie sind auch in einer Sicherungsdatei enthalten, die der Nutzer selbst exportiert.
 
 Damit die App in unbekannten Netzen den Akku schont, speichert sie lokal auf dem Gerät einen technischen Fingerabdruck der Netze, in denen der PC sicher erkannt wurde (gebildet aus Netzwerkangaben wie Adresse des Routers, Adressbereich und Suchdomäne). Dieser Fingerabdruck verlässt das Gerät nicht, enthält weder Standort noch WLAN-Namen und kann in den Profileinstellungen mit «Vergessen» gelöscht werden.
 

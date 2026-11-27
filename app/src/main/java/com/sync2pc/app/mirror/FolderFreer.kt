@@ -7,7 +7,6 @@ import com.sync2pc.app.data.Profile
 import com.sync2pc.app.data.ProfileType
 import com.sync2pc.app.data.SyncDirection
 import com.sync2pc.app.smb.RemoteStore
-import com.sync2pc.app.smb.SmbSession
 import com.sync2pc.app.sync.FreeItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -31,7 +30,7 @@ object FolderFreer {
         val tree = tree(context, profile)
         val filter = FileFilter(profile.includePatterns, profile.excludePatterns)
         val skipTrash: (String) -> Boolean = {
-            MirrorEngine.isTrashDir(it)
+            MirrorEngine.isSkippedDir(it)
         }
         val states = AppDatabase.get(context).dao().mirrorStates(profile.id).associateBy { it.relPath }
         tree.listRecursive(skipTrash).filterKeys { filter.accepts(it) }.map { (rel, e) ->
@@ -92,8 +91,8 @@ object FolderFreer {
         onStart: () -> Unit = {},
         /** Fortschritt beim Lesen einer grossen Datei: (relativer Pfad, gelesene Bytes beider Seiten, Bytes gesamt) */
         onBytes: (String, Long, Long) -> Unit = { _, _, _ -> },
-        /** Öffnet die PC-Sitzung (Standard: echte SMB-Verbindung; in Tests ersetzbar, SYNC-20261111-163) */
-        openSession: (Profile) -> RemoteStore = { SmbSession.open(it, com.sync2pc.app.sync.PcAccess.USER) },
+        /** Öffnet die PC-Sitzung (Standard: echte SMB-Verbindung mit Laufwerksprüfung; in Tests ersetzbar, SYNC-20261111-163) */
+        openSession: (Profile) -> RemoteStore = { VolumeGate.openChecked(context, it, com.sync2pc.app.sync.PcAccess.USER) },
     ): Result = withContext(Dispatchers.IO) {
         MirrorLock.mutex.withLock {
             onStart() // Sperre erworben: ab jetzt läuft der Eingriff wirklich (0.11.10)
@@ -102,6 +101,7 @@ object FolderFreer {
             var rejected: String? = null
             val s = try { openSession(profile) }
                 catch (e: com.sync2pc.app.sync.PcIdentityException) { rejected = e.message; null }
+                catch (e: ShareHaltException) { rejected = e.message; null } // anderes Laufwerk: nichts löschen, kein Sync-Stand weg
                 catch (e: Exception) { null }
                 ?: return@withLock Result(0, 0, list.size, unreachable = rejected == null, rejectedMessage = rejected)
             var deleted = 0; var bytes = 0L; var kept = 0; var unreachable = false

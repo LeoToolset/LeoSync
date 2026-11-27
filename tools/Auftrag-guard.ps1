@@ -16,6 +16,15 @@
 #    Rollengrenzen innerhalb der Orte prueft der Waechter nicht (sie gelten trotzdem, CLAUDE.md 1).
 # 4. GitHub-Klon (Veroeffentlichungsordner): kein freigegebener Schreibort, direkte Schreibzugriffe fragen nach (3). Geschrieben
 #    wird dort nur ueber tools\sync_github.py; dessen echter Lauf (--ausfuehren) fragt immer beim Benutzer nach.
+# 7. DECISIONS.md / DECISIONS-intern.md (Benutzerentscheid 2026-11-27, alle Leo-Projekte): nie direkt aendern, nur ueber
+#    python tools\decisions.py. Edit/Write/MultiEdit/NotebookEdit auf diese Dateien -> Exit 2. PowerShell/Bash, die eine der
+#    Dateien nennen und schreiben (Schreibverb, Umleitung, open()/write()) -> Exit 2. Text in Anfuehrungszeichen von Aufrufen
+#    von decisions.py/Auftrag.ps1 (z. B. --text "... DECISIONS.md ...") zaehlt nicht, ein reiner Pfad in Anfuehrungszeichen schon.
+# 8. Kettenmodus (Benutzerentscheid 2026-11-27, Leo DEC-034, Leo\kettenlauf.md 4): Solange tools\Kette.ps1 eine gueltige
+#    Markierung gesetzt hat (hoechstens 12 h), lehnt der Waechter ab statt zu fragen (Exit 2): PowerShell/Bash ohne
+#    tool_input.timeout (run_in_background frei), AskUserQuestion, mcp__ccd_turn__wrap_up mit ask oder actions, und jede
+#    Stelle, die sonst nachfragt (Schreiborte, coordination, sync_github --ausfuehren). Ohne Markierung unveraendert.
+#    Der Hook braucht dafuer auch die Matcher AskUserQuestion und mcp__ccd_turn__wrap_up (.claude/settings.json).
 # Lesen bleibt frei. Ein Fehler im Waechter blockiert nie (Exit 0).
 # Grenze: haelt Versehen auf, keine absichtliche Umgehung. Reines ASCII (PowerShell 5.1).
 # Selbsttest: tools\Auftrag-guard-Selbsttest.ps1
@@ -58,6 +67,8 @@ function Stop-AliasKonflikt($treffer) {
     exit 2
 }
 function Send-GuardFrage([string]$grund) {
+    # Kettenmodus: keine Rueckfrage (der Benutzer ist abwesend), sondern Ablehnung mit demselben Grund
+    if ($script:Kette) { Stop-GuardKette ('der Waechter wuerde nachfragen: ' + $grund) }
     $o = [ordered]@{ hookSpecificOutput = [ordered]@{
             hookEventName            = 'PreToolUse'
             permissionDecision       = 'ask'
@@ -79,6 +90,49 @@ function Resolve-GuardPfad([string]$p, [string]$cwd) {
     }
     catch { return $null }
 }
+# 6. Temp-Ordner (Benutzerentscheid 2026-11-27): Skripte dort blockiert bzw. verschiebt der Virenschutz in Quarantaene.
+#    Skripte (.ps1 .psm1 .py .bat .cmd .js .vbs) im Temp-Ordner anlegen oder ausfuehren -> Exit 2 mit Hinweis auf <Projekt>\tmp\.
+#    Datendateien im Temp-Ordner bleiben frei.
+$script:TempOrte = New-Object System.Collections.Generic.List[string]
+foreach ($o in @('C:\Users\<Benutzer>\AppData\Local\Temp', (Join-Path $env:LOCALAPPDATA 'Temp'), [IO.Path]::GetTempPath(), $env:TMP, $env:TEMP)) {
+    if ($o) { try { $f = [IO.Path]::GetFullPath($o).TrimEnd('\').ToLowerInvariant(); if (-not $script:TempOrte.Contains($f)) { [void]$script:TempOrte.Add($f) } } catch {} }
+}
+$script:SkriptEndung = '\.(ps1|psm1|py|bat|cmd|js|vbs)$'
+function Test-GuardTemp([string]$voll) {
+    $v = $voll.ToLowerInvariant()
+    foreach ($t in $script:TempOrte) { if ($v -eq $t -or $v.StartsWith($t + '\')) { return $true } }
+    return $false
+}
+function Test-GuardTempSkript([string]$cmd) {
+    $t = $cmd
+    foreach ($n in @('TMP', 'TEMP', 'LOCALAPPDATA')) {
+        $w = [Environment]::GetEnvironmentVariable($n)
+        if ($w) { $t = [regex]::Replace($t, '(?i)\$\{?env:' + $n + '\}?|%' + $n + '%', $w.Replace('$', '$$')) }
+    }
+    $t = [regex]::Replace($t, '(?i)\[(System\.)?IO\.Path\]::GetTempPath\(\)', [IO.Path]::GetTempPath().TrimEnd('\').Replace('$', '$$'))
+    $t = $t.Replace('/', '\')
+    $t = [regex]::Replace($t, '(?i)(^|[\s"''=(])\\([a-z])\\', '$1$2:\')
+    foreach ($r in $script:TempOrte) {
+        if ($t -match ('(?i)' + [regex]::Escape($r) + '\\[^\s"''|;<>]*\.(ps1|psm1|py|bat|cmd|js|vbs)(?![\w.])')) { return $true }
+    }
+    return $false
+}
+# 7. DECISIONS-Dateien
+$script:DecDatei = '(?i)(^|[\\/\s"''=(])DECISIONS(-intern)?\.md\b'
+$script:DecMeldung = 'Abgelehnt (Benutzerentscheid 2026-11-27): DECISIONS.md und DECISIONS-intern.md nie direkt aendern, nur ueber python tools\decisions.py (Befehle: python tools\decisions.py -h). Fehlt eine Funktion, decisions.py erweitern (mit Selbsttest), nicht die Datei bearbeiten.'
+function Test-GuardDecSchreibt([string]$cmd, $verben) {
+    $t = $cmd
+    if ($cmd -match '(?i)(decisions\.py|Auftrag\.ps1)' -and -not (Test-AusfuehrtText $cmd)) {
+        # Fliesstext in Anfuehrungszeichen faellt weg; ein reiner Pfad auf eine DECISIONS-Datei bleibt
+        $t = [regex]::Replace($cmd, '(?s)@''.*?''@|@".*?"@|''[^'']*''|"(?:[^"`]|`.)*"', [Text.RegularExpressions.MatchEvaluator] {
+                param($m) if ($m.Value -match '^["'']?[^\s"'']*DECISIONS(-intern)?\.md["'']?$') { $m.Value } else { "''" } })
+    }
+    if ($t -notmatch $script:DecDatei) { return $false }
+    foreach ($v in ($verben + @('(?i)(\bopen\s*\(|\.write(_text|_bytes|lines)?\s*\(|\bos\.(replace|rename|remove|unlink)\b|\bshutil\.|\bperl\s+-[a-z]*i)'))) {
+        if ($t -match $v) { return $true }
+    }
+    return $false
+}
 function Test-GuardOrt([string]$voll, $liste) {
     foreach ($o in $liste) {
         if ($voll.Equals($o, [StringComparison]::OrdinalIgnoreCase) -or $voll.StartsWith($o + '\', [StringComparison]::OrdinalIgnoreCase)) { return $true }
@@ -86,20 +140,67 @@ function Test-GuardOrt([string]$voll, $liste) {
     return $false
 }
 
+# 8. Kettenmodus: gueltige Markierung von tools\Kette.ps1 (Leo\tmp\kette\aktiv.json; Leo-Ordner = erster Ordner ab dem
+#    Projekt aufwaerts mit projekte.json; Selbsttests: $env:LEO_KETTE_DIR). Gueltig nur bis zum Ablauf, hoechstens 12 h.
+$script:Kette = $null
+function Get-GuardKette([string]$start) {
+    try {
+        $d = $env:LEO_KETTE_DIR
+        if (-not $d) {
+            $leo = $null; $p = $start
+            for ($i = 0; $i -lt 3 -and $p; $i++) {
+                if (Test-Path -LiteralPath (Join-Path $p 'projekte.json')) { $leo = $p; break }
+                $p = Split-Path -Parent $p
+            }
+            if (-not $leo) { return $null }
+            $d = Join-Path $leo 'tmp\kette'
+        }
+        $f = Join-Path $d 'aktiv.json'
+        if (-not (Test-Path -LiteralPath $f)) { return $null }
+        $k = [IO.File]::ReadAllText($f) | ConvertFrom-Json
+        $ab = $k.Ablauf
+        if ($ab -isnot [datetime]) { $ab = [DateTime]::Parse([string]$ab, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind) }
+        $ab = $ab.ToUniversalTime()
+        if ($ab -le [DateTime]::UtcNow -or $ab -gt [DateTime]::UtcNow.AddHours(12.1)) { return $null }
+        return $k
+    }
+    catch { return $null }
+}
+function Stop-GuardKette([string]$grund) {
+    [Console]::Error.WriteLine('Abgelehnt (Kettenlauf ' + [string]$script:Kette.Id + ', Leo\kettenlauf.md): ' + $grund +
+        '. Der Benutzer ist abwesend: anderen erlaubten Weg waehlen oder im Auftrag bzw. Bericht vormerken, nie umgehen.')
+    exit 2
+}
+
 try {
     $tool = [string]$j.tool_name
     $ti = $j.tool_input
     $root = Split-Path -Parent $PSScriptRoot
+    $TempMeldung = 'Abgelehnt (Virenschutz, Benutzerentscheid 2026-11-27): Skripte (.ps1, .py, .bat, .cmd, .js, .vbs) nicht im Temp-Ordner (%TMP%, %TEMP%) anlegen oder ausfuehren - der Virenschutz blockiert sie dort teils oder verschiebt sie in Quarantaene. Stattdessen im Projekt unter ' + $root + '\tmp\ arbeiten (in .gitignore ausgeschlossen). Datendateien (z. B. -Eingabe fuer Auftrag.ps1) duerfen im Temp-Ordner bleiben.'
     $base = [IO.Path]::GetFullPath((Join-Path $root 'coordination')).TrimEnd('\')
     $cwd = [string]$j.cwd; if (-not $cwd) { $cwd = $root }
+
+    # 8. Kettenmodus (Benutzerentscheid 2026-11-27, Leo DEC-034): ablehnen statt fragen, solange die Markierung gilt
+    $script:Kette = Get-GuardKette $root
+    if ($script:Kette) {
+        if ($tool -eq 'AskUserQuestion') { Stop-GuardKette 'keine Rueckfragen an den Benutzer (AskUserQuestion)' }
+        if ($tool -eq 'mcp__ccd_turn__wrap_up' -and ($ti.ask -or ($ti.actions -and @($ti.actions).Count -gt 0))) {
+            Stop-GuardKette 'Abschluss ohne Frage und ohne Knoepfe (ask und actions weglassen), Offenes vormerken'
+        }
+        if (@('PowerShell', 'Bash') -contains $tool -and -not $ti.run_in_background -and -not $ti.timeout) {
+            Stop-GuardKette 'Shell-Befehl ohne Zeitlimit: Parameter timeout setzen oder lange Laeufe mit run_in_background starten'
+        }
+    }
 
     # Freigegebene Schreiborte (CLAUDE.md 1, Tabelle Schreibrechte; Aenderung nur mit dem Regelwerk)
     $memName = $root -replace '[:\\/]', '-'      # C:\Users\x\Leo\LeoSync -> C--Users-x-Leo-LeoSync (Ordnername von Claude Code)
     $Orte = New-Object System.Collections.Generic.List[string]
+    $produktName = Split-Path -Leaf $root                # Projektordner = Produktname (LeoSync)
     foreach ($o in @(
             $root,                                                                  # Projektordner (Rollengrenzen: CLAUDE.md 1)
-            'D:\testsync', 'X:\testsync', 'X:\testfotos',                           # Testordner UX/QA (testfotos: Ziel Foto-Profil)
-            (Join-Path $env:LOCALAPPDATA 'LeoSyncTestShare'),                       # venv SMB-Testserver (QA)
+            ('D:\testsync\' + $produktName), ('X:\testsync\' + $produktName), ('X:\testfotos\' + $produktName), # Testordner UX/QA, nur eigener Unterordner (Leo DEC-033)
+            (Join-Path $env:LOCALAPPDATA 'LeoTestShare'),                           # venv SMB-Testserver (QA, gemeinsam fuer alle Produkte)
+            (Join-Path $env:LOCALAPPDATA 'LeoSyncTestShare'),                       # bisheriges venv SMB-Testserver (Uebergang)
             'C:\Users\<Benutzer>\AppData\Local\Temp', (Join-Path $env:LOCALAPPDATA 'Temp'), # Temp fest (TMP kann im Hook auf einen Unterordner zeigen)
             [IO.Path]::GetTempPath(), $env:TMP, $env:TEMP,                          # %TMP% inkl. Scratchpad
             'C:\Users\<Benutzer>\Documents\GitHub\leotoolset.github.io\.claude\tasks.md', # Website-Auftraege (Documentation)
@@ -107,7 +208,7 @@ try {
             (Join-Path $env:USERPROFILE '.claude\plans'))) {                        # Plaene von Claude Code
         if ($o) { try { [void]$Orte.Add([IO.Path]::GetFullPath($o).TrimEnd('\')) } catch {} }
     }
-    $OrtHinweis = 'Freigegeben sind: Projektordner, D:\testsync, X:\testsync, X:\testfotos, %LOCALAPPDATA%\LeoSyncTestShare, %TMP%, Website-tasks.md, Memory/Plaene von Claude Code (CLAUDE.md 1). Nur zulassen, wenn der Auftrag diesen Ort wirklich braucht.'
+    $OrtHinweis = 'Freigegeben sind: Projektordner, D:\testsync\' + $produktName + ', X:\testsync\' + $produktName + ', X:\testfotos\' + $produktName + ' (je Produkt eigener Unterordner), %LOCALAPPDATA%\LeoTestShare (bis zu dessen Einrichtung LeoSyncTestShare), %TMP%, Website-tasks.md, Memory/Plaene von Claude Code (CLAUDE.md 1). Nur zulassen, wenn der Auftrag diesen Ort wirklich braucht.'
 
     if (@('Edit', 'Write', 'MultiEdit', 'NotebookEdit') -contains $tool) {
         $p = [string]$ti.file_path
@@ -120,9 +221,17 @@ try {
             if ($tool -eq 'MultiEdit' -and $ti.edits) { $code = (@($ti.edits | ForEach-Object { [string]$_.new_string }) -join "`n") }
             $k = Get-AliasKonflikt $code
             if ($k.Count -gt 0) { Stop-AliasKonflikt $k }
+            if ($p -notmatch '(?i)(navigiere\.ps1|Selbsttest\.ps1)$' -and $code -match '(?i)\binput\s+tap\b' -and $code -notmatch '#\s*manuell\s*:') {
+                [Console]::Error.WriteLine('Abgelehnt (CLAUDE.md 8, Blind navigieren): zuerst tools\navigiere.ps1 -Ziel "<Fenster>" verwenden (eine Ergebniszeile). Direktes input tap nur mit Vermerk ''# manuell: <Grund>'' im Befehl bzw. Skript (z. B. Weg fehlt noch, Pruefung am Element); danach das Wegnetz ergaenzen (navigation.md Regel 10). uiautomator dump fuer Textpruefungen ist frei.')
+                exit 2
+            }
         }
         $full = Resolve-GuardPfad $p $cwd
         if (-not $full) { exit 0 }
+        # 6. Skripte im Temp-Ordner (Virenschutz)
+        if ($full -match $script:SkriptEndung -and (Test-GuardTemp $full)) { [Console]::Error.WriteLine($TempMeldung); exit 2 }
+        # 7. DECISIONS-Dateien nur ueber decisions.py
+        if ((Split-Path -Leaf $full) -match '^(?i)DECISIONS(-intern)?\.md$') { [Console]::Error.WriteLine($script:DecMeldung); exit 2 }
         # 2. coordination/
         if ($full.StartsWith($base + '\', [StringComparison]::OrdinalIgnoreCase)) {
             $rel = $full.Substring($base.Length + 1)
@@ -166,9 +275,19 @@ try {
         }
         # 4. GitHub-Klon (CLAUDE.md 1, Rolle Release): Der echte Lauf von tools\sync_github.py (--ausfuehren) schreibt in den
         #    Veroeffentlichungsordner. Er fragt immer beim Benutzer nach; der Probelauf (ohne --ausfuehren) aendert nichts und ist frei.
-        if ($cmd -match '(?i)sync_github\.py' -and $cmd -match '(?i)--ausf(ue|ü)hren') {
+        if ($cmd -match '(?i)sync_github\.py' -and $cmd -match '(?i)--ausf(ue|\u00FC)hren') {
             Send-GuardFrage ('tools\sync_github.py --ausfuehren schreibt in den GitHub-Klon (Veroeffentlichungsordner). Nur zulassen, wenn du genau ' +
                 'diesem Probelauf zugestimmt hast (Rolle Release, CLAUDE.md 1).')
+        }
+        # 6. Skripte im Temp-Ordner anlegen oder ausfuehren (Virenschutz)
+        if (Test-GuardTempSkript $cmd) { [Console]::Error.WriteLine($TempMeldung); exit 2 }
+        # 7. DECISIONS-Dateien nur ueber decisions.py
+        if (Test-GuardDecSchreibt $cmd $verben) { [Console]::Error.WriteLine($script:DecMeldung); exit 2 }
+        # 5. Navigation (CLAUDE.md 8, Benutzerentscheid 2026-11-27): direkte Taps nur mit Vermerk '# manuell: <Grund>',
+        #    sonst tools\navigiere.ps1. Blockiert ohne Rueckfrage an den Benutzer (Meldung an den Chat).
+        if ($cmd -match '(?i)\binput\s+tap\b' -and $cmd -notmatch '(?i)(navigiere(-Selbsttest)?\.ps1|Auftrag(-Selbsttest|-guard-Selbsttest)?\.ps1|decisions\.py)' -and $cmd -notmatch '#\s*manuell\s*:') {
+            [Console]::Error.WriteLine('Abgelehnt (CLAUDE.md 8, Blind navigieren): zuerst tools\navigiere.ps1 -Ziel "<Fenster>" verwenden (eine Ergebniszeile). Direktes input tap nur mit Vermerk ''# manuell: <Grund>'' im Befehl bzw. Skript (z. B. Weg fehlt noch, Pruefung am Element); danach das Wegnetz ergaenzen (navigation.md Regel 10). uiautomator dump fuer Textpruefungen ist frei.')
+            exit 2
         }
         if (-not $schreibt) { exit 0 }
 

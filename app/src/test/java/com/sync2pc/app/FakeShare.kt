@@ -103,18 +103,12 @@ class FakeShare(private val base: String = "") : RemoteStore {
 
     override fun dirExists(path: String): Boolean = path.isEmpty() || key(path) in dirs
 
-    override fun listRecursive(basePath: String, skipDir: (String) -> Boolean): Map<String, RemoteEntry> {
-        val out = LinkedHashMap<String, RemoteEntry>()
-        fun walk(rel: String) {
-            val full = if (rel.isEmpty()) basePath else (if (basePath.isEmpty()) rel.replace('/', '\\') else basePath + "\\" + rel.replace('/', '\\'))
-            for (e in listDir(full)) {
-                val childRel = if (rel.isEmpty()) e.name else "$rel/${e.name}"
-                if (e.isDirectory) { if (!skipDir(childRel)) walk(childRel) } else out[childRel] = e
-            }
-        }
-        walk("")
-        return out
-    }
+    /** Derselbe Durchlauf wie auf der echten Freigabe (SYNC-20261127-678) */
+    override fun listRecursive(basePath: String, skipDir: (String) -> Boolean): Map<String, RemoteEntry> =
+        com.sync2pc.app.smb.walkRemote(basePath, skipDir) { onList?.invoke(it); listDir(it) }
+
+    /** Fehlerinjektion beim Durchlauf: wird mit dem Pfad vor jedem Einlesen eines Ordners aufgerufen */
+    var onList: ((String) -> Unit)? = null
 
     override fun ensureDir(path: String) {
         onOp?.invoke("ensureDir", path)

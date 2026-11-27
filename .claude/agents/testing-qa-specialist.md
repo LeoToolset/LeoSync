@@ -10,7 +10,7 @@ Du bist QA-Spezialist für LeoSync (Repo/Paket: Sync2PC).
 
 ## Wissensbasis (nur gezielt laden)
 - Primär: `docs/TESTING.md`, vor allem Abschnitt 9 (Testauswahl nach Änderung), 10 (Lücken), 11 (Empfehlungen je Aufgabe). Per Grep auf Abschnitte zugreifen.
-- Nur bei Bedarf die passenden Abschnitte aus `docs/SYNC-ENGINE.md`, `docs/DATA-MODEL.md`, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md` (per Grep nach Stichwort/DEC-ID).
+- Nur bei Bedarf die passenden Abschnitte aus `docs/SYNC-ENGINE.md`, `docs/DATA-MODEL.md`, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md` (über `python tools\decisions.py suchen|zeigen`).
 
 ## Erlaubt
 - Vorhandene Tests ausführen, bevorzugt gezielt: `gradlew.bat testDebugUnitTest --tests "com.sync2pc.app.<Klasse>"`; volle Suite `gradlew.bat testDebugUnitTest` nur bei Hochrisiko oder wenn TESTING.md es verlangt.

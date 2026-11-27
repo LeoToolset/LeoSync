@@ -190,7 +190,7 @@ def main():
         n = len(small)
         interval = round(((END - START + 1) * 1000 / 24) / n)
         imgs = '\n'.join('    <ImageView android:layout_width="match_parent" android:layout_height="match_parent" '
-                         f'android:scaleType="fitCenter" android:src="@drawable/anim_dog_{i:02d}" />' for i in range(1, n + 1))
+                         f'android:scaleType="fitCenter" android:src="@drawable/notif_dog_{i:02d}" />' for i in range(1, n + 1))
         xml = f'''<?xml version="1.0" encoding="utf-8"?>
 <!-- Laufender Hund - feste Quell-Assets (eingefroren seit SYNC-20261109-066), NICHT vom Build erzeugt.
      Einmal-Export: tools/export-anim-frames.py ({n} Bilder, {interval} ms je Bild).
@@ -206,6 +206,7 @@ def main():
         with open(os.path.join(layout_dir, 'notif_dog_flipper.xml'), 'w', encoding='utf-8', newline='') as fh:
             fh.write(xml)
         print(f'{n} Animationsbilder ({args.size} px, {interval} ms) erzeugt in {out_dir}')
+        print('Danach ausfuehren: python tools/export-notif-frames.py (Kopien fuer die Benachrichtigung)')
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

@@ -28,6 +28,15 @@ class ImportTrustTest {
         assertEquals(o.smbPath, r.smbPath); assertEquals(o.smbUser, r.smbUser); assertEquals(o.id, r.id)
     }
 
+    // SYNC-20261126-627: Rechnernamen folgen dem Vertrauen in die Kennung
+    @Test fun pcNamesAreKeptOnlyFromVerifiedFile() {
+        val o = p().copy(pcName = "PC-LEO", pcDnsName = "pc-leo.fritz.box")
+        assertEquals(o, ImportTrust.applyPcTrust(o, verified = true))
+        val r = ImportTrust.applyPcTrust(o, verified = false)
+        assertEquals("", r.pcName); assertEquals("", r.pcDnsName)
+        assertEquals(o.copy(pcGuid = "", pcGuidHost = "", pcName = "", pcDnsName = ""), r)
+    }
+
     @Test fun pcKnownOnlyWithIdForTheHostOfThePath() {
         assertTrue(ImportTrust.pcKnown(p()))
         assertFalse(ImportTrust.pcKnown(p(g = "", gh = "")))

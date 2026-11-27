@@ -17,4 +17,7 @@ class ProfileStatusIconsTest {
     @Test fun pcOnly() = assertEquals(listOf(P), ProfileStatusIcons.visible(true, false))
     @Test fun encryptedOnly() = assertEquals(listOf(E), ProfileStatusIcons.visible(false, true))
     @Test fun pcAndEncrypted() = assertEquals(listOf(P, E), ProfileStatusIcons.visible(true, true))
+
+    // SYNC-20261126-617: deaktiviertes Profil zeigt keine Symbole
+    @Test fun disabledProfileShowsNoIcons() = assertEquals(emptyList<ProfileIcon>(), ProfileStatusIcons.visible(true, true, enabled = false))
 }

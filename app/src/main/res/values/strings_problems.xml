@@ -13,6 +13,7 @@
     <string name="prob_title_share_missing">Share not found</string>
     <string name="prob_title_access_unencrypted">Share requires encryption</string>
     <string name="prob_title_pc_full">PC storage full</string>
+    <string name="prob_title_write_denied">No write permission on the PC</string>
     <string name="prob_title_phone_full">Phone storage full</string>
     <string name="prob_title_media_access">Access to photos and videos missing</string>
     <string name="msg_grant_access">Allow access</string>

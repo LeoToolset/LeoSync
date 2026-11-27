@@ -44,6 +44,15 @@ class MoveHostDaoTest {
         assertEquals("\\\\10.0.0.6\\Fotos" to "10.0.0.6", get(other).let { it.smbPath to it.pcGuidHost })
     }
 
+    /** SYNC-20261126-627: die Rechnernamen wandern unverändert mit */
+    @Test fun keepsPcNames() = runBlocking {
+        val id = db.dao().insertProfile(
+            Profile(name = "n", smbPath = "\\\\10.0.0.5\\Fotos", pcGuid = guid, pcGuidHost = "10.0.0.5", pcName = "PC-LEO", pcDnsName = "pc-leo.local")
+        )
+        assertEquals(1, db.dao().moveHost("10.0.0.5", guid, "10.0.0.9").size)
+        assertEquals("PC-LEO" to "pc-leo.local", get(id).let { it.pcName to it.pcDnsName })
+    }
+
     /** Scheitert das Schreiben beim zweiten Profil, bleibt auch das erste unverändert */
     @Test fun failureRollsBackAllProfiles() = runBlocking {
         val a = insert("a", "\\\\10.0.0.5\\Fotos"); val b = insert("b", "\\\\10.0.0.5\\Dok")

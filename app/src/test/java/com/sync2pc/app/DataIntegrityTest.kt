@@ -187,6 +187,25 @@ class DataIntegrityTest {
         assertTrue(v is CopyVerdict.Ok)
     }
 
+    /** SYNC-20261126-639: anderes Laufwerk = nichts löschen und nichts zurücksetzen, auch wenn vorher «fehlt» feststand */
+    @Test fun r1_anderesLaufwerk_nichtLoeschen_nichtZuruecksetzen() {
+        val leer = FakeShare("Fotos")
+        val v = DeletionManager.verifyCopies(listOf(row(1), row(2)), { "H" }) { id ->
+            if (id == 1L) leer else throw com.sync2pc.app.mirror.VolumeChangedException(
+                com.sync2pc.app.mirror.Guard(id, com.sync2pc.app.mirror.GuardKind.VOLUME_CHANGED), "Zwei")
+        }
+        assertEquals("Zwei", (v as CopyVerdict.Halted).halt.profileName)
+    }
+
+    /** SYNC-20261126-644: Zielordner fehlt = angehalten, nie «Kopie fehlt» (keine Zeile wird entfernt) */
+    @Test fun r1_zielordnerFehlt_angehalten_nichtKopieFehlt() {
+        val v = DeletionManager.verifyCopies(listOf(row(1)), { "H" }) { id ->
+            throw com.sync2pc.app.mirror.TargetMissingException(
+                com.sync2pc.app.mirror.Guard(id, com.sync2pc.app.mirror.GuardKind.REMOTE_MISSING), "Fotos")
+        }
+        assertTrue(v is CopyVerdict.Halted)
+    }
+
     @Test fun r1_kopieFehlt_nichtLoeschen_zeilenZuruecksetzen() {
         val share = FakeShare("Fotos")  // leer
         val v = DeletionManager.verifyCopies(listOf(row(1)), { "H" }, shares(1L to share))

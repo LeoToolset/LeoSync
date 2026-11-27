@@ -40,13 +40,14 @@ fun isPendingOrTrashed(e: Throwable): Boolean =
  * Der technische Text ([shortError]) bleibt im Verlauf (aufklappen) und in der Diagnose.
  */
 fun friendlyError(e: Throwable): String? =
-    pcIdentityOf(e)?.message ?: encryptionOf(e)?.message ?: pausedOf(e)?.message ?: friendlyErrorId(e)?.let { com.sync2pc.app.l10n.str(it) }
+    pcIdentityOf(e)?.message ?: encryptionOf(e)?.message ?: pausedOf(e)?.message ?: folderDeniedOf(e)?.message ?: friendlyErrorId(e)?.let { com.sync2pc.app.l10n.str(it) }
 
 /** Als Kennung (Verlauf, 0.12.0): verständlicher Text in der aktiven Sprache, sonst der technische Text wörtlich */
 fun userErrorMsg(e: Throwable): com.sync2pc.app.l10n.Msg =
     pcIdentityOf(e)?.toMsg()
         ?: encryptionOf(e)?.toMsg()
         ?: pausedOf(e)?.toMsg()
+        ?: folderDeniedOf(e)?.toMsg()
         ?: friendlyErrorId(e)?.let { com.sync2pc.app.l10n.Msg.of(it) } ?: com.sync2pc.app.l10n.Msg.lit(shortError(e))
 
 /** "PC nicht sicher erkannt" (Text mit Host als Argument, deshalb ausserhalb von [friendlyErrorId]) */
@@ -57,6 +58,11 @@ private fun pcIdentityOf(e: Throwable): PcIdentityException? =
 private fun pausedOf(e: Throwable): com.sync2pc.app.smb.SmbLoginPausedException? =
     generateSequence(e) { t -> t.cause?.takeIf { it !== t } }.take(9)
         .firstOrNull { it is com.sync2pc.app.smb.SmbLoginPausedException } as? com.sync2pc.app.smb.SmbLoginPausedException
+
+/** «Kein Zugriff auf den Ordner …» beim Einlesen der Freigabe (SYNC-20261127-678; Text mit Ordner als Argument) */
+private fun folderDeniedOf(e: Throwable): com.sync2pc.app.smb.SmbFolderDeniedException? =
+    generateSequence(e) { t -> t.cause?.takeIf { it !== t } }.take(9)
+        .firstOrNull { it is com.sync2pc.app.smb.SmbFolderDeniedException } as? com.sync2pc.app.smb.SmbFolderDeniedException
 
 /** Ist die Ursache «Verschlüsselung erforderlich, aber nicht verfügbar»? (SYNC-20261111-172) */
 fun isEncryptionUnavailable(e: Throwable): Boolean =
@@ -76,6 +82,8 @@ internal fun friendlyErrorId(e: Throwable): Int? {
     val text = chain.joinToString(" | ") { "${it.javaClass.name} ${it.message.orEmpty()}" }
     fun has(vararg keys: String) = keys.any { text.contains(it, ignoreCase = true) }
     val id = when {
+        chain.any { it is PcWriteDeniedException && !it.afterChanges } -> com.sync2pc.app.R.string.err_pc_write_denied
+        chain.any { it is PcWriteDeniedException } -> com.sync2pc.app.R.string.err_pc_write_denied_after_changes
         has("STATUS_LOGON_FAILURE", "STATUS_WRONG_PASSWORD", "STATUS_ACCOUNT_RESTRICTION",
             "STATUS_ACCOUNT_LOCKED_OUT", "STATUS_PASSWORD_EXPIRED", "STATUS_ACCOUNT_DISABLED") ->
             com.sync2pc.app.R.string.err_friendly_login
@@ -125,10 +133,23 @@ internal fun fileErrorId(e: Throwable): Int? {
     return id
 }
 
+/**
+ * [shortError] für den Verlauf (SYNC-20261127-660): Stammt der Text aus den Sprachdateien, wird seine Kennung gespeichert, damit
+ * er nach einem Sprachwechsel mitzieht; sonst der technische Text wörtlich. Nie [shortError] als Argument einer Meldung
+ * verwenden, wenn die Ausnahme einen übersetzten Text tragen kann.
+ */
+fun shortErrorMsg(e: Throwable): com.sync2pc.app.l10n.Msg {
+    encryptionOf(e)?.let { return it.toMsg() }
+    if (e is com.sync2pc.app.mirror.ShareHaltException) return com.sync2pc.app.l10n.Msg.of(e.textId, e.profileName)
+    if (e is PcWriteDeniedException) return e.toMsg()
+    return pcIdentityOf(e)?.toMsg() ?: pausedOf(e)?.toMsg() ?: folderDeniedOf(e)?.toMsg() ?: com.sync2pc.app.l10n.Msg.lit(shortError(e))
+}
+
 /** Kurze, lesbare Fehlermeldung: innerste Ursache statt der ganzen Kette */
 fun shortError(e: Throwable): String {
     // Nie als rohe Ausnahme anzeigen (SYNC-20261111-144): auch die technische Kurzform ist der verständliche Text
     encryptionOf(e)?.let { return it.message }
+    if (e is com.sync2pc.app.mirror.ShareHaltException || e is PcWriteDeniedException) return e.message.orEmpty()
     var root: Throwable = e
     var depth = 0
     while (root.cause != null && root.cause !== root && depth < 8) { root = root.cause!!; depth++ }

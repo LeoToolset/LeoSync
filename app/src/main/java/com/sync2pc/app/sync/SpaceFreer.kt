@@ -11,9 +11,10 @@ import com.sync2pc.app.data.FolderLayout
 import com.sync2pc.app.data.Profile
 import com.sync2pc.app.data.ProfileType
 import com.sync2pc.app.data.SyncedFile
+import com.sync2pc.app.mirror.ShareHaltException
+import com.sync2pc.app.mirror.VolumeGate
 import com.sync2pc.app.smb.RemoteEntry
 import com.sync2pc.app.smb.RemoteFiles
-import com.sync2pc.app.smb.SmbSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -58,6 +59,10 @@ object SpaceFreer {
         val rejected: List<String> = emptyList(),
         /** Seit dem Auflisten auf dem Handy geändert (Grösse/Datum) – bleiben auf dem Handy (SYNC-20261111-205) */
         val changed: Int = 0,
+        /** Angehaltene Profile (anderes Laufwerk -639, Zielordner fehlt -644): nichts geprüft, nichts freigegeben */
+        val halted: List<HaltNote> = emptyList(),
+        /** Wie [rejected], aber die Anmeldung war schon gesendet (ungeschützte Sitzung verworfen, SYNC-20261127-652) */
+        val rejectedAfterLogin: List<String> = emptyList(),
     )
 
     private data class Media(
@@ -154,16 +159,23 @@ object SpaceFreer {
         val ok = HashSet<String>()
         val unreachable = ArrayList<String>()
         val rejected = ArrayList<String>()
+        val rejectedAfterLogin = ArrayList<String>()
+        val halted = ArrayList<HaltNote>()
         var done = 0
+        var notChecked = 0 // angehalten: nie als «nicht auf dem PC gefunden» zählen
         for ((profileId, list) in candidates.groupBy { it.profileId }) {
             val profile = profiles[profileId]
             var notRecognised = false
-            val session = try { profile?.let { SmbSession.open(it, PcAccess.USER) } }
-                catch (e: PcIdentityException) { notRecognised = true; null }   // anderer PC: keine Anmeldung, nichts geprüft
+            var loginSent = false
+            var haltTextId = 0
+            val session = try { profile?.let { VolumeGate.openChecked(context, it, PcAccess.USER) } }
+                catch (e: PcIdentityException) { notRecognised = true; loginSent = e.afterLogin; null }   // anderer PC: nichts geprüft
+                catch (e: ShareHaltException) { haltTextId = e.textId; null } // angehalten: nichts freigeben
                 catch (e: Exception) { null }
             if (session == null) {
                 val label = profile?.name ?: com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.space_profile_id, profileId)
-                if (notRecognised) rejected += label else unreachable += label
+                if (haltTextId != 0) { halted += HaltNote(haltTextId, label); notChecked += list.size }
+                else if (notRecognised) (if (loginSent) rejectedAfterLogin else rejected) += label else unreachable += label
                 done += list.size; onProgress(done, candidates.size)
                 continue
             }
@@ -189,7 +201,8 @@ object SpaceFreer {
         val onPc = wholeGroups(candidates, { it.group }) { it.sourceKey in ok }
         // Direkt vor dem Papierkorb-Antrag: seit dem Auflisten bearbeitete Fotos bleiben (SYNC-20261111-205)
         val (confirmed, changed) = recheckUnchanged(context, onPc)
-        VerifyResult(confirmed, candidates.size - onPc.size, unreachable, rejected, changed)
+        val missing = (candidates.size - onPc.size - notChecked).coerceAtLeast(0)
+        VerifyResult(confirmed, missing, unreachable, rejected, changed, halted, rejectedAfterLogin)
     }
 
     /** Systemdialog-Anfragen "In den Papierkorb" (Android 11+), höchstens 500 Dateien je Anfrage */
@@ -309,6 +322,9 @@ object SpaceFreer {
  * Monats ([existsElsewhere], vorlagenunabhängig über [MonthFolderSearch.related], SYNC-20261109-084).
  */
 internal class RemoteFinder(private val s: RemoteFiles) {
+    /** Systemordner des NAS bzw. von Windows nie durchsuchen (SYNC-20261127-678); nicht gefunden heisst: Datei bleibt auf dem Handy */
+    private fun isNasDir(name: String) = com.sync2pc.app.mirror.NasSystemDirs.isSystemDir(name)
+
     private val dirListings = HashMap<String, List<String>>()
     private val fileListings = HashMap<String, Map<String, RemoteEntry>>()
 
@@ -359,7 +375,7 @@ internal class RemoteFinder(private val s: RemoteFiles) {
             val folders = MonthFolderSearch.related(month) { rel ->
                 dirListings.getOrPut("${loc.yearPath}\\$rel".lowercase()) {
                     val p = if (rel.isEmpty()) loc.yearPath else "${loc.yearPath}\\$rel"
-                    s.listDir(p).filter { it.isDirectory }.map { it.name }
+                    s.listDir(p).filter { it.isDirectory && !isNasDir(it.name) }.map { it.name }
                 }
             }
             // Mit Zusatzebenen: jeder Ordner und seine Unterordner bis zur Tiefe der Schalter (Datei kann unter anderer Quelle/Typ liegen)
@@ -368,7 +384,7 @@ internal class RemoteFinder(private val s: RemoteFiles) {
                 withExtras.putIfAbsent(rel.lowercase(), rel)
                 if (depth <= 0) return
                 val full = "${loc.yearPath}\\$rel"
-                val subs = dirListings.getOrPut(full.lowercase()) { s.listDir(full).filter { it.isDirectory }.map { it.name } }
+                val subs = dirListings.getOrPut(full.lowercase()) { s.listDir(full).filter { it.isDirectory && !isNasDir(it.name) }.map { it.name } }
                 for (sub in subs) expand("$rel\\$sub", depth - 1)
             }
             for (rel in folders) expand(rel, extraDepth)
@@ -406,7 +422,7 @@ internal class RemoteFinder(private val s: RemoteFiles) {
         val ownDir = segs.dropLast(1).joinToString("\\")
         val name = segs.last()
         fun full(r: String) = if (base.isEmpty()) r else if (r.isEmpty()) base else "$base\\$r"
-        fun dirsIn(r: String) = dirListings.getOrPut(full(r).lowercase()) { s.listDir(full(r)).filter { it.isDirectory }.map { it.name } }
+        fun dirsIn(r: String) = dirListings.getOrPut(full(r).lowercase()) { s.listDir(full(r)).filter { it.isDirectory && !isNasDir(it.name) }.map { it.name } }
         val variants = MonthFolderSearch.yearRelated(year) { r -> dirsIn(r) }
         // SYNC-20261125-583: mit Zusatzebenen auch deren Unterordner bis zur Tiefe der Schalter
         val folders = LinkedHashMap<String, String>()

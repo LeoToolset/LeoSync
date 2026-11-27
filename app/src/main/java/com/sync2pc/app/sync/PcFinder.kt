@@ -34,8 +34,12 @@ object PcFinder {
     /** Adresse und Präfixlänge des aktiven WLANs */
     data class LocalNet(val address: String, val prefix: Int)
 
-    /** Ein Gerät mit offenem SMB-Port, das auf die Aushandlung antwortet; [guid] = normalisierte PC-Kennung (null = nicht lesbar), [name] = null, wenn nicht auflösbar */
-    data class Found(val host: String, val guid: String?, val name: String?)
+    /**
+     * Ein Gerät mit offenem SMB-Port, das auf die Aushandlung antwortet; [guid] = normalisierte PC-Kennung (null = nicht lesbar),
+     * [name] = Anzeigename aus der Rückwärtsauflösung (null, wenn nicht auflösbar), [names] = Rechnernamen aus der Anmelde-Challenge,
+     * [windows] = die Challenge meldet Windows
+     */
+    data class Found(val host: String, val guid: String?, val name: String?, val names: PcNames? = null, val windows: Boolean = false)
 
     /** Ergebnis einer Suche; [denied] = der Zugriff aufs lokale Netz wurde vom System verweigert (fehlende Heimnetz-Berechtigung) */
     data class Scan(val found: List<Found>, val denied: Boolean, val checked: Int)
@@ -160,8 +164,9 @@ object PcFinder {
     /**
      * Prüft eine Adresse: Port 445 mit kurzem Zeitlimit, dann nur aushandeln (keine Anmeldung, keine Zugangsdaten). Ein Name wird,
      * soweit ermittelbar, rückwärts aufgelöst (mit Zeitlimit), sonst null. Verweigert das System den Zugriff, wird der Fehler weitergegeben.
+     * [withNames] («PC neu suchen» mit gespeichertem Rechnernamen): zusätzlich die erste Anmeldenachricht ohne Benutzerdaten.
      */
-    suspend fun probe(host: String): Found? = withContext(Dispatchers.IO) {
+    suspend fun probe(host: String, withNames: Boolean = false): Found? = withContext(Dispatchers.IO) {
         val reachable = try {
             java.net.Socket().use { it.connect(java.net.InetSocketAddress(host, 445), CONNECT_TIMEOUT_MS) }
             true
@@ -170,18 +175,18 @@ object PcFinder {
             false
         }
         if (!reachable) return@withContext null
-        val neg = SmbSession.probePc(host) ?: return@withContext null
+        val neg = SmbSession.probePc(host, withNames) ?: return@withContext null
         val name = withTimeoutOrNull(NAME_TIMEOUT_MS) {
             try { java.net.InetAddress.getByName(host).canonicalHostName.takeIf { it.isNotBlank() && it != host } } catch (e: Exception) { null }
         }
-        Found(host, neg.guid, name)
+        Found(host, neg.guid, name, neg.names, neg.windows)
     }
 
     /** Sucht im WLAN des Handys. Nur auf Antippen aufrufen. */
-    suspend fun search(context: Context, onProgress: (Int, Int) -> Unit = { _, _ -> }): Outcome {
+    suspend fun search(context: Context, withNames: Boolean = false, onProgress: (Int, Int) -> Unit = { _, _ -> }): Outcome {
         val net = localNet(context) ?: return Outcome.NoWifi
         // SYNC-20261126-589 B5: nicht nur die WLAN-Adresse, alle Adressen des Handys auslassen (weitere Schnittstellen antworten sonst als «PC»)
-        val result = scan(without(candidates(net.address, net.prefix), deviceAddresses()), onProgress = onProgress) { probe(it) }
+        val result = scan(without(candidates(net.address, net.prefix), deviceAddresses()), onProgress = onProgress) { probe(it, withNames) }
         return if (result.denied && result.found.isEmpty()) Outcome.NoPermission else Outcome.Done(result.found)
     }
 
@@ -199,10 +204,18 @@ object PcFinder {
         data class Moved(val oldHost: String, val found: Found) : Rediscover()
     }
 
-    /** Angeboten wird nur ein Treffer, dessen Kennung exakt der gespeicherten entspricht (SYNC-20261125-580, 2b) */
-    fun decideRediscover(found: List<Found>, savedGuid: String, savedHost: String): Rediscover {
+    /**
+     * Angeboten wird nur ein Treffer, dessen Kennung der gespeicherten entspricht (SYNC-20261125-580, 2b) oder der bei anderer
+     * (lesbarer) Kennung denselben Rechnernamen nennt (SYNC-20261126-627, [savedNames]) und Windows meldet (SYNC-20261126-639);
+     * immer nur bei genau einem Treffer.
+     */
+    fun decideRediscover(found: List<Found>, savedGuid: String, savedHost: String, savedNames: PcNames? = null): Rediscover {
         val guid = PcIdentity.normalize(savedGuid) ?: return Rediscover.None
-        val hits = found.filter { PcIdentity.normalize(it.guid) == guid }
+        val hits = found.filter { f ->
+            val seen = PcIdentity.normalize(f.guid) ?: return@filter false
+            seen == guid || (savedNames != null && f.windows && f.names != null &&
+                PcIdentity.namesMatch(savedNames.netBios, savedNames.dns, f.names.netBios, f.names.dns))
+        }
         return when {
             hits.isEmpty() -> Rediscover.None
             hits.size > 1 -> Rediscover.Multiple(hits.map { it.host })

@@ -278,6 +278,7 @@ object BackupCodec {
         put("keepVersions", p.keepVersions)
         put("verifyLevel", p.verifyLevel)
         put("pcCheck", p.pcCheck); put("pcGuid", p.pcGuid); put("pcGuidHost", p.pcGuidHost)
+        put("pcName", p.pcName); put("pcDnsName", p.pcDnsName)
         put("folderLayout", p.layout().code)
         put("smbEncryption", p.encryption().name)
         put("splitByType", p.splitByType); put("splitBySource", p.splitBySource)
@@ -330,6 +331,9 @@ object BackupCodec {
             pcCheck = PcCheckMode.parse(o.optString("pcCheck", "")).name,
             pcGuid = PcIdentity.normalize(o.optString("pcGuid", "")).orEmpty(),
             pcGuidHost = PcIdentity.normalizeHost(o.optString("pcGuidHost", "")),
+            // Rechnernamen zur Kennung (SYNC-20261126-627): fehlend = leer (ältere Sicherungen)
+            pcName = if (o.isNull("pcName")) "" else o.optString("pcName", "").trim(),
+            pcDnsName = if (o.isNull("pcDnsName")) "" else o.optString("pcDnsName", "").trim(),
             // Ordnerstruktur (SYNC-20261109-083): fehlend = V1; unbekannte Codes wurden in parse() schon aussortiert
             folderLayout = FolderLayout.parse(if (o.has("folderLayout")) o.optString("folderLayout") else null)?.code ?: FolderLayout.MONTH_SUFFIX.code,
             // SMB3-Verschlüsselung (SYNC-20261111-144): fehlend/leer = PREFERRED, vorhanden aber unbekannt = REQUIRED (-172)
@@ -393,9 +397,9 @@ object BackupCodec {
  */
 object ImportTrust {
 
-    /** Profil für die Datenbank: nicht bestätigt = pcGuid und pcGuidHost leer (pcCheck bleibt, alle übrigen Felder unverändert) */
+    /** Profil für die Datenbank: nicht bestätigt = pcGuid, pcGuidHost und Rechnernamen leer (pcCheck bleibt, alle übrigen Felder unverändert) */
     fun applyPcTrust(p: Profile, verified: Boolean): Profile =
-        if (verified) p else p.copy(pcGuid = "", pcGuidHost = "")
+        if (verified) p else p.copy(pcGuid = "", pcGuidHost = "", pcName = "", pcDnsName = "")
 
     /** Ziel «\\PC\Freigabe» aus smbPath; leer, wenn kein PC angegeben ist */
     fun target(p: Profile): String {

@@ -328,6 +328,27 @@ class BackupCodecTest {
         assertEquals("192.0.2.3", p.pcGuidHost)
     }
 
+    // SYNC-20261126-627: Rechnernamen zur PC-Kennung
+    @Test fun pcNamesRoundTripAndFormatStaysVersion2() {
+        val p = content().profiles.single().copy(pcGuid = guid, pcGuidHost = "192.0.2.3", pcName = "PC-LEO", pcDnsName = "pc-leo.fritz.box")
+        for (pw in listOf(null, "Export!")) {
+            val json = BackupCodec.encode(content().copy(profiles = listOf(p)), pw, fast)
+            assertEquals(2, org.json.JSONObject(json).getInt("version"))
+            val r = BackupCodec.parse(json, pw).content.profiles.single()
+            assertEquals("PC-LEO", r.pcName)
+            assertEquals("pc-leo.fritz.box", r.pcDnsName)
+        }
+    }
+
+    @Test fun missingPcNamesAreEmptyAndPresentOnesAreTrimmed() {
+        val json = """{"format":"leosync-backup","version":1,"profiles":[
+            {"id":1,"name":"Alt"},{"id":2,"name":"Neu","pcName":" PC-LEO ","pcDnsName":" pc-leo.fritz.box "},
+            {"id":3,"name":"Null","pcName":null,"pcDnsName":null}]}"""
+        val p = BackupCodec.parse(json, null).content.profiles
+        assertEquals(listOf("", "PC-LEO", ""), p.map { it.pcName })
+        assertEquals(listOf("", "pc-leo.fritz.box", ""), p.map { it.pcDnsName })
+    }
+
     @Test fun olderBackupWithoutPcRecognitionIsGuidWithoutKnownId() {
         val json = """{"format":"leosync-backup","version":1,"profiles":[{"id":1,"name":"Alt","smbPath":"\\\\pc\\x"}]}"""
         val p = BackupCodec.parse(json, null).content.profiles.single()

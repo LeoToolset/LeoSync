@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Vorversuch targetSdk 37 (SYNC-20261126-640). Wird nur in Debug-Builds mit -Pleosync.targetSdk=37 eingebunden
+    (app/build.gradle.kts). Die Berechtigung ist nur deklariert, die App fragt sie nicht an: QA erteilt und entzieht sie per adb.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+</manifest>

@@ -99,6 +99,14 @@
     <string name="home_manual_only">Paused – manual syncing only</string>
     <string name="home_manual_only_hint">Syncing only happens when you tap “Sync”. ▶ at the top right turns automatic syncing back on.</string>
     <string name="home_last_sync">Last sync: %1$s (%2$s)</string>
+    <string name="home_last_sync_plain">Last sync: %1$s</string>
+    <string name="home_last_sync_all">All</string>
+    <string name="home_last_sync_of">%1$d of %2$d</string>
+    <string name="home_last_sync_missing">Not synced this time: %1$s</string>
+    <plurals name="home_last_sync_missing_more">
+        <item quantity="one">%1$s and %2$d more</item>
+        <item quantity="other">%1$s and %2$d more</item>
+    </plurals>
     <string name="home_paused_until">Paused until %1$s</string>
     <string name="home_paused_until_hint">Automatic syncs rest until then. “Resume” or “Sync” ends the pause immediately.</string>
     <string name="home_paused_wifi">Waiting for a Wi-Fi network.</string>
@@ -143,6 +151,7 @@
     <string name="home_profile_sources">Sources: %1$s</string>
     <string name="home_profile_none">none</string>
     <string name="home_profile_counts">%1$d backed up · %2$d open</string>
+    <string name="home_profile_last_synced">Last synced: %1$s</string>
     <plurals name="home_profile_mirror_synced">
         <item quantity="one">%1$s file synced</item>
         <item quantity="other">%1$s files synced</item>
@@ -162,11 +171,14 @@
     <string name="guard_choose_new">Choose new folder</string>
     <string name="guard_recheck">Check again (folder restored)</string>
     <string name="guard_reset">Create anew and compare</string>
+    <string name="guard_folder_is_right">Folder is correct, continue</string>
+    <string name="guard_folder_is_right_hint">Choose this only if this folder really is the right one, for example because you moved the backed-up photos away on the PC yourself or deliberately chose an empty folder. Not everything is backed up again.</string>
+    <string name="folder_stopped">PC folder of “%1$s” is missing or empty – stopped. Decide on the home screen.</string>
     <string name="guard_reset_hint">“Create anew” compares everything again without deleting anything. Until you decide, only this profile rests.</string>
     <string name="guard_keep">Don\'t delete</string>
     <string name="guard_delete_anyway">Move to trash anyway</string>
     <string name="guard_title_volume">Different drive detected</string>
-    <string name="guard_text_volume">Behind the share of “%1$s” there is a different drive than before. Possible causes: hard disk or NAS replaced, drive reformatted, or another device answers at the same address. Nothing was changed. Until you decide, the profile stays paused.</string>
+    <string name="guard_text_volume">Behind the share of “%1$s” there is a different drive than before. Possible causes: hard disk or NAS replaced, drive reformatted, or another device answers at the same address. LeoSync has stopped. Until you decide, nothing is transferred or deleted.</string>
     <string name="guard_volume_continue">It is the right drive – continue</string>
     <string name="guard_volume_hint">The next sync first checks the PC folder against the last synced state before anything is copied or deleted.</string>
     <string name="guard_keep_hint">“Don\'t delete” keeps the files or restores them on the other side.</string>

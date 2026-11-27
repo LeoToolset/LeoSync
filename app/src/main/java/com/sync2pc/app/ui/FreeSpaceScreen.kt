@@ -231,8 +231,12 @@ private fun FreeView(profile: Profile, eligible: List<Profile>, onSwitch: (Long)
                     if (v.changed > 0) append(" ").append(plural(R.plurals.free_changed, v.changed))
                     if (v.unreachable.isNotEmpty()) append(" ").append(str(R.string.free_unreachable_hosts, v.unreachable.joinToString(", ")))
                     if (v.rejected.isNotEmpty()) append(" ").append(str(R.string.free_other_pc_hosts, v.rejected.joinToString(", ")))
+                    if (v.rejectedAfterLogin.isNotEmpty()) append(" ").append(str(R.string.free_other_pc_unprotected, v.rejectedAfterLogin.joinToString(", ")))
+                    for ((textId, notes) in v.halted.groupBy { it.textId })
+                        append(" ").append(str(textId, notes.joinToString(", ") { it.profileName }))
                 }
-                resultFailed = v.unreachable.isNotEmpty() || v.rejected.isNotEmpty()   // nichts verifiziert = Fehler (rot)
+                // nichts verifiziert = Fehler (rot)
+                resultFailed = v.unreachable.isNotEmpty() || v.rejected.isNotEmpty() || v.rejectedAfterLogin.isNotEmpty() || v.halted.isNotEmpty()
                 if (v.confirmed.isNotEmpty()) {
                     if (hasTrash) { moved = 0; requests = SpaceFreer.trashRequests(ctx, v.confirmed) }
                     else confirmDirect = v.confirmed

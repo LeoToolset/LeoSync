@@ -36,6 +36,8 @@ enum class ProblemKind(val level: Int, val scope: ProblemScope, val actions: Set
     SHARE_MISSING(3, ProblemScope.PC_SHARE, setOf(ProblemAction.RETRY, ProblemAction.OPEN_PROFILE)),
     ACCESS_UNENCRYPTED(3, ProblemScope.PC_SHARE, setOf(ProblemAction.RETRY, ProblemAction.OPEN_PROFILE)),
     PC_FULL(3, ProblemScope.PC_SHARE, setOf(ProblemAction.RETRY, ProblemAction.OPEN_PROFILE)),
+    /** Kein Schreibrecht im Zielordner: der Lauf hält mit einer Meldung an (SYNC-20261127-649) */
+    WRITE_DENIED(3, ProblemScope.PC_SHARE, setOf(ProblemAction.RETRY, ProblemAction.OPEN_PROFILE)),
     PHONE_FULL(3, ProblemScope.DEVICE, setOf(ProblemAction.RETRY)),
     /** Fotoprofil ohne vollen Medienzugriff (keine oder nur ausgewählte Fotos, SYNC-20261120-497): Berechtigung in den App-Einstellungen erteilen */
     MEDIA_ACCESS(3, ProblemScope.DEVICE, setOf(ProblemAction.OPEN_APP_SETTINGS, ProblemAction.RETRY)),
@@ -160,10 +162,11 @@ object ProblemKinds {
         "err_friendly_credential_unreadable" in keys || "err_friendly_credential_unavailable" in keys -> ProblemKind.CREDENTIALS_UNREADABLE
         "err_friendly_guest_session" in keys -> ProblemKind.GUEST
         "err_friendly_access_unencrypted" in keys -> ProblemKind.ACCESS_UNENCRYPTED
-        "err_friendly_access" in keys -> ProblemKind.ACCESS_DENIED
+        "err_friendly_access" in keys || "err_friendly_access_folder" in keys -> ProblemKind.ACCESS_DENIED
         "err_friendly_share_missing" in keys -> ProblemKind.SHARE_MISSING
         "err_friendly_folder_missing" in keys -> ProblemKind.PC_FOLDER_MISSING
         "err_friendly_pc_full" in keys -> ProblemKind.PC_FULL
+        "err_pc_write_denied" in keys || "err_pc_write_denied_after_changes" in keys -> ProblemKind.WRITE_DENIED
         "err_friendly_phone_full" in keys -> ProblemKind.PHONE_FULL
         MediaAccess.KEY_NONE in keys || MediaAccess.KEY_PARTIAL in keys -> ProblemKind.MEDIA_ACCESS
         "err_friendly_unknown_host" in keys || "err_friendly_unreachable" in keys -> ProblemKind.PC_UNREACHABLE

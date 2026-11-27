@@ -76,25 +76,50 @@ interface SyncDao {
     }
 
     /** Lernt die PC-Kennung nur, wenn noch keine (oder nur die eines anderen Hosts) gespeichert ist; nie still überschreiben. [host] kleingeschrieben. Rückgabe: geänderte Zeilen. */
-    @Query("UPDATE profiles SET pcGuid = :guid, pcGuidHost = :host WHERE id = :id AND pcCheck IN (:mode, 'WIFI', 'BOTH') AND (pcGuid = '' OR pcGuidHost <> :host)")
-    suspend fun learnPcGuid(id: Long, host: String, guid: String, mode: String): Int
+    @Query("UPDATE profiles SET pcGuid = :guid, pcGuidHost = :host, pcName = :name, pcDnsName = :dnsName WHERE id = :id AND pcCheck IN (:mode, 'WIFI', 'BOTH') AND (pcGuid = '' OR pcGuidHost <> :host)")
+    suspend fun learnPcGuid(id: Long, host: String, guid: String, mode: String, name: String, dnsName: String): Int
 
     /** Mit-Lernen einmal je PC (SYNC-20261120-515): nur bei leerer Kennung, nie überschreiben. [host] kleingeschrieben. */
-    @Query("UPDATE profiles SET pcGuid = :guid, pcGuidHost = :host WHERE id = :id AND pcGuid = ''")
-    suspend fun learnPcGuidIfEmpty(id: Long, host: String, guid: String): Int
+    @Query("UPDATE profiles SET pcGuid = :guid, pcGuidHost = :host, pcName = :name, pcDnsName = :dnsName WHERE id = :id AND pcGuid = ''")
+    suspend fun learnPcGuidIfEmpty(id: Long, host: String, guid: String, name: String, dnsName: String): Int
 
-    /** Gelernte Kennung vergessen (Wechsel auf GUID/BOTH, Hostwechsel): verringert nur das Vertrauen */
-    @Query("UPDATE profiles SET pcGuid = '', pcGuidHost = '' WHERE id = :id")
+    /** Gelernte Kennung samt Rechnernamen vergessen (Wechsel auf GUID/BOTH, Hostwechsel): verringert nur das Vertrauen */
+    @Query("UPDATE profiles SET pcGuid = '', pcGuidHost = '', pcName = '', pcDnsName = '' WHERE id = :id")
     suspend fun clearPcGuid(id: Long): Int
 
     /**
      * Übernimmt nach ausdrücklicher Bestätigung die neue PC-Kennung für alle Profile desselben Hosts, die schon eine (andere) Kennung
      * gespeichert haben (SYNC-20261121-538: einmal bestätigen genügt je PC; vorher blieben Profile mit einer anderen alten Kennung
      * liegen und fragten einzeln erneut). Leere Kennungen bleiben leer (nie neu lernen ohne Anforderung), anderer Host bleibt.
-     * [host] kleingeschrieben, der Vergleich ist unabhängig von der Schreibweise. Rückgabe: geänderte Zeilen.
+     * [host] kleingeschrieben, der Vergleich ist unabhängig von der Schreibweise. Die Rechnernamen werden mitgesetzt.
+     * Rückgabe: geänderte Zeilen.
      */
-    @Query("UPDATE profiles SET pcGuid = :newGuid WHERE lower(pcGuidHost) = :host AND pcGuid <> '' AND pcGuid <> :newGuid")
-    suspend fun trustNewPcGuid(host: String, newGuid: String): Int
+    @Query("UPDATE profiles SET pcGuid = :newGuid, pcName = :name, pcDnsName = :dnsName WHERE lower(pcGuidHost) = :host AND pcGuid <> '' AND pcGuid <> :newGuid")
+    suspend fun trustNewPcGuid(host: String, newGuid: String, name: String, dnsName: String): Int
+
+    /**
+     * Rechnernamen nachführen, nur für Profile mit genau diesem Host und dieser Kennung ([host] und [guid] kleingeschrieben);
+     * Kennung und Host bleiben. Rückgabe: geänderte Zeilen (unveränderte Namen zählen nicht).
+     */
+    @Query("UPDATE profiles SET pcName = :name, pcDnsName = :dnsName WHERE lower(pcGuidHost) = :host AND lower(pcGuid) = :guid AND (pcName <> :name OR pcDnsName <> :dnsName)")
+    suspend fun updatePcNames(host: String, guid: String, name: String, dnsName: String): Int
+
+    /**
+     * Stille Erneuerung der Kennung (SYNC-20261126-627): nur Profile desselben Hosts mit gespeicherter, abweichender Kennung, deren
+     * gespeicherte Rechnernamen laut [com.sync2pc.app.sync.PcIdentity.namesMatch] zu den gesehenen passen; alle anderen bleiben.
+     * Eine Transaktion (alles oder nichts). [host] kleingeschrieben. Rückgabe: geänderte Profile.
+     */
+    @Transaction
+    suspend fun renewPcGuidByName(host: String, newGuid: String, name: String, dnsName: String): Int {
+        val matching = profiles().filter { p ->
+            p.pcGuidHost.lowercase() == host && p.pcGuid.isNotEmpty() && p.pcGuid != newGuid &&
+                com.sync2pc.app.sync.PcIdentity.namesMatch(
+                    storedName = p.pcName, storedDnsName = p.pcDnsName, seenName = name, seenDnsName = dnsName,
+                )
+        }
+        for (p in matching) updateProfileRow(p.copy(pcGuid = newGuid, pcName = name, pcDnsName = dnsName))
+        return matching.size
+    }
 
     @Query("DELETE FROM profiles WHERE id = :id")
     suspend fun deleteProfileRow(id: Long)
@@ -308,9 +333,12 @@ interface SyncDao {
     @Query("SELECT * FROM sync_runs WHERE dryRun = 0 AND finishedAt IS NOT NULL ORDER BY id DESC LIMIT 1")
     fun lastRunFlow(): Flow<SyncRun?>
 
-    /** Letzte tatsächliche Synchronisierung (SYNC-20261111-234): Lauf eines Profils, fehlerfrei beendet (OK, keine Fehler); Pausen, Fehler, Teilerfolge und Abbrüche zählen nicht */
-    @Query("SELECT * FROM sync_runs WHERE dryRun = 0 AND finishedAt IS NOT NULL AND status = '${RunStatus.OK}' AND failed = 0 ORDER BY id DESC LIMIT 1")
-    fun lastCleanRunFlow(): Flow<SyncRun?>
+    /**
+     * Nur für die einmalige Übernahme in [com.sync2pc.app.sync.LastSyncStore] (SYNC-20261126-618): je Profil das Ende des letzten Laufs,
+     * der «gesichert» hat (wie [com.sync2pc.app.sync.LastSyncRules.secured]). Einträge des Löschens sind PARTIAL und zählen nicht.
+     */
+    @Query("SELECT profileId, MAX(finishedAt) AS time FROM sync_runs WHERE dryRun = 0 AND finishedAt IS NOT NULL AND status = '${RunStatus.OK}' AND failed = 0 AND deferred = 0 AND waiting = 0 GROUP BY profileId")
+    suspend fun securedRunTimes(): List<ProfileTime>
 
     /** Offene echte Läufe (Vorschau-Läufe nicht – die können gerade parallel in der Oberfläche laufen) */
     @Query("SELECT * FROM sync_runs WHERE status = '${RunStatus.RUNNING}' AND dryRun = 0")
@@ -387,6 +415,10 @@ interface SyncDao {
 
     @Query("SELECT COUNT(*) FROM synced_files WHERE profileId = :profileId")
     suspend fun syncedCountNow(profileId: Long): Int
+
+    /** Geprüft gesicherte Fotos eines Profils, für den Einstieg zur Freigabe (nur ausserhalb des Haupt-Threads, SYNC-20261126-644) */
+    @Query("SELECT COUNT(*) FROM synced_files WHERE profileId = :profileId AND verified = 1")
+    fun verifiedCountBlocking(profileId: Long): Int
 
     @Query("SELECT COUNT(*) FROM mirror_state WHERE profileId = :profileId")
     suspend fun mirrorStateCount(profileId: Long): Int

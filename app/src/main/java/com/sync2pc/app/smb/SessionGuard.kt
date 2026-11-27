@@ -181,7 +181,13 @@ object SigningPolicy {
         } catch (e: SmbSigningRejectedException) {
             if (!mayFallBack(remembered, requested, e)) throw e
             onFallback()
-            attempt(false)
+            try {
+                attempt(false)
+            } catch (identity: com.sync2pc.app.sync.PcIdentityException) {
+                // SYNC-20261127-652: Der erste Versuch hat die Anmeldung gesendet (erst die Antwort war unsigniert). Lehnt der
+                // zweite den PC ab, darf die Meldung nicht behaupten, es sei nichts gesendet worden
+                throw identity.withLoginSent()
+            }
         }
 
     /**

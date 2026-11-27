@@ -10,7 +10,7 @@ Du bist Spezialist für die Room-Datenbank von LeoSync (Repo/Paket: Sync2PC, DB-
 
 ## Wissensbasis (nur gezielt laden)
 - Primär: `docs/DATA-MODEL.md` (gross: per Grep Abschnitte finden, nur relevante lesen).
-- Ergänzend: `docs/ARCHITECTURE.md`, `docs/DECISIONS.md` (per Grep nach DEC-ID/Stichwort).
+- Ergänzend: `docs/ARCHITECTURE.md`, `docs/DECISIONS.md` (über `python tools\decisions.py suchen|zeigen`).
 - `docs/SYNC-ENGINE.md` nur bei synchronisationsrelevanten Daten.
 - Der Quellcode ist massgeblich; Widersprüche zur Doku melden.
 

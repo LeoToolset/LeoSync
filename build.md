@@ -35,7 +35,7 @@ Das SDK sucht er unter `ANDROID_HOME`, `ANDROID_SDK_ROOT` und `%LOCALAPPDATA%\An
 2. Lädt `gradle\wrapper\gradle-wrapper.jar`, falls es fehlt.
 3. Lädt die Länderdaten (`tools\fetch-geodata.ps1`), falls sie fehlen.
 4. Erzeugt die App-Icons und das einfarbige Benachrichtigungs-Symbol aus `.claude\images\icon.png` neu, wenn sich das Bild geändert hat (`tools\make-icons.ps1`). Eine grosse Vorschau des Benachrichtigungs-Symbols liegt dann unter `.build\ic_notification_preview.png`.
-5. Die Laufbilder der Benachrichtigung (`anim_dog_*.png`, `notif_dog_flipper.xml`) sind feste, von Hand veredelte Quell-Assets (DEC-206). Der Bau erzeugt sie **nicht** neu, ffmpeg wird nicht gebraucht. Einmal-Export und Nachbearbeitung nur von Hand mit `tools\export-anim-frames.py` bzw. `tools\refine-anim-outline.py` (Python, numpy, scipy, Pillow; überschreibt die Bilder).
+5. Die Laufbilder der Benachrichtigung (`anim_dog_*.png`, `notif_dog_flipper.xml`) sind feste, von Hand veredelte Quell-Assets (DEC-206). Der Bau erzeugt sie **nicht** neu, ffmpeg wird nicht gebraucht. Die Benachrichtigung hat seit 0.28.1 eigene Kopien `notif_dog_*` (DEC-318): nach Änderungen an `anim_dog_*` auch `python tools\export-notif-frames.py` ausführen. Einmal-Export und Nachbearbeitung nur von Hand mit `tools\export-anim-frames.py` bzw. `tools\refine-anim-outline.py` (Python, numpy, scipy, Pillow; überschreibt die Bilder).
 6. Berechnet einen Hash über alle Quelldateien. **Ohne Änderung wird nicht gebaut.**
 7. Existiert die APK der aktuellen Version schon, wird `VERSION_PATCH` in `version.properties` um 1 erhöht und in `PATCHNOTES.md` ein Platzhalter-Eintrag angelegt.
 8. Beim ersten Release-Build wird ein Signatur-Schlüssel erstellt (`keystore\`, `keystore.properties`).
@@ -181,6 +181,18 @@ gradlew.bat testDebugUnitTest assembleRelease
 ```
 
 Alternativ das Projekt in Android Studio öffnen: *File → Open → Projektordner*.
+
+## Testschalter targetSdk 37 (nur Debug, seit 0.29.3)
+Für den Vorversuch zur Heimnetz-Berechtigung (DEC-308). In PowerShell das Argument in Anführungszeichen setzen:
+
+```powershell
+.\gradlew.bat assembleDebug '-Pleosync.targetSdk=37'
+```
+
+- Setzt `compileSdk` und `targetSdk` auf 37. `ACCESS_LOCAL_NETWORK` kommt nur dann über `app/src/debug/targetSdk37/AndroidManifest.xml` dazu.
+- Ohne die Eigenschaft bleiben beide bei 36. Jede Release-Aufgabe mit der Eigenschaft bricht ab, andere Werte als 37 werden abgelehnt. `build.bat` ist unverändert.
+- Die produktive Umstellung auf targetSdk 37 ist nicht freigegeben.
+- Beide Debug-Stände tragen dieselbe Version und Paket-ID.
 
 ## Release auf GitHub veröffentlichen (für Selbst-Updates)
 

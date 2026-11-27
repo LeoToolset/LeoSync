@@ -196,6 +196,7 @@
     <string name="profile_pc_status_changed">A different PC answered. Tap “Test connection” to check it.</string>
     <string name="profile_pc_trust_title">Trust a different PC?</string>
     <string name="profile_pc_trust_body">At %1$s a different PC answers than before. Only continue if you reinstalled the PC or replaced it. Your sign-in data is only sent if you trust the new PC.</string>
+    <string name="profile_pc_trust_body_sent">At %1$s a different PC answers than before, and the connection is not protected. The sign-in has already been sent to this PC. Only continue if you reinstalled the PC or replaced it. If you are unsure, choose “Do not trust” and change the password of this Windows user.</string>
     <string name="profile_pc_trust_yes">Trust new PC</string>
     <string name="profile_pc_trust_no">Do not trust</string>
     <string name="profile_host_change_title">Use a different PC?</string>

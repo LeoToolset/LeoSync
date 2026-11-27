@@ -88,7 +88,7 @@
     <!-- Statistik (StatsScreen) -->
     <string name="stats_unknown">Unbekannt</string>
     <string name="stats_no_location">Ohne Standortdaten</string>
-    <string name="stats_no_profile">Noch kein Profil vorhanden.</string>
+    <string name="stats_no_profile">Noch kein Fotoprofil vorhanden. Die Statistik zählt nur Fotos und Videos aus Fotoprofilen.</string>
     <string name="stats_no_files">Noch keine Dateien gesichert.</string>
     <string name="stats_total">Gesamt</string>
     <string name="stats_photos_videos">%1$s Fotos · %2$s Videos</string>

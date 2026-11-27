@@ -15,6 +15,21 @@ val vMajor = versionProps.getProperty("VERSION_MAJOR").trim().toInt()
 val vMinor = versionProps.getProperty("VERSION_MINOR").trim().toInt()
 val vPatch = versionProps.getProperty("VERSION_PATCH").trim().toInt()
 
+// --- Vorversuch targetSdk 37 (SYNC-20261126-640) -------------------------------
+// Testschalter NUR für Debug-Builds: -Pleosync.targetSdk=37 setzt compileSdk und targetSdk auf 37 und deklariert die
+// Heimnetz-Berechtigung. Ohne die Eigenschaft bleibt alles wie bisher (36). Ein Release mit 37 ohne Berechtigungsprüfung in
+// der App würde auf Android-17-Handys alle Sicherungen stoppen: deshalb bricht jede Release-Aufgabe mit Schalter ab.
+val standardSdk = 36
+val targetSdkTest: String? = providers.gradleProperty("leosync.targetSdk").orNull
+require(targetSdkTest == null || targetSdkTest == "37") { "leosync.targetSdk: nur 37 ist vorgesehen, nicht '$targetSdkTest'" }
+val sdkLevel = targetSdkTest?.toInt() ?: standardSdk
+if (targetSdkTest != null) {
+    gradle.taskGraph.whenReady {
+        if (allTasks.any { it.project == project && it.name.contains("Release") })
+            throw GradleException("leosync.targetSdk ist nur für Debug-Builds: keine Release-Aufgabe mit diesem Schalter.")
+    }
+}
+
 // --- Signierung (keystore.properties wird vom Builder erzeugt, nicht in Git) ---
 val keystoreFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties().apply {
@@ -24,13 +39,13 @@ val keystoreProps = Properties().apply {
 android {
     namespace = "com.sync2pc.app"
     // 0.9.5: Android 16 (API 36), vom Play Store für neue Apps und Updates verlangt
-    compileSdk = 36
+    compileSdk = sdkLevel
 
     defaultConfig {
         // Play-only (SYNC-20261114-346): neue Paket-ID; der Code-Namespace bleibt com.sync2pc.app
         applicationId = "ch.leo.sync"
         minSdk = 29
-        targetSdk = 36
+        targetSdk = sdkLevel
         versionCode = vMajor * 1_000_000 + vMinor * 1_000 + vPatch
         versionName = "$vMajor.$vMinor.$vPatch"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -77,6 +92,9 @@ android {
     // Migrationstest (0.9.4): MigrationTestHelper liest die exportierten Schemas aus den Test-Assets
     sourceSets {
         getByName("androidTest").assets.directories.add("$projectDir/schemas")
+        // -640: Debug-Manifest mit der Heimnetz-Berechtigung nur mit Testschalter. Bewusst nicht als
+        // src/debug/AndroidManifest.xml, das gälte für jeden Debug-Build
+        if (targetSdkTest != null) getByName("debug").manifest.srcFile("src/debug/targetSdk37/AndroidManifest.xml")
     }
     packaging {
         resources {

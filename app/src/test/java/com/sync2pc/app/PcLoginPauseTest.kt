@@ -54,7 +54,7 @@ class PcLoginPauseTest {
             return object : PcLink<String> {
                 override fun serverGuid(): String? = guid
                 override fun encryptionAvailable(): Boolean = true
-                override fun authenticate(): String { auths++; authError?.let { throw it }; return "session" }
+                override fun authenticate(gate: com.sync2pc.app.smb.PcNameGate): String { gate.onChallenge(null); auths++; authError?.let { throw it }; return "session" }
                 override fun sessionEncrypted(session: String): Boolean = true
                 override fun close() {}
             }
@@ -63,8 +63,10 @@ class PcLoginPauseTest {
 
     private class FakeStore(var db: Profile?) : PcStore {
         override fun profile(id: Long): Profile? = db
-        override fun learn(id: Long, host: String, guid: String, mode: String): Int = 1
-        override fun trust(host: String, oldGuid: String, newGuid: String): Int = 1
+        override fun learn(id: Long, host: String, guid: String, mode: String, names: com.sync2pc.app.sync.PcNames?): Int = 1
+        override fun trust(host: String, oldGuid: String, newGuid: String, names: com.sync2pc.app.sync.PcNames?): Int = 1
+        override fun renew(host: String, newGuid: String, names: com.sync2pc.app.sync.PcNames): Int = 1
+        override fun updateNames(host: String, guid: String, names: com.sync2pc.app.sync.PcNames): Int = 1
     }
 
     private fun profile(id: Long = 1, user: String = "Anna", share: String = "Fotos") =

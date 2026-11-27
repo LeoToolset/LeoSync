@@ -29,7 +29,15 @@ import com.sync2pc.app.geo.CountryLookup
 import com.sync2pc.app.media.MediaAnalyzer
 import com.sync2pc.app.media.MediaItem
 import com.sync2pc.app.media.MediaScanner
+import com.sync2pc.app.mirror.GuardKind
+import com.sync2pc.app.mirror.GuardStore
 import com.sync2pc.app.mirror.IdentityCleanup
+import com.sync2pc.app.mirror.MirrorGuard
+import com.sync2pc.app.mirror.ShareHaltException
+import com.sync2pc.app.mirror.TargetFolderGate
+import com.sync2pc.app.mirror.TargetMissingException
+import com.sync2pc.app.mirror.VolumeChangedException
+import com.sync2pc.app.mirror.VolumeGate
 import com.sync2pc.app.mirror.TempCleanup
 import com.sync2pc.app.mirror.TransferIntegrity
 import com.sync2pc.app.mirror.UploadIdentities
@@ -120,6 +128,13 @@ class SyncEngine(
     /** true, wenn «Verschlüsselung erforderlich» am PC nicht verfügbar war (SYNC-20261111-172) */
     override var encryptionUnavailable: Boolean = false
         private set
+
+    /** Der Lauf hat angehalten und wartet auf den Benutzer (anderes Laufwerk, SYNC-20261126-639) */
+    override var blocked: Boolean = false
+        private set
+
+    /** SYNC-20261127-649: ob ein abgewiesener Schreibzugriff den Lauf anhält (Zielordner ohne Schreibrecht) */
+    private val writeGate = PcWriteGate()
 
     /** Frühester Zeitpunkt (ms), zu dem zu junge Dateien übertragen werden dürfen; 0 = keine */
     override var nextYoungFileAt: Long = 0
@@ -277,6 +292,11 @@ class SyncEngine(
                 // SYNC-20261116-446: ohne Arbeit keine Verbindung -> Verschlüsselungsstatus (Symbol der Profilkarte) nie aufgefrischt;
                 // ist er unbekannt, einmal durch eine Prüfverbindung ermitteln (nur Verbindung auf und zu, keine Übertragung)
                 if (!dryRun) com.sync2pc.app.smb.EncryptionStatus.verifyIfUnknown(profile) { SmbSession.open(profile, pcAccess).close() }
+                // SYNC-20261126-644: nach «Erneut prüfen» wirklich prüfen; hält der Einstieg erneut an, kommt die Karte zurück
+                if (!dryRun && GuardStore(context).targetRecheckPending(profile.id)) {
+                    VolumeGate.openChecked(context, profile, pcAccess).close()
+                    GuardStore(context).clearTargetRecheck(profile.id)
+                }
                 return finish(RunStatus.OK, RunSummary.NOTHING, 0, skippedKnown, 0, 0, 0)
             }
 
@@ -288,7 +308,9 @@ class SyncEngine(
             val totalBytes = todo.sumOf { it.size }
             emit(str(R.string.eng_connecting), 0, todo.size, 0, totalBytes, null)
             smb = try {
-                SmbSession.open(profile, pcAccess)
+                VolumeGate.openChecked(context, profile, pcAccess, dryRun)
+            } catch (e: ShareHaltException) {
+                throw e // angehalten (Laufwerk, Zielordner): auch die Simulation meldet das, statt offline weiterzurechnen
             } catch (e: Exception) {
                 if (dryRun) { message = Msg.of(R.string.eng_offline_preview, com.sync2pc.app.sync.userErrorMsg(e)); null }
                 else throw e
@@ -312,7 +334,7 @@ class SyncEngine(
                     if (cur != null && cur.isAlive()) cur
                     else {
                         try { cur?.close() } catch (ignored: Exception) {}
-                        SmbSession.open(profile, pcAccess).also { smb = it }
+                        VolumeGate.openChecked(context, profile, pcAccess, dryRun).also { smb = it }
                     }
                 }
             }
@@ -391,7 +413,7 @@ class SyncEngine(
                 val simulated = todo.take(previewLimit)
                 for ((index, item) in simulated.withIndex()) {
                     currentCoroutineContext().ensureActive()
-                    try { plan(item) } catch (e: CancellationException) { throw e } catch (ignored: Exception) {}
+                    try { plan(item) } catch (e: CancellationException) { throw e } catch (e: ShareHaltException) { throw e } catch (ignored: Exception) {}
                     if (index % 25 == 0) emit(str(R.string.eng_analysing), index, simulated.size, 0, totalBytes, null)
                 }
                 if (message == null) message = Msg.plural(
@@ -422,7 +444,7 @@ class SyncEngine(
                                 // bei jeder Nutzung ohnehin geprüft und neu aufgebaut – scheitert das, ist das Netz weg.
                                 if (isConnectionError(e)) throw e
                                 // SYNC-20261120-517: abgelehnte Anmeldung beim Neuverbinden: Lauf beenden, nicht für jede Datei erneut anmelden
-                                if (e is com.sync2pc.app.smb.SmbLoginPausedException || LoginPauseRule.isServerRejection(e)) throw e
+                                if (e is ShareHaltException || e is com.sync2pc.app.smb.SmbLoginPausedException || LoginPauseRule.isServerRejection(e)) throw e
                                 sh.failed.incrementAndGet()
                                 log("E", Msg.of(R.string.eng_analysis_failed, item.displayName, e.message ?: ""))
                                 null
@@ -452,6 +474,11 @@ class SyncEngine(
                 }
                 if (decisions.isNotEmpty()) log("W", Msg.plural(R.plurals.eng_waiting_groups, waiting, waiting, Msg.plural(R.plurals.home_groups, decisions.size)))
                 DeletionManager.sweep(context, pcAccess) { log("I", it) }
+                // -639: hat erst das Aufräumen (Android 10) für dieses Profil angehalten, endet der Lauf nicht als «OK»
+                GuardStore(context).get(profile.id)?.let {
+                    throw if (it.kind == GuardKind.REMOTE_MISSING) TargetMissingException(it, profile.name)
+                    else VolumeChangedException(it, profile.name)
+                }
             }
 
             if (status == RunStatus.OK && fl() > 0) status = RunStatus.PARTIAL
@@ -475,6 +502,14 @@ class SyncEngine(
                 }
             }
             throw e
+        } catch (e: ShareHaltException) {
+            // SYNC-20261126-639: wie die Ordner-Profile anhalten und nachfragen; nichts hochladen, nichts löschen
+            flushAlready(shared)
+            val title = MirrorGuard.titleMsg(e.guard)
+            val msg = Msg.of(if (dryRun) R.string.eng_would_stop else R.string.eng_waiting_decision, title)
+            if (!dryRun) blocked = true
+            log("W", msg)
+            return finish(RunStatus.WAITING, msg, up(), sk(), fl(), waiting, by())
         } catch (e: Exception) {
             flushAlready(shared)
             if (isConnectionError(e)) {
@@ -488,7 +523,7 @@ class SyncEngine(
                 )
             }
             if (isEncryptionUnavailable(e)) encryptionUnavailable = true
-            log("E", Msg.of(R.string.eng_run_failed, shortError(e)))
+            log("E", Msg.of(R.string.eng_run_failed, shortErrorMsg(e)))
             return finish(RunStatus.FAILED, userErrorMsg(e), up(), sk(), fl(), waiting, by())
         } finally {
             smb?.close()
@@ -519,7 +554,7 @@ class SyncEngine(
                 }
             }
             if (cands.isEmpty()) return
-            val s = current?.takeIf { it.isAlive() } ?: SmbSession.open(profile, pcAccess).also { opened = it }
+            val s = current?.takeIf { it.isAlive() } ?: VolumeGate.openChecked(context, profile, pcAccess).also { opened = it }
             val removed = TempCleanup.sweep(
                 cands, planned, now, status, dryRun,
                 revalidate = { p -> s.stat(p)?.modified },
@@ -532,6 +567,8 @@ class SyncEngine(
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (e: ShareHaltException) {
+            throw e // der Lauf hält an (-639)
         } catch (e: Exception) {
             android.util.Log.w("SyncEngine", "Aufräumen der Teildateien fehlgeschlagen", e)
         } finally {
@@ -553,10 +590,11 @@ class SyncEngine(
                         try {
                             // Tote Verbindung (Leerlauf-Trennung, kurzer WLAN-Aussetzer) -> neu aufbauen
                             val s = session?.takeIf { it.isAlive() }
-                                ?: SmbSession.open(profile, pcAccess).also { try { session?.close() } catch (ignored: Exception) {}; session = it }
+                                ?: VolumeGate.openChecked(context, profile, pcAccess).also { try { session?.close() } catch (ignored: Exception) {}; session = it }
                             val uploaded = transfer(s, job, sh)
                             val folderRel = shownFolder(job.folder)
                             if (uploaded) {
+                                writeGate.writeSucceeded()
                                 sh.uploaded.incrementAndGet()
                                 log("I", "↑ ${sh.finalNames.remove(item.id) ?: item.displayName} → $folderRel")
                             } else {
@@ -571,7 +609,11 @@ class SyncEngine(
                         } catch (e: Exception) {
                             if (isPendingOrTrashed(e)) break // leise überspringen; nicht als "uploaded"/"failed" gezählt -> nächster Lauf
                             // SYNC-20261120-517: Anmeldung mitten im Lauf abgelehnt (oder pausiert): Lauf beenden, nicht für jede weitere Datei erneut anmelden
-                            if (e is com.sync2pc.app.smb.SmbLoginPausedException || LoginPauseRule.isServerRejection(e)) { sh.stop.set(true); throw e }
+                            if (e is ShareHaltException || e is com.sync2pc.app.smb.SmbLoginPausedException || LoginPauseRule.isServerRejection(e)) { sh.stop.set(true); throw e }
+                            // SYNC-20261127-649: fehlt das Schreibrecht im Zielordner selbst, Lauf mit einer Meldung anhalten (nichts
+                            // wird gelöscht, auch das Aufräumen der Originale am Laufende entfällt); sonst wie bisher je Datei weiter
+                            val open = session
+                            if (open != null && writeGate.mustHalt(e) { open.canWriteBase() }) { sh.stop.set(true); throw PcWriteDeniedException() }
                             if (isConnectionError(e)) {
                                 try { session?.close() } catch (ignored: Exception) {}
                                 session = null
@@ -704,44 +746,25 @@ class SyncEngine(
         // sonst stehen alle parallelen Übertragungen still, solange auf beiden Seiten bis zu 256 MB gelesen werden
         var presentPath: String? = null
         sh.nameLock.withLock {
-            val listing = sh.listings.getOrPut(folderKey) {
-                sh.listingDirs[folderKey] = folderPath
-                HashMap<String, RemoteEntry>().apply {
-                    smb.listDir(folderPath).filter { !it.isDirectory }.forEach { put(it.name.lowercase(), it) }
-                }
-            }
-            var n = 1
-            var c = name
-            while (true) {
-                val key = c.lowercase()
-                if ("$folderKey\\$key" !in sh.reserved) {
-                    val e = listing[key] ?: break
-                    if (e.size == item.size && smb.partialHash(inDir(folderPath, e.name), e.size) == lh()) {
-                        presentPath = inDir(folderPath, e.name)
-                        return@withLock
+            val choice = TargetNameChoice.choose(
+                smb, folderPath, job.siblingFolders.asSequence().map { targetPath(smb, it) }, name, item.size,
+                listing = { dir ->
+                    val key = dir.lowercase()
+                    sh.listings.getOrPut(key) {
+                        sh.listingDirs[key] = dir
+                        HashMap<String, RemoteEntry>().apply {
+                            smb.listDir(dir).filter { !it.isDirectory }.forEach { put(it.name.lowercase(), it) }
+                        }
                     }
-                }
-                n++
-                c = FolderNames.conflictName(name, n)
+                },
+                isReserved = { "$folderKey\\$it" in sh.reserved },
+                localHash = { lh() },
+            )
+            if (choice.presentPath != null) {
+                presentPath = choice.presentPath
+                return@withLock
             }
-            // Duplikatsuche in den anderen Ordnern desselben Monats bzw. Jahres (z. B. von Hand von "10" nach
-            // "10 - Ägypten" verschoben): gleicher Name (auch bild_2 …), gleiche Grösse, gleiche Prüfsumme; FLAT: keine
-            for (sibling in job.siblingFolders) {
-                val sPath = targetPath(smb, sibling)
-                val sListing = sh.listings.getOrPut(sPath.lowercase()) {
-                    sh.listingDirs[sPath.lowercase()] = sPath
-                    HashMap<String, RemoteEntry>().apply {
-                        smb.listDir(sPath).filter { !it.isDirectory }.forEach { put(it.name.lowercase(), it) }
-                    }
-                }
-                for (e in sListing.values) {
-                    if (e.size != item.size || !FolderNames.sameBaseName(e.name, name)) continue
-                    if (smb.partialHash("$sPath\\${e.name}", e.size) == lh()) {
-                        presentPath = "$sPath\\${e.name}"
-                        return@withLock
-                    }
-                }
-            }
+            val c = choice.candidate
             sh.reserved += "$folderKey\\${c.lowercase()}"
             sh.reservedEver += "$folderKey\\${c.lowercase()}"
             smb.ensureDir(folderPath)
@@ -840,5 +863,7 @@ class SyncEngine(
                 deleteState = if (wantDelete) DeleteState.WANTED else DeleteState.NONE,
             )
         )
+        // -644: Inhalt ist nachweislich da, die Bremse «PC-Ordner nicht gefunden» ist wieder scharf
+        TargetFolderGate.backupArrived(GuardStore(context), profile.id)
     }
 }

@@ -39,6 +39,8 @@ Regeln:
     tools/, Gradle) wird davon nicht verändert, damit das veröffentlichte Projekt baubar bleibt.
   - Ist eine Datei gerade gesperrt (z. B. weil der Virenscanner sie prüft), wird der Zugriff wiederholt: insgesamt
     6 Versuche im Abstand von 1 Sekunde. Bleibt die Sperre, bricht das Skript ab.
+  - Zwischendateien (*.sync-tmp), die ein abgebrochener Lauf im Ziel hinterlassen hat, stehen als Löschung im Plan
+    und werden vor dem Kopieren entfernt; der nächste Lauf setzt so fort.
   - Danach wird der bereinigte Inhalt erneut geprüft (auch Binärdateien und Dateinamen); bleibt etwas übrig, bricht
     das Skript vor jeder Änderung ab. Regeln, die in keiner Datei greifen, ergeben eine Warnung.
   - Dateien, die im Klon von Git verfolgt werden, obwohl die .gitignore sie ausschliesst (früher einmal committet),
@@ -95,6 +97,7 @@ def is_doku(rel):
         return True
     return "/" not in low and low.endswith(DOKU_ROOT_EXT)
 FILE_ATTRIBUTE_REPARSE_POINT = 0x400
+TMP_SUFFIX = ".sync-tmp"   # Zwischendatei neben der Zieldatei
 MANY_DELETES = 20
 MANY_DELETES_SHARE = 0.10
 LOCK_TRIES = 6             # Versuche bei gesperrter Datei (Virenscanner prüft frisch geschriebene Dateien kurz)
@@ -598,7 +601,7 @@ def write_checked(src, dst, expected, target, red, rel, remove_first=None):
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     if not inside(os.path.realpath(os.path.dirname(dst)), os.path.realpath(target)):
         raise RuntimeError("Zielordner zeigt aufgelöst ausserhalb des Ziels: " + dst)
-    tmp = dst + ".sync-tmp"
+    tmp = dst + TMP_SUFFIX
     write_bytes(tmp, data)
     retry_locked(lambda: shutil.copystat(src, tmp))
     if remove_first:
@@ -609,6 +612,13 @@ def write_checked(src, dst, expected, target, red, rel, remove_first=None):
 
 
 def execute(p, source, target, red):
+    # Reste eines abgebrochenen Laufs zuerst löschen: sonst verbraucht das Schreiben der zugehörigen Datei die
+    # Zwischendatei (die spätere Löschung fände sie nicht mehr), und ein schreibgeschützter Rest liesse sich nicht
+    # überschreiben
+    stale = [rel for rel in p["delete"] if rel.lower().endswith(TMP_SUFFIX)]
+    for rel in stale:
+        remove_file(safe_target_path(target, rel))
+        out("  GELÖSCHT  " + rel)
     for rel in p["copy"] + p["replace"]:
         write_checked(os.path.join(source, rel), safe_target_path(target, rel), p["hashes"][rel], target, red, rel)
         out("  %s  %s" % ("NEU     " if rel in p["copy"] else "ERSETZT ", rel))
@@ -618,7 +628,7 @@ def execute(p, source, target, red):
             out("  Hinweis: Ordner im Ziel in anderer Schreibweise, bitte von Hand angleichen: %s -> %s" % (old, new))
         write_checked(os.path.join(source, new), new_full, p["hashes"][new], target, red, new, remove_first=old_full)
         out("  SCHREIBUNG  %s -> %s" % (old, new))
-    for rel in p["delete"] + p["untrack"]:
+    for rel in [r for r in p["delete"] if r not in stale] + p["untrack"]:
         remove_file(safe_target_path(target, rel))
         out("  GELÖSCHT  " + rel)
     for rel in p["empty_dirs"]:

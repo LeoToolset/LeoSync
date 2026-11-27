@@ -85,6 +85,7 @@ object Diagnostics {
             p.smbUser.split('\\', '@').forEach { r.register("Benutzer", it) }
             r.registerFolders(p.remoteSubfolder)
             if (p.pcGuid.isNotBlank()) r.register("PC-Kennung", p.pcGuid)
+            listOf(p.pcDnsName, p.pcName).filter { it.isNotBlank() }.forEach { r.register("PC-Name", it) }
             p.folders().forEach { r.registerFolders(it) }
             p.localTreeUri.takeIf { it.isNotBlank() }?.let { r.registerFolders(safe { LocalTree.label(Uri.parse(it)) } ?: "") }
         }
@@ -95,6 +96,7 @@ object Diagnostics {
             appendLine("Hinweis: Namen, Benutzer, IP-Adressen, Pfade und Dateinamen sind maskiert (Profil-1, Host-1 …).")
             append(header(ctx))
             appendLine("Hersteller-OS: ${Build.DISPLAY}, Sicherheitspatch ${Build.VERSION.SECURITY_PATCH}")
+            appendLine("PC-Kennung still erneuert (gleicher Rechnername): ${com.sync2pc.app.smb.PcRenewNote.describe(ctx)}")
 
             section("Hintergrund und Akku")
             val pm = ctx.getSystemService(PowerManager::class.java)
@@ -185,6 +187,7 @@ object Diagnostics {
                 kv("  PC-Kennung", if (p.pcGuid.isBlank()) "-" else
                     "${r.pseudo("PC-Kennung", p.pcGuid)} (Host ${if (p.pcGuidHost.isBlank()) "-" else r.pseudo("Host", p.pcGuidHost)})")
                 // Wie die Startseite: «PC erkannt / noch nicht erkannt» (gespeicherte Kennung gehört zum jetzigen Host)
+                kv("  PC-Name", if (p.pcName.isBlank()) "-" else r.pseudo("PC-Name", p.pcName))
                 kv("  PC-Status", pcStatus(p.pcMode(), p.pcGuid, p.pcGuidHost, SmbTarget.hostOf(p.smbPath).orEmpty()))
                 kv("  Bekannte Netze", com.sync2pc.app.sync.KnownNetStore.count(ctx, p.id))
                 // SYNC-20261121-543: Laufwerks-Schutz (B12), letzte Prüfungen: gemerkter gegen jetziger Wert (maskiert, gleiche Werte = gleiche Marke)

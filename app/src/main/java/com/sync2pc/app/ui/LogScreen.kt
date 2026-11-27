@@ -193,12 +193,19 @@ fun LogScreen(onBack: () -> Unit) {
 private fun checkIcon(selected: Boolean): (@Composable () -> Unit)? =
     if (selected) ({ Icon(Icons.Filled.Check, null, Modifier.size(FilterChipDefaults.IconSize)) }) else null
 
-/** Handlungsempfehlung je Fehlerart (L1); nur Anzeige, erkannt am Text des Eintrags */
-internal fun errorAdviceRes(text: String): Int = when {
+/** Handlungsempfehlung je Fehlerart (L1); nur Anzeige, erkannt am Text des Eintrags; null = kein eigener Rat */
+internal fun errorAdviceRes(text: String): Int? = when {
+    // SYNC-20261127-666: PC nicht erkannt bzw. anderer PC: Die Meldung nennt den nächsten Schritt selbst; «erneut synchronisieren» führt nicht zum Ziel
+    Regex("antwortet ein anderer PC als bisher|A different PC answers|ist noch nicht erkannt|is not recognised yet|liefert keine Kennung|provides no ID", RegexOption.IGNORE_CASE)
+        .containsMatchIn(text) -> null
+    // SYNC-20261127-678: Die Meldung nennt den gesperrten Ordner und den nächsten Schritt selbst
+    Regex("Kein Zugriff auf den Ordner|No access to the folder", RegexOption.IGNORE_CASE).containsMatchIn(text) -> null
     // SYNC-20261122-564: Texte aus fileError() (DE/EN), vor der allgemeinen Verbindungsregel
     Regex("kein Speicherplatz mehr frei|no free storage left", RegexOption.IGNORE_CASE).containsMatchIn(text) -> R.string.log_advice_pc_full
     Regex("signiert seine Antworten nicht mehr|no longer signs its replies|SmbSigningRejected|Unsigned reply", RegexOption.IGNORE_CASE).containsMatchIn(text) -> R.string.log_advice_signing
-    Regex("Keine Schreibrechte auf der Freigabe|No write permission on the PC share", RegexOption.IGNORE_CASE).containsMatchIn(text) -> R.string.log_advice_write_denied
+    // SYNC-20261127-649: Halt des ganzen Laufs; eigener Rat ohne «Nichts wurde gelöscht» (der Meldungstext sagt es, wenn es zutrifft)
+    Regex("darf in diese Freigabe nicht schreiben|is not allowed to write to this share", RegexOption.IGNORE_CASE).containsMatchIn(text) -> R.string.log_advice_write_halted
+    Regex("Keine Schreibrechte auf der Freigabe|Kein Schreibrecht auf der PC-Freigabe|No write permission on the PC share", RegexOption.IGNORE_CASE).containsMatchIn(text) -> R.string.log_advice_write_denied
     Regex("FileNotFound|ENOENT|No such file", RegexOption.IGNORE_CASE).containsMatchIn(text) -> R.string.log_advice_missing
     Regex("UnknownHost|Unable to resolve|SocketException|SocketTimeout|ConnectException|ECONN|timed? ?out|Connection|SMB|network|Netzwerk|Verbindung", RegexOption.IGNORE_CASE)
         .containsMatchIn(text) -> R.string.log_advice_connection
@@ -269,8 +276,9 @@ private fun RunCard(r: SyncRun, expanded: Boolean, onClick: () -> Unit) {
                         },
                     )
                     // Empfehlung unter dem ersten Fehler; der technische Text bleibt darüber als Zeile erhalten
-                    if (e === firstError) Text(
-                        str(errorAdviceRes(e.text())),
+                    val advice = if (e === firstError) errorAdviceRes(e.text()) else null
+                    if (advice != null) Text(
+                        str(advice),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                     )

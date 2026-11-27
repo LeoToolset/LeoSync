@@ -24,6 +24,9 @@
     <string name="prot_vol_confirm_title">Continue with this drive?</string>
     <string name="prot_vol_confirm_text">LeoSync remembers the new drive and then checks the PC folder with a spot check. Only continue if you caused the change yourself.</string>
     <string name="prot_vol_confirm_ok">Continue with this drive</string>
+    <string name="prot_vol_confirm_text_photos">LeoSync remembers the new drive. Photos already backed up are not all transferred again. Exception: LeoSync transfers photos again if they are due to be deleted from the phone and are missing on the drive. Only continue if you caused the change yourself.</string>
+    <string name="prot_vol_hint_photos">Even then, an original on the phone is only deleted when its copy is verified to be on the PC.</string>
+    <string name="vol_stopped">Different drive for “%1$s” – stopped. Decide on the home screen.</string>
 
     <!-- Google Photos (one-time tip after the photos wizard) -->
     <string name="prot_gphotos_tip">Tip: Free up phone storage only after a sync, most safely with “Free up space” in LeoSync. It only deletes photos that are verified to be on the PC. Google Photos can delete originals before they are backed up.</string>

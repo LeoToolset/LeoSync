@@ -62,10 +62,19 @@ object TrashCleaner {
         if (LocalTree.hasPermission(context, uri)) LocalTree(context, uri) else null
     } catch (e: Exception) { null }
 
-    /** PC-Verbindung, wenn erreichbar (kurzer Test vorab), sonst null */
-    private fun openPc(profile: Profile): SmbSession? = try {
+    /**
+     * PC-Verbindung, wenn erreichbar (kurzer Test vorab), sonst null. Ein anderes Laufwerk ([ShareHaltException],
+     * SYNC-20261126-639) ist nicht «nicht erreichbar»: es wird nach aussen gegeben, damit nichts vorgemerkt wird (eine
+     * vorgemerkte Regel liefe sonst nach «weiter» auf dem neuen Laufwerk). Aufrufer öffnen VOR dem ersten Löschen.
+     */
+    private fun openPc(context: Context, profile: Profile): SmbSession? = try {
+        // Offene Frage zuerst: sonst würde bei nicht erreichbarem PC trotzdem vorgemerkt
+        VolumeGate.requireNoOpenQuestion(GuardStore(context), profile)
         val host = SmbTarget.parse(profile.smbPath)?.host
-        if (host != null && SmbSession.isReachable(host)) SmbSession.open(profile, com.sync2pc.app.sync.PcAccess.USER) else null
+        if (host != null && SmbSession.isReachable(host)) VolumeGate.openChecked(context, profile, com.sync2pc.app.sync.PcAccess.USER)
+        else null
+    } catch (e: ShareHaltException) {
+        throw e
     } catch (e: Exception) { null }
 
     /**
@@ -84,51 +93,55 @@ object TrashCleaner {
             onStart()
             val pending = AppDatabase.get(context).dao().pendingRestores(profile.id)
             val reserved = TrashPurge.reservedKeys(pending)
-            var local = 0
-            if (sides.local) {
-                val tree = localTree(context, profile)
-                // Handy-Berechtigung weg: Fehler melden, bevor irgendetwas (auch auf dem PC) gelöscht wird (QA -035)
-                if (tree == null && confirmed.any { it.side == Side.LOCAL }) throw localAccessLost()
-                if (tree != null) {
-                    val plan = TrashPurge.planConfirmed(tree.listTrash(), confirmed.filter { it.side == Side.LOCAL }, reserved)
-                    for (d in plan.wholeDirs) if (tree.deleteTrashDir(d)) local++
-                    for (f in plan.files) if (tree.deleteTrashFile(f.trashPath)) local++
-                    // Leer gewordene Ordner entfernen (nur wirklich leere; Fehler hier sind unwichtig)
-                    val cleanup = FolderFreer.emptyDirCandidates(plan.files.map { it.trashPath }) { false } +
-                        plan.wholeDirs.map { it.substringBefore('/') }.distinct()
-                    for (dir in cleanup) try { tree.deleteDirIfEmpty(dir) } catch (e: Exception) { /* bleibt bestehen */ }
-                }
-            }
-            var remote = 0
-            var remotePending = false
-            if (sides.remote) {
-                val pcConfirmed = confirmed.filter { it.side == Side.REMOTE }
-                val s = openPc(profile)
-                if (!pcKnown) {
-                    // PC war beim Einlesen unbekannt: wie bisher die Regel (vorgemerkt oder jetzt ausgeführt)
-                    if (s == null) { PurgeStore(context).addRule(profile.id, rule); remotePending = true }
-                    else s.use { remote = purgeRemote(it, rule, TrashPurge.reservedPaths(pending, Side.REMOTE)) }
-                } else if (pcConfirmed.isNotEmpty()) {
-                    if (s == null) { PurgeStore(context).addFiles(profile.id, pcConfirmed.map { it.trashPath }); remotePending = true }
-                    else try {
-                        s.use { pc ->
-                            val plan = TrashPurge.planConfirmed(RestoreManager.remoteTrash(pc), pcConfirmed, reserved)
-                            for (d in plan.wholeDirs) { pc.deleteDir(pc.path(d.replace('/', '\\'))); remote++ }
-                            for (f in plan.files) if (deleteRemoteFile(pc, f.trashPath)) remote++
-                            // Leer gewordene Datumsordner entfernen
-                            for (d in plan.files.mapNotNull { TrashPurge.dateDir(it.trashPath) }.distinct()) {
-                                val p = pc.path(d.replace('/', '\\'))
-                                if (pc.dirExists(p) && pc.listRecursive(p).isEmpty()) pc.deleteDir(p)
-                            }
-                        }
-                    } catch (e: Exception) {
-                        if (!com.sync2pc.app.sync.isNetworkError(e)) throw e
-                        // Verbindung weg: genau die bestätigten Dateien vormerken (nie mehr als gesehen)
-                        PurgeStore(context).addFiles(profile.id, pcConfirmed.map { it.trashPath }); remotePending = true
+            val needsPc = sides.remote && (!pcKnown || confirmed.any { it.side == Side.REMOTE })
+            // Zuerst verbinden: bei anderem Laufwerk bricht alles ab, bevor etwas gelöscht oder vorgemerkt wird
+            val s = if (needsPc) openPc(context, profile) else null
+            s.use {
+                var local = 0
+                if (sides.local) {
+                    val tree = localTree(context, profile)
+                    // Handy-Berechtigung weg: Fehler melden, bevor irgendetwas (auch auf dem PC) gelöscht wird (QA -035)
+                    if (tree == null && confirmed.any { it.side == Side.LOCAL }) throw localAccessLost()
+                    if (tree != null) {
+                        val plan = TrashPurge.planConfirmed(tree.listTrash(), confirmed.filter { it.side == Side.LOCAL }, reserved)
+                        for (d in plan.wholeDirs) if (tree.deleteTrashDir(d)) local++
+                        for (f in plan.files) if (tree.deleteTrashFile(f.trashPath)) local++
+                        // Leer gewordene Ordner entfernen (nur wirklich leere; Fehler hier sind unwichtig)
+                        val cleanup = FolderFreer.emptyDirCandidates(plan.files.map { it.trashPath }) { false } +
+                            plan.wholeDirs.map { it.substringBefore('/') }.distinct()
+                        for (dir in cleanup) try { tree.deleteDirIfEmpty(dir) } catch (e: Exception) { /* bleibt bestehen */ }
                     }
                 }
+                var remote = 0
+                var remotePending = false
+                if (sides.remote) {
+                    val pcConfirmed = confirmed.filter { it.side == Side.REMOTE }
+                    if (!pcKnown) {
+                        // PC war beim Einlesen unbekannt: wie bisher die Regel (vorgemerkt oder jetzt ausgeführt)
+                        if (s == null) { PurgeStore(context).addRule(profile.id, rule); remotePending = true }
+                        else remote = purgeRemote(s, rule, TrashPurge.reservedPaths(pending, Side.REMOTE))
+                    } else if (pcConfirmed.isNotEmpty()) {
+                        if (s == null) { PurgeStore(context).addFiles(profile.id, pcConfirmed.map { it.trashPath }); remotePending = true }
+                        else try {
+                            s.let { pc ->
+                                val plan = TrashPurge.planConfirmed(RestoreManager.remoteTrash(pc), pcConfirmed, reserved)
+                                for (d in plan.wholeDirs) { pc.deleteDir(pc.path(d.replace('/', '\\'))); remote++ }
+                                for (f in plan.files) if (deleteRemoteFile(pc, f.trashPath)) remote++
+                                // Leer gewordene Datumsordner entfernen
+                                for (d in plan.files.mapNotNull { TrashPurge.dateDir(it.trashPath) }.distinct()) {
+                                    val p = pc.path(d.replace('/', '\\'))
+                                    if (pc.dirExists(p) && pc.listRecursive(p).isEmpty()) pc.deleteDir(p)
+                                }
+                            }
+                        } catch (e: Exception) {
+                            if (!com.sync2pc.app.sync.isNetworkError(e)) throw e
+                            // Verbindung weg: genau die bestätigten Dateien vormerken (nie mehr als gesehen)
+                            PurgeStore(context).addFiles(profile.id, pcConfirmed.map { it.trashPath }); remotePending = true
+                        }
+                    }
+                }
+                Result(local, remote, remotePending)
             }
-            Result(local, remote, remotePending)
         }
     }
 
@@ -146,19 +159,21 @@ object TrashCleaner {
                 val list = entries.filter { TrashPurge.key(it) !in reserved }
                 val tree = localTree(context, profile)
                 if (tree == null && list.any { it.side == Side.LOCAL }) throw localAccessLost() // nichts löschen, Fehler melden
-                var local = 0
-                for (e in list.filter { it.side == Side.LOCAL }) {
-                    if (tree?.deleteTrashFile(e.trashPath) == true) local++
-                }
                 val pcEntries = list.filter { it.side == Side.REMOTE }
-                var remote = 0
-                var remotePending = false
-                if (pcEntries.isNotEmpty()) {
-                    val s = openPc(profile)
-                    if (s == null) { PurgeStore(context).addFiles(profile.id, pcEntries.map { it.trashPath }); remotePending = true }
-                    else s.use { pc -> for (e in pcEntries) if (deleteRemoteFile(pc, e.trashPath)) remote++ }
+                // Zuerst verbinden: bei anderem Laufwerk bricht alles ab, bevor etwas gelöscht oder vorgemerkt wird
+                (if (pcEntries.isNotEmpty()) openPc(context, profile) else null).use { pc ->
+                    var local = 0
+                    for (e in list.filter { it.side == Side.LOCAL }) {
+                        if (tree?.deleteTrashFile(e.trashPath) == true) local++
+                    }
+                    var remote = 0
+                    var remotePending = false
+                    if (pcEntries.isNotEmpty()) {
+                        if (pc == null) { PurgeStore(context).addFiles(profile.id, pcEntries.map { it.trashPath }); remotePending = true }
+                        else for (e in pcEntries) if (deleteRemoteFile(pc, e.trashPath)) remote++
+                    }
+                    Result(local, remote, remotePending)
                 }
-                Result(local, remote, remotePending)
             }
         }
 }

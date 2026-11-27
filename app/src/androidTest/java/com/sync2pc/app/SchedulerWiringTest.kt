@@ -35,6 +35,9 @@ class SchedulerWiringTest {
     private var acquired = false
     private var savedLastSkip = 0L
     private var savedPausedUntil = 0L
+    private var savedManualOnly = false
+    private var savedIdleUntil = 0L
+    private var saved = false
     private val gate get() = SyncScheduler.gate(ctx)
 
     @Before fun setUp() {
@@ -46,13 +49,22 @@ class SchedulerWiringTest {
             !gate.isRunning && !gate.state.value.requested)
         savedLastSkip = settings.lastSkipFollowUpAt
         savedPausedUntil = settings.pausedUntil
+        // SYNC-20261127-656: auch «nur manuell» und die Sperre nach einem leeren Folgelauf aus vorhandenen App-Daten ausschalten
+        savedManualOnly = settings.manualOnly
+        savedIdleUntil = settings.folderFollowUpIdleUntil
+        settings.manualOnly = false
+        settings.folderFollowUpIdleUntil = 0
         settings.pausedUntil = 0
         settings.lastSkipFollowUpAt = 0
+        saved = true
     }
 
     @After fun tearDown() {
         if (acquired) gate.release()
-        if (::settings.isInitialized) { settings.lastSkipFollowUpAt = savedLastSkip; settings.pausedUntil = savedPausedUntil }
+        if (::settings.isInitialized && ::wm.isInitialized && saved) {
+            settings.lastSkipFollowUpAt = savedLastSkip; settings.pausedUntil = savedPausedUntil
+            settings.manualOnly = savedManualOnly; settings.folderFollowUpIdleUntil = savedIdleUntil
+        }
         if (::wm.isInitialized) wm.cancelAllWork()
     }
 

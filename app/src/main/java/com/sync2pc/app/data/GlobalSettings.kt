@@ -154,10 +154,49 @@ class GlobalSettings(context: Context) {
     /** Der letzte Grund stammt von einem manuellen Start (SYNC-20261111-188 B1: «Automatischer Start übersprungen» wäre falsch) */
     val lastSkipManual: Boolean get() = prefs.getBoolean("lastSkipManual", false)
 
-    fun noteSkip(info: String, manual: Boolean = false) {
+    /**
+     * [pcIds] = Profile, die der Grund betrifft, aber nur wenn er ausschliesslich «PC nicht erreichbar» bzw. «PC nicht erkannt» nennt
+     * (SYNC-20261126-620); leer = anderer oder gemischter Grund, «PC neu suchen» lässt ihn stehen.
+     */
+    fun noteSkip(info: String, manual: Boolean = false, pcIds: Set<Long> = emptySet()) {
         prefs.edit().putString("lastSkipInfo", info).putLong("lastSkipAt", System.currentTimeMillis())
-            .putBoolean("lastSkipManual", manual).apply()
+            .putBoolean("lastSkipManual", manual).putString("lastSkipPcIds", pcIds.joinToString(","))
+            .remove("clearedByPcMove").apply()
     }
+
+    /** Profile hinter [shareUnreachable]; gilt nur zusammen mit einem gesetzten [shareRetryAt] */
+    var shareUnreachableIds: Set<Long>
+        get() = idSet("shareUnreachableIds")
+        set(v) = prefs.edit().putString("shareUnreachableIds", v.joinToString(",")).apply()
+
+    /**
+     * «PC neu suchen» hat den Zustand eines ausgelassenen Laufs entfernt: bis zum nächsten Lauf, der einen Grund schreibt oder aufhebt,
+     * behauptet die Statuskarte nicht «Alles gesichert».
+     */
+    val clearedByPcMove: Boolean get() = prefs.getBoolean("clearedByPcMove", false)
+
+    /**
+     * Nach der neuen PC-Adresse: die geänderten Profile aus Wartezustand und Überspring-Grund streichen; betrifft einer davon danach kein
+     * Profil mehr, entfällt er. Solange andere betroffen sind, bleiben Anzeige und Text stehen.
+     * Die Planung der automatischen Läufe bleibt unverändert. [removedProblem] = es wurde eine gespeicherte Meldung entfernt.
+     */
+    fun clearAfterPcMove(changed: Set<Long>, removedProblem: Boolean) {
+        var cleared = removedProblem
+        if (shareRetryAt > 0) com.sync2pc.app.sync.PcMove.stillAffected(shareUnreachableIds, changed)?.let { rest ->
+            shareUnreachableIds = rest
+            if (rest.isEmpty()) { shareRetryAt = 0; shareUnreachable = ""; cleared = true }
+        }
+        if (lastSkipInfo.isNotBlank()) com.sync2pc.app.sync.PcMove.stillAffected(idSet("lastSkipPcIds"), changed)?.let { rest ->
+            if (rest.isEmpty()) {
+                prefs.edit().remove("lastSkipInfo").remove("lastSkipPcIds").apply()
+                cleared = true
+            } else prefs.edit().putString("lastSkipPcIds", rest.joinToString(",")).apply()
+        }
+        if (cleared) prefs.edit().putBoolean("clearedByPcMove", true).apply()
+    }
+
+    private fun idSet(key: String): Set<Long> =
+        (prefs.getString(key, "") ?: "").split(',').mapNotNull { it.toLongOrNull() }.toSet()
 
     // ---- PC nicht erkannt: Benachrichtigung einmal je Profil, bis geklärt (SYNC-20261109-047) ----
     fun pcNotified(profileId: Long): Boolean =

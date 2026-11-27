@@ -372,6 +372,21 @@ fun ErrorText(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier = modifier, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Medium)
 }
 
+/** SYNC-20261127-649: «Verbunden, aber ohne Schreibrecht» in der Warnfarbe, darunter was zu tun ist */
+@Composable
+internal fun NoWriteWarning(text: String) {
+    val extra = LocalLeoSyncExtraColors.current
+    androidx.compose.material3.Surface(color = extra.warnContainer, contentColor = extra.onWarnContainer, shape = MaterialTheme.shapes.small) {
+        androidx.compose.foundation.layout.Column(
+            Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
+        ) {
+            Text("⚠ $text", fontWeight = FontWeight.Medium)
+            Text(str(R.string.no_write_warning_help), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
 /**
  * Langer Hinweis, aufgeräumt (0.11.0): sichtbar ist nur der erste Satz, der Rest hinter "Mehr dazu".
  * Kurze Texte (bis [limit] Zeichen oder nur ein Satz) erscheinen wie [Hint].

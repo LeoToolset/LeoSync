@@ -39,6 +39,7 @@ object ProfileState {
         val steps: List<() -> Unit> = listOf(
             { com.sync2pc.app.mirror.GuardStore(ctx).forget(profileId) },
             { com.sync2pc.app.sync.ProblemStore(ctx).clear(profileId) },
+            { com.sync2pc.app.sync.LastSyncStore(ctx).forget(profileId) }, // «Zuletzt gesichert» (SYNC-20261126-618)
             { com.sync2pc.app.smb.EncryptionAuto.forget(ctx, profileId) }, // ruft SigningStatus.forget
             { com.sync2pc.app.smb.EncryptionStatus.forget(profileId) },
             { com.sync2pc.app.sync.KnownNetStore.forget(ctx, profileId) },

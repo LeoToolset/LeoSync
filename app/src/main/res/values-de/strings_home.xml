@@ -99,6 +99,14 @@
     <string name="home_manual_only">Pausiert – nur manuell</string>
     <string name="home_manual_only_hint">Es wird nur synchronisiert, wenn du „Synchronisieren“ tippst. ▶ oben rechts schaltet die Automatik wieder ein.</string>
     <string name="home_last_sync">Letzte Synchronisierung: %1$s (%2$s)</string>
+    <string name="home_last_sync_plain">Letzte Synchronisierung: %1$s</string>
+    <string name="home_last_sync_all">Alle</string>
+    <string name="home_last_sync_of">%1$d von %2$d</string>
+    <string name="home_last_sync_missing">Dabei nicht gesichert: %1$s</string>
+    <plurals name="home_last_sync_missing_more">
+        <item quantity="one">%1$s und %2$d weiteres</item>
+        <item quantity="other">%1$s und %2$d weitere</item>
+    </plurals>
     <string name="home_paused_until">Pausiert bis %1$s</string>
     <string name="home_paused_until_hint">Automatische Synchronisierungen ruhen bis dahin. „Fortsetzen“ oder „Synchronisieren“ beendet die Pause sofort.</string>
     <string name="home_paused_wifi">Wartet auf ein WLAN.</string>
@@ -143,6 +151,7 @@
     <string name="home_profile_sources">Quellen: %1$s</string>
     <string name="home_profile_none">keine</string>
     <string name="home_profile_counts">%1$d gesichert · %2$d offen</string>
+    <string name="home_profile_last_synced">Zuletzt gesichert: %1$s</string>
     <plurals name="home_profile_mirror_synced">
         <item quantity="one">%1$s Datei synchronisiert</item>
         <item quantity="other">%1$s Dateien synchronisiert</item>
@@ -162,11 +171,14 @@
     <string name="guard_choose_new">Neuen Ordner wählen</string>
     <string name="guard_recheck">Erneut prüfen (Ordner wiederhergestellt)</string>
     <string name="guard_reset">Neu anlegen und abgleichen</string>
+    <string name="guard_folder_is_right">Ordner ist richtig, weiter</string>
+    <string name="guard_folder_is_right_hint">Wähle das nur, wenn dieser Ordner wirklich der richtige ist, etwa weil du die gesicherten Fotos am PC selbst weggeräumt oder bewusst einen leeren Ordner gewählt hast. Es wird nicht alles neu gesichert.</string>
+    <string name="folder_stopped">PC-Ordner von „%1$s“ fehlt oder ist leer – angehalten. Entscheide auf der Startseite.</string>
     <string name="guard_reset_hint">„Neu anlegen“ gleicht alles neu ab, ohne etwas zu löschen. Bis du entscheidest, ruht nur dieses Profil.</string>
     <string name="guard_keep">Nicht löschen</string>
     <string name="guard_delete_anyway">Trotzdem in den Papierkorb</string>
     <string name="guard_title_volume">Anderes Laufwerk erkannt</string>
-    <string name="guard_text_volume">Hinter der Freigabe von „%1$s“ liegt ein anderes Laufwerk als bisher. Mögliche Ursachen: Festplatte oder NAS getauscht, Laufwerk neu formatiert oder ein anderes Gerät antwortet unter derselben Adresse. Es wurde nichts verändert. Bis du entscheidest, bleibt das Profil angehalten.</string>
+    <string name="guard_text_volume">Hinter der Freigabe von „%1$s“ liegt ein anderes Laufwerk als bisher. Mögliche Ursachen: Festplatte oder NAS getauscht, Laufwerk neu formatiert oder ein anderes Gerät antwortet unter derselben Adresse. LeoSync hat angehalten. Bis du entscheidest, wird nichts übertragen oder gelöscht.</string>
     <string name="guard_volume_continue">Ist das richtige Laufwerk – weiter</string>
     <string name="guard_volume_hint">Der nächste Lauf prüft zuerst den PC-Ordner gegen den letzten Sync-Stand, bevor etwas kopiert oder gelöscht wird.</string>
     <string name="guard_keep_hint">„Nicht löschen“ behält die Dateien bzw. stellt sie auf der anderen Seite wieder her.</string>

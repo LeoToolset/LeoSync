@@ -50,6 +50,25 @@ class MsgTest {
         assertEquals(joined.text(), roundTrip(joined))
     }
 
+    /** SYNC-20261127-660: «Lauf fehlgeschlagen: …» speichert bei übersetzten Fehlertexten die Kennung, nicht den fertigen Text */
+    @Test fun runFailedKeepsTheKeyOfTranslatedErrors() {
+        for (e in listOf(
+            com.sync2pc.app.sync.PcWriteDeniedException(), com.sync2pc.app.sync.PcWriteDeniedException(afterChanges = true),
+            com.sync2pc.app.sync.PcIdentityException(com.sync2pc.app.sync.PcDecision.CHANGED, "pc"),
+            com.sync2pc.app.smb.SmbLoginPausedException("pc"),
+            com.sync2pc.app.smb.SmbEncryptionUnavailableException("pc"),
+        )) {
+            val m = Msg.of(R.string.eng_run_failed, com.sync2pc.app.sync.shortErrorMsg(e))
+            val stored = JSONObject(m.toCode()!!).getJSONArray("a").get(0)
+            assertTrue("$e als fertiger Text gespeichert: $stored", stored is JSONObject && stored.has("k"))
+            assertEquals(m.text(), roundTrip(m))
+        }
+        // Unbekannte Fehler bleiben wörtlich (technischer Text)
+        val other = java.io.IOException("STATUS_X")
+        val m = Msg.of(R.string.eng_run_failed, com.sync2pc.app.sync.shortErrorMsg(other))
+        assertEquals(Msg.of(R.string.eng_run_failed, com.sync2pc.app.sync.shortError(other)).text(), roundTrip(m))
+    }
+
     @Test fun literalTextHasNoCodeAndIsKeptVerbatim() {
         val lit = Msg.lit("SmbException: STATUS_X")
         assertNull(lit.toCode())

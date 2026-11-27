@@ -99,9 +99,7 @@ fun RemoteFolderPicker(
                 // abweichende Kennung wird hier nur gemeldet
                 if (parts.isEmpty()) Result.success(SmbSession.listShares(start, com.sync2pc.app.sync.PcAccess.SETUP, null))
                 else SmbSession.open(start.copy(smbPath = "\\\\$host\\${parts.first()}", remoteSubfolder = ""), com.sync2pc.app.sync.PcAccess.SETUP).use { s ->
-                    Result.success(s.listDir(parts.drop(1).joinToString("\\"))
-                        .filter { it.isDirectory && !it.name.startsWith(".LeoSync") && !it.name.startsWith(".Sync2PC") }
-                        .map { it.name }.sortedBy { it.lowercase() })
+                    Result.success(pickerFolderNames(s.listDir(parts.drop(1).joinToString("\\"))))
                 }
             } catch (e: Exception) {
                 Result.failure(e)
@@ -119,18 +117,22 @@ fun RemoteFolderPicker(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("\\\\" + (listOf(host) + parts).joinToString("\\"), style = MaterialTheme.typography.bodySmall)
                 val list = entries
+                // Eine Ebene höher: in der Liste und in der Fehleransicht, sonst endet ein gesperrter Ordner in der Sackgasse
+                val upRow: @Composable () -> Unit = {
+                    Row(Modifier.fillMaxWidth().clickable { parts = parts.dropLast(1) }.padding(vertical = 10.dp)
+                        .testTag("nav_pc_ordner_hoch")) {
+                        Text("⬆  ..")
+                    }
+                }
                 when {
                     error != null -> {
+                        if (parts.isNotEmpty()) upRow()
                         Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
                         detail?.let { ErrorDetails(it) }
                     }
                     list == null -> CircularProgressIndicator()
                     else -> LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                        if (parts.isNotEmpty()) item {
-                            Row(Modifier.fillMaxWidth().clickable { parts = parts.dropLast(1) }.padding(vertical = 10.dp)) {
-                                Text("⬆  ..")
-                            }
-                        }
+                        if (parts.isNotEmpty()) item { upRow() }
                         // Auf der Ebene der Freigaben kann man keine Freigabe anlegen, nur Ordner darunter
                         if (parts.isNotEmpty()) item {
                             Row(Modifier.fillMaxWidth().clickable {
@@ -154,7 +156,7 @@ fun RemoteFolderPicker(
         // Auf der Ebene der Freigaben gibt es noch nichts zu übernehmen
         confirmButton = {
             TextButton(onClick = { onPick("\\\\" + (listOf(host) + parts).joinToString("\\")) },
-                enabled = error == null && parts.isNotEmpty(), modifier = Modifier.testTag("nav_pc_ordner_bestaetigen")) { Text(str(R.string.remote_picker_use)) }
+                enabled = error == null && entries != null && parts.isNotEmpty(), modifier = Modifier.testTag("nav_pc_ordner_bestaetigen")) { Text(str(R.string.remote_picker_use)) }
         },
         dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("nav_pc_ordner_abbrechen")) { Text(str(R.string.common_cancel)) } },
     )
@@ -180,6 +182,8 @@ fun RemoteFolderPicker(
                     val bad = invalidFolderName(name)
                     when {
                         bad -> createError = str(R.string.remote_picker_name_invalid)
+                        // SYNC-20261127-698: ausgeblendete Ordner stehen nicht in entries; ensureDir träfe den vorhandenen
+                        reservedFolderName(name) -> createError = str(R.string.remote_picker_name_reserved)
                         entries.orEmpty().any { it.equals(name, ignoreCase = true) } ->
                             createError = str(R.string.remote_picker_name_exists, name)
                         else -> {
@@ -209,6 +213,21 @@ fun RemoteFolderPicker(
         )
     }
 }
+
+/**
+ * Ordner, die die PC-Ordnerauswahl anbietet, sortiert. Der angezeigte Ordner kann zum Sync-Ordner werden, deshalb zählt
+ * jeder Name wie in dessen oberster Ebene (SYNC-20261127-689): Systemordner fehlen auch in Unterordnern der Freigabe.
+ */
+internal fun pickerFolderNames(entries: List<com.sync2pc.app.smb.RemoteEntry>): List<String> =
+    entries.filter { it.isDirectory && !reservedFolderName(it.name) }.map { it.name }.sortedBy { it.lowercase() }
+
+/**
+ * Name eines Ordners, den die PC-Ordnerauswahl weder anbietet noch anlegt: eigene Ordner der App und Systemordner.
+ * Ohne Gross-/Kleinschreibung, weil der PC sie nicht unterscheidet.
+ */
+internal fun reservedFolderName(name: String): Boolean =
+    name.startsWith(".LeoSync", ignoreCase = true) || name.startsWith(".Sync2PC", ignoreCase = true) ||
+        com.sync2pc.app.mirror.NasSystemDirs.isSystemDir(name)
 
 /** Windows-Ordnername ungültig? (leer, Sonderzeichen, Punkt/Leerzeichen am Ende, "." und "..", zu lang) */
 internal fun invalidFolderName(name: String): Boolean =

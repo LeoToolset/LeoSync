@@ -4,6 +4,7 @@ import android.content.Context
 import com.sync2pc.app.data.AppDatabase
 import com.sync2pc.app.data.MirrorState
 import com.sync2pc.app.sync.SyncScheduler
+import kotlinx.coroutines.flow.update
 import kotlin.random.Random
 
 /**
@@ -179,9 +180,48 @@ object VolumeStamp {
     /** Nur Kennungen derselben Ebene sind vergleichbar; alte Kennungen ohne Ebene (0.24.8) nie (werden still neu gemerkt) */
     fun sameLevel(a: String, b: String): Boolean = a.length > 2 && b.length > 2 && a[1] == ':' && b[1] == ':' && a[0] == b[0]
 
+    /** Kennung am Zielordner («b:») bzw. am Freigabe-Stamm («r:») */
+    fun isBase(id: String): Boolean = id.startsWith("b:")
+    fun isRoot(id: String): Boolean = id.startsWith("r:")
+
     /** Fingerabdruck Pfad|Freigabe|Unterordner: ein Wechsel setzt den gemerkten Wert zurueck (still neu merken) */
     fun fingerprint(smbPath: String, remoteSubfolder: String): String =
         smbPath.trim().lowercase() + "|" + remoteSubfolder.trim('\\', '/').lowercase()
+}
+
+/**
+ * Welche Datenträger-Kennungen werden verglichen (SYNC-20261126-644, Vorgabe Architecture)? Rein, getestet in VolumeGateTest.
+ * [stored]/[now] = vergleichbares Paar derselben Ebene für [VolumeCheck.decide] (null = nichts Vergleichbares);
+ * [otherSerial] = die Seriennummern über die Ebenen sind verschieden (anhalten); [keepStored] = die gemerkte Kennung des
+ * Zielordners bleibt; [rememberNew] = bei Gleichheit die neue Kennung des Zielordners merken.
+ */
+data class VolumeLevels(
+    val stored: String?, val now: String?,
+    val otherSerial: Boolean = false, val keepStored: Boolean = false, val rememberNew: Boolean = false,
+) {
+    companion object {
+        fun of(stored: String?, now: String?, rootNow: String?, rootRead: Boolean): VolumeLevels = when {
+            stored == null || now == null -> VolumeLevels(null, now)
+            VolumeStamp.sameLevel(stored, now) -> VolumeLevels(stored, now)
+            // Gemerkt «b:», der Zielordner fehlt: nur die Seriennummer vergleichen, nie die Zeit
+            VolumeStamp.isBase(stored) && VolumeStamp.isRoot(now) -> {
+                val a = VolumeStamp.serialOf(stored)
+                val b = VolumeStamp.serialOf(now)
+                when {
+                    a == null || b == null -> VolumeLevels(null, null, keepStored = true)
+                    a != b -> VolumeLevels(null, null, otherSerial = true, keepStored = true)
+                    else -> VolumeLevels(stored, stored, keepStored = true)
+                }
+            }
+            // Gemerkt «r:», der Zielordner existiert jetzt: zuerst Stamm mit Stamm, erst bei Gleichheit die b-Kennung merken.
+            // Ohne gelesene Stamm-Kennung nie blockieren, aber die gemerkte Kennung behalten: der nächste Zugriff vergleicht
+            VolumeStamp.isRoot(stored) && VolumeStamp.isBase(now) ->
+                if (rootRead && rootNow != null) VolumeLevels(stored, rootNow, rememberNew = true)
+                else VolumeLevels(null, null, keepStored = true)
+            // Alte Kennung ohne Ebene (0.24.8): nie vergleichbar, still neu merken
+            else -> VolumeLevels(null, now)
+        }
+    }
 }
 
 object VolumeCheck {
@@ -228,10 +268,20 @@ object VolumeCheck {
 }
 
 /** Offene Entscheidungen und einmalige Freigaben je Profil (SharedPreferences, keine DB-Migration nötig) */
-class GuardStore(context: Context) {
+/**
+ * Zähler der gesetzten und aufgehobenen Schutzbremsen im Prozess (SYNC-20261127-651). Die Startseite liest die Sperren neu,
+ * sobald er sich ändert: So erscheint die Karte auf jedem Weg, auch ohne Lauf (z. B. Prüfung vor der Löschbestätigung).
+ */
+object GuardChanges {
+    private val _count = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    val count: kotlinx.coroutines.flow.StateFlow<Long> = _count
+    internal fun signal() { _count.update { it + 1 } }
+}
+
+class GuardStore(context: Context) : VolumeMemory, TargetMemory {
     private val prefs = context.applicationContext.getSharedPreferences("guard", Context.MODE_PRIVATE)
 
-    fun get(profileId: Long): Guard? {
+    override fun get(profileId: Long): Guard? {
         val v = prefs.getString("block_$profileId", null) ?: return null
         // Ordnername zuletzt: darf selbst ";" enthalten
         val parts = v.split(';', limit = 4)
@@ -247,14 +297,18 @@ class GuardStore(context: Context) {
 
     fun blockedIds(): Set<Long> = all().map { it.profileId }.toSet()
 
-    fun set(g: Guard) {
+    override fun set(g: Guard) {
         prefs.edit().putString("block_${g.profileId}", "${g.kind.name};${g.count};${g.total};${g.folder}").commit()
+        GuardChanges.signal()
     }
 
-    fun clear(profileId: Long) { prefs.edit().remove("block_$profileId").commit() }
+    fun clear(profileId: Long) {
+        prefs.edit().remove("block_$profileId").commit()
+        GuardChanges.signal()
+    }
 
     /** Gemerktes Laufwerkskennzeichen (B12): Fingerabdruck und Zeit; null = noch nichts. Nicht in der Sicherung (ein neues Geraet lernt neu). */
-    fun volume(profileId: Long): Pair<String, Long>? {
+    override fun volume(profileId: Long): Pair<String, Long>? {
         val v = prefs.getString("volume_$profileId", null) ?: return null
         val i = v.lastIndexOf(';')
         if (i <= 0) return null
@@ -262,7 +316,7 @@ class GuardStore(context: Context) {
     }
 
     /** Gemerkte Datenträger-Kennung (SYNC-20261120-522): Fingerabdruck und Kennung; null = noch nichts. Nicht in der Sicherung. */
-    fun volumeId(profileId: Long): Pair<String, String>? {
+    override fun volumeId(profileId: Long): Pair<String, String>? {
         val v = prefs.getString("volumeId_$profileId", null) ?: return null
         val i = v.lastIndexOf(';')
         if (i <= 0 || i == v.length - 1) return null
@@ -273,7 +327,7 @@ class GuardStore(context: Context) {
      * Beide Kennzeichen merken (mit commit). Nicht lesbare ([stamp]/[id] null) werden nicht überschrieben, ausser bei [replace]
      * (Antwort «übernehmen»): dann werden sie entfernt, damit kein veralteter Wert des alten Laufwerks einen Fehlalarm auslöst.
      */
-    fun rememberVolume(profileId: Long, fingerprint: String, stamp: Long?, id: String?, replace: Boolean = false) {
+    override fun rememberVolume(profileId: Long, fingerprint: String, stamp: Long?, id: String?, replace: Boolean) {
         val e = prefs.edit()
         if (stamp != null) e.putString("volume_$profileId", "$fingerprint;$stamp") else if (replace) e.remove("volume_$profileId")
         if (id != null) e.putString("volumeId_$profileId", "$fingerprint;$id") else if (replace) e.remove("volumeId_$profileId")
@@ -285,22 +339,51 @@ class GuardStore(context: Context) {
      * "Zeit|Entscheidung|angenommen|Stamm gemerkt|Stamm jetzt|Kennung gemerkt|Kennung jetzt" (leere Felder = nicht lesbar/nichts gemerkt).
      * Nur Zahlen und Kennungen, keine Namen; die Diagnose-Ausgabe maskiert sie. Nicht in der Sicherung.
      */
-    fun noteVolumeCheck(profileId: Long, line: String) {
+    override fun noteVolumeCheck(profileId: Long, line: String) {
         val old = prefs.getString("volumeNote_$profileId", null)?.split('\n').orEmpty().filter { it.isNotBlank() }
-        prefs.edit().putString("volumeNote_$profileId", (old + line).takeLast(3).joinToString("\n")).commit()
+        // -639: jetzt prüft jede Verbindung. Gleicher Befund wie zuletzt (ohne Zeit) ersetzt die letzte Zeile, sonst
+        // verdrängten parallele Verbindungen die Vorgeschichte
+        val kept = if (old.lastOrNull()?.substringAfter('|') == line.substringAfter('|')) old.dropLast(1) else old
+        prefs.edit().putString("volumeNote_$profileId", (kept + line).takeLast(3).joinToString("\n")).commit()
     }
+
+    /** Gesehenes Laufwerk zur offenen Frage: "Stamm;Kennung;Fingerabdruck" (Fingerabdruck zuletzt, er darf ";" enthalten) */
+    override fun noteHaltedVolume(profileId: Long, seen: SeenVolume) {
+        prefs.edit().putString("volumeSeen_$profileId", "${seen.stamp ?: ""};${seen.id.orEmpty()};${seen.fingerprint}").commit()
+    }
+
+    override fun haltedVolume(profileId: Long): SeenVolume? {
+        val parts = prefs.getString("volumeSeen_$profileId", null)?.split(';', limit = 3) ?: return null
+        if (parts.size != 3) return null
+        val stamp = parts[0].toLongOrNull()
+        val id = parts[1].ifEmpty { null }
+        return if (stamp == null && id == null) null else SeenVolume(parts[2], stamp, id)
+    }
+
+    override fun clearHaltedVolume(profileId: Long) { prefs.edit().remove("volumeSeen_$profileId").commit() }
+
+    /** «Ordner ist richtig, weiter» (Fotoprofile, -644): gilt für dieses Ziel, bis der Ordner wieder Inhalt hat */
+    override fun emptyTargetAccepted(profileId: Long): String? = prefs.getString("emptyOk_$profileId", null)
+    override fun acceptEmptyTarget(profileId: Long, fingerprint: String) { prefs.edit().putString("emptyOk_$profileId", fingerprint).commit() }
+    override fun clearEmptyTarget(profileId: Long) { prefs.edit().remove("emptyOk_$profileId").commit() }
+
+    /** Fotoprofil nach «Erneut prüfen» (-644): Der nächste Lauf verbindet auch ohne neue Dateien, damit wirklich geprüft wird */
+    fun requestTargetRecheck(profileId: Long) { prefs.edit().putBoolean("recheck_$profileId", true).commit() }
+    fun targetRecheckPending(profileId: Long): Boolean = prefs.getBoolean("recheck_$profileId", false)
+    fun clearTargetRecheck(profileId: Long) { prefs.edit().remove("recheck_$profileId").commit() }
 
     fun volumeNotes(profileId: Long): List<String> =
         prefs.getString("volumeNote_$profileId", null)?.split('\n').orEmpty().filter { it.isNotBlank() }
 
     /** «Ist das richtige Laufwerk – weiter»: der naechste Lauf uebernimmt das neue Kennzeichen (einmal) */
-    fun acceptVolumeOnce(profileId: Long) { prefs.edit().putBoolean("volumeAccept_$profileId", true).commit() }
-    fun takeVolumeAccept(profileId: Long): Boolean = takeFlag("volumeAccept_$profileId")
+    override fun acceptVolumeOnce(profileId: Long) { prefs.edit().putBoolean("volumeAccept_$profileId", true).commit() }
+    override fun takeVolumeAccept(profileId: Long): Boolean = takeFlag("volumeAccept_$profileId")
 
     /** Alles zu einem Profil vergessen (Profil gelöscht, Sync-Status zurückgesetzt) */
     fun forget(profileId: Long) {
         prefs.edit().remove("block_$profileId").remove("check_$profileId")
-            .remove("allowDelete_$profileId").remove("allowChange_$profileId").remove("keepFiles_$profileId").remove("volume_$profileId").remove("volumeId_$profileId").remove("volumeAccept_$profileId").remove("volumeNote_$profileId").apply()
+            .remove("allowDelete_$profileId").remove("allowChange_$profileId").remove("keepFiles_$profileId").remove("volume_$profileId").remove("volumeId_$profileId").remove("volumeAccept_$profileId").remove("volumeNote_$profileId").remove("volumeSeen_$profileId").remove("emptyOk_$profileId").remove("recheck_$profileId").apply()
+        GuardChanges.signal()
     }
 
     /** Nach einem Ordnerwechsel: Seiten, deren Stichprobe beim nächsten Lauf noch aussteht */
@@ -346,7 +429,9 @@ object FolderCheck {
 
     suspend fun check(context: Context, profile: com.sync2pc.app.data.Profile, sides: Set<Side>): Result =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            // SYNC-20261127-678: ohne alte Einträge aus Systemordnern
             val states = AppDatabase.get(context).dao().mirrorStates(profile.id)
+                .filter { !NasSystemDirs.inSystemDir(it.relPath) }
             if (states.isEmpty() || sides.isEmpty()) return@withContext Result.OK
             val sample = GuardPolicy.sample(states)
             val dirs = GuardPolicy.topDirs(states.map { it.relPath })
@@ -396,6 +481,8 @@ object MirrorGuard {
         ACCEPT_VOLUME,
         /** Viele ersetzte Dateien (MASS_CHANGE): einmal wie geplant übertragen */
         CHANGE_ANYWAY,
+        /** Fotoprofil, PC-Ordner fehlt oder ist leer (-644): «Ordner ist richtig, weiter». Der Sync-Stand bleibt */
+        FOLDER_IS_RIGHT,
     }
 
     suspend fun resolve(context: Context, profileId: Long, choice: Choice) {
@@ -404,9 +491,15 @@ object MirrorGuard {
             Choice.DELETE_ANYWAY -> store.allowDeleteOnce(profileId)
             Choice.KEEP_FILES -> store.keepFilesOnce(profileId)
             Choice.CHANGE_ANYWAY -> store.allowChangeOnce(profileId)
-            Choice.ACCEPT_FOLDER -> store.setPendingCheck(profileId, emptySet())
+            Choice.ACCEPT_FOLDER -> {
+                store.setPendingCheck(profileId, emptySet())
+                if (store.get(profileId)?.kind == GuardKind.REMOTE_MISSING) store.requestTargetRecheck(profileId)
+            }
+            Choice.FOLDER_IS_RIGHT -> AppDatabase.get(context).dao().profile(profileId)?.let {
+                store.acceptEmptyTarget(profileId, VolumeStamp.fingerprint(it.smbPath, it.remoteSubfolder))
+            }
             Choice.ACCEPT_VOLUME -> {
-                store.acceptVolumeOnce(profileId)
+                VolumeGate.accept(store, profileId)
                 store.setPendingCheck(profileId, setOf(Side.REMOTE))
             }
             Choice.RESET_AS_NEW -> {

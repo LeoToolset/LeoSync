@@ -9,18 +9,38 @@
 #          ... -Ziel "..." -Trockenlauf    zeigt den Plan und die adb-Schritte, fuehrt nichts aus
 #          Optional: -Geraet <Seriennummer>, -Schrift 1.0|1.5|2.0 (sonst vom Geraet), -Datei <navigation.md>,
 #          -DumpDatei <a.xml,b.xml,...> (Simulation fuer Tests: Dumps der Reihe nach, adb wird nur angezeigt)
+#          -Wahl "<Text>" (Alias -Profil): bei Schritten mit @Wahl unter mehreren gleichen Elementen (z. B. allen
+#          Profilkarten #nav_startseite_profil) das nehmen, das den Text enthaelt (eigener Text oder Text darin)
 # Exit-Codes: 0 angekommen | 1 Eingabe (Ziel unbekannt/mehrdeutig, kein Weg, Syntax) | 3 nicht angekommen | 6 adb-Fehler
 #
 # Abschnitt in navigation.md = Fenster. Maschinenlesbare Zeilen (je eine, beliebige Stelle im Abschnitt):
 #   Erkennung: <Auswahl> [<Auswahl> ...]   woran das Fenster im Dump erkannt wird (eine genuegt)
 #   Von: <Fenster> | Start                 Ausgangsfenster des Wegs (Start = App frisch gestartet)
 #   Weg: <Schritt> | <Schritt> | ...       Schritte vom Ausgangsfenster in dieses Fenster
-# Rueckweg: implizit "zurueck" zum Von-Fenster. Aeltere Zeilen "Weg: start | ... | pruefe <<X>>" ohne Von gelten als
+#   Rueckweg: keiner | <Schritt> | ...    optional; ohne Zeile gilt implizit "zurueck" zum Von-Fenster. "keiner" fuer
+#                                         Fenster derselben Seite (Karten, aufgeklappte Bereiche, Meldungskachel).
+# Liegt ein fremdes Paket vorn (Launcher, Systemdialog), plant das Skript direkt ueber "start"; nur Abschnitte mit
+# "Systemdialog" in der Ueberschrift werden dort erkannt. "start" beendet ein fremdes Paket vorn (z. B. Ordnerauswahl;
+# nie System, Launcher, Tastatur) und startet die App mit geleertem Task.
+# "wische bis" wischt in kleinen, langsamen Schritten erst abwaerts, dann aufwaerts. Gefunden ist ein Element erst,
+# wenn seine Mitte ausserhalb der Randbereiche liegt (oben 4 %, unten 6 % der Hoehe: Status- und Navigationsleiste);
+# am Seitenende genuegt ein sichtbarer Teil, getippt wird dann ausserhalb des Randbereichs. Auf der Seite mit
+# $KeinHochwischenId (Abschnitt unten, je Produkt) wird nie aufwaerts gewischt: dort startet das Skript die App neu.
+# Auswahl in einer Liste (LEO-20261127-018): "@Wahl" hinter der Auswahl eines Schritts (z. B. "tippe #karte @Wahl")
+# grenzt mit -Wahl/-Profil ein; ohne -Wahl gilt das erste Element, die Ergebniszeile nennt dann "gewaehlt: <Text>".
+# Mit -Wahl muss der Weg ueber einen solchen Schritt fuehren (sonst Exit 1); steht das Skript schon dahinter, gilt die
+# Auswahl nur, wenn der Text sichtbar ist, sonst Weg ueber den App-Start (in Eingabefenstern Abbruch, siehe unten).
+# Unbekanntes Fenster (z. B. Kennung nach dem Scrollen nicht mehr sichtbar): zuerst nach oben wischen und neu pruefen
+# (nie auf der Seite mit $KeinHochwischenId, nie bei fremdem Paket vorn).
+# Eingabefenster ($EingabeFenster, Abschnitt unten, je Produkt; z. B. Assistent, Profil-Editor): wird nach einem
+# Uebergang aus einem solchen Fenster das Ziel nicht erkannt, bricht das Skript ab (Exit 3) statt neu zu planen oder
+# die App neu zu starten, damit keine Eingaben verloren gehen.
+# Aeltere Zeilen "Weg: start | ... | pruefe <<X>>" ohne Von gelten als
 # Von: Start, Erkennung aus dem letzten pruefe.
 # Auswahl (bevorzugt in dieser Reihenfolge): #resource-id (Compose: testTag mit testTagsAsResourceId) | <<Text|Alternative>>
 # (Text oder Beschreibung, z. B. DE|EN; auch mit Guillemets oder "...") | Koordinaten nur im Schritt tippe.
-# Schritte: tippe <Auswahl> | tippe x,y | tippe 1.0=x,y 1.5=x,y 2.0=x,y | wische | wische lang | wische bis <Auswahl> |
-#           zurueck | warte [s] | shell <adb-shell-Befehl> | start | pruefe <Auswahl>
+# Schritte: tippe <Auswahl> | tippe x,y | tippe 1.0=x,y 1.5=x,y 2.0=x,y | wische | wische lang | wische hoch |
+#           wische bis <Auswahl> | zurueck | warte [s] | shell <adb-shell-Befehl> | start | pruefe <Auswahl>
 # Reines ASCII (PowerShell 5.1). Schreibt lokal nichts (Dump nur auf dem Geraet unter /sdcard/leo-nav.xml).
 
 param(
@@ -30,7 +50,8 @@ param(
     [string]$Geraet,
     [string]$Schrift,
     [string]$Datei,
-    [string]$DumpDatei
+    [string]$DumpDatei,
+    [Alias('Profil')][string]$Wahl
 )
 $ErrorActionPreference = 'Stop'
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -41,6 +62,11 @@ $adb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
 $script:Dumps = @(); if ($DumpDatei) { $script:Dumps = @($DumpDatei -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
 $script:Sim = ($script:Dumps.Count -gt 0)
 $script:DumpNr = 0
+$script:Fremd = $false
+$script:FremdPakete = @()
+$script:Hoehe = 0
+# Fremde Pakete, die "start" nie beendet
+$Geschuetzt = '^(android|com\.android\.systemui|com\.android\.phone)$|launcher|inputmethod|keyboard'
 $script:Uhr = [Diagnostics.Stopwatch]::StartNew()
 $START = '(App-Start)'
 
@@ -102,7 +128,7 @@ foreach ($z in $zeilen) {
         $t = $Matches[1].Trim()
         $cur = $null
         if ($t -notmatch '^(Regeln|Aufbau eines Abschnitts|<)') {
-            $cur = [pscustomobject]@{ Titel = $t; Erkennung = @(); Von = ''; Weg = @(); HatWeg = $false; VonF = $null; Tiefe = 999 }
+            $cur = [pscustomobject]@{ Titel = $t; Erkennung = @(); Von = ''; Weg = @(); HatWeg = $false; VonF = $null; Tiefe = 999; Rueck = @('zurueck'); HatRueck = $false }
             [void]$fenster.Add($cur)
         }
         continue
@@ -111,6 +137,10 @@ foreach ($z in $zeilen) {
     if ($z -match '^\s*(?:\d+\.\s*|-\s*)?Erkennung:\s*(.+)$' -and $cur.Erkennung.Count -eq 0) { $cur.Erkennung = @(Get-NavAuswahlen $Matches[1]) }
     elseif ($z -match '^\s*(?:\d+\.\s*|-\s*)?Von:\s*(.+)$' -and -not $cur.Von) { $cur.Von = $Matches[1].Trim() }
     elseif ($z -match '^\s*(?:\d+\.\s*|-\s*)?Weg:\s*(.+)$' -and -not $cur.HatWeg) { $cur.Weg = @(Split-NavSchritte $Matches[1].Trim()); $cur.HatWeg = $true }
+    elseif ($z -match '^\s*(?:\d+\.\s*|-\s*)?R(?:ue|\u00FC)ckweg:\s*(.+)$' -and -not $cur.HatRueck) {
+        $wert = $Matches[1].Trim(); $cur.HatRueck = $true
+        if ($wert -match '^(?i)(keiner|kein|-)$') { $cur.Rueck = @() } else { $cur.Rueck = @(Split-NavSchritte $wert) }
+    }
 }
 function Find-NavFenster([string]$name) {
     $n = Get-NavNorm $name
@@ -148,9 +178,15 @@ function Invoke-NavAdb([string[]]$a, [switch]$Ausgabe) {
     $voll = @(); if ($Geraet) { $voll += @('-s', $Geraet) }; $voll += $a
     if ($Trockenlauf -or $script:Sim) { Write-Output ('adb ' + ($voll -join ' ')); return }
     if (-not (Test-Path -LiteralPath $adb)) { Stop-Nav 6 "adb nicht gefunden: $adb" }
-    $out = & $adb @voll 2>&1
-    if ($LASTEXITCODE -ne 0) { Stop-Nav 6 ("adb " + ($a -join ' ') + " fehlgeschlagen: " + ((@($out) -join ' ').Trim())) }
-    if ($Ausgabe) { return (@($out) -join "`n") }
+    # Erfolg am Exit-Code, nicht an stderr: PS 5.1 bricht sonst bei "2>&1" und Stop schon an einer Warnung ab
+    # (z. B. am start: "Warning: Activity not started, intent has been delivered ...")
+    $alt = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { $out = @(& $adb @voll 2>&1 | ForEach-Object { [string]$_ }); $rc = $LASTEXITCODE }
+    finally { $ErrorActionPreference = $alt }
+    if ($rc -ne 0) { Stop-Nav 6 ("adb " + ($a -join ' ') + " fehlgeschlagen: " + (($out -join ' ').Trim())) }
+    # am meldet Fehler (z. B. unbekannte Aktivitaet) mit Exit 0
+    if ($a.Count -ge 3 -and $a[1] -eq 'am' -and $a[2] -eq 'start' -and (($out -join "`n") -match '(?m)^Error')) { Stop-Nav 6 ("adb " + ($a -join ' ') + " fehlgeschlagen: " + (($out -join ' ').Trim())) }
+    if ($Ausgabe) { return ($out -join "`n") }
 }
 function Wait-Nav([int]$ms) { if (-not ($Trockenlauf -or $script:Sim)) { Start-Sleep -Milliseconds $ms } }
 function Get-NavSchrift {
@@ -180,24 +216,80 @@ function Get-NavKnoten {
     }
     $i = $xmlText.IndexOf('<?xml'); if ($i -lt 0) { $i = $xmlText.IndexOf('<hierarchy') }
     $x = [xml]$xmlText.Substring($i)
-    $liste = @()
+    # Fremdes Paket vorn (Launcher, Systemdialog)? Nur wenn der Dump Pakete nennt und keines das der App ist
+    $pakete = @($x.SelectNodes('//node') | ForEach-Object { [string]$_.GetAttribute('package') } | Where-Object { $_ } | Select-Object -Unique)
+    $script:Fremd = [bool]($startIntent -and $pakete.Count -gt 0 -and ($pakete -notcontains ($startIntent -split '/')[0]))
+    $script:FremdPakete = @(); if ($script:Fremd) { $script:FremdPakete = $pakete }
+    $liste = @(); $script:Hoehe = 0
     foreach ($n in $x.SelectNodes('//node')) {
         $t = [string]$n.GetAttribute('text'); $d = [string]$n.GetAttribute('content-desc'); $r = [string]$n.GetAttribute('resource-id'); $b = [string]$n.GetAttribute('bounds')
-        if ((-not $t -and -not $d -and -not $r) -or $b -notmatch '^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$') { continue }
-        $liste += [pscustomobject]@{ Text = $t; Desc = $d; Id = $r; X = [int](([int]$Matches[1] + [int]$Matches[3]) / 2); Y = [int](([int]$Matches[2] + [int]$Matches[4]) / 2) }
+        if ($b -notmatch '^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$') { continue }
+        # Bildschirmhoehe = groesste Unterkante (Wurzelknoten umfasst den ganzen Bildschirm)
+        if ([int]$Matches[4] -gt $script:Hoehe) { $script:Hoehe = [int]$Matches[4] }
+        if (-not $t -and -not $d -and -not $r) { continue }
+        $liste += [pscustomobject]@{ Text = $t; Desc = $d; Id = $r; X = [int](([int]$Matches[1] + [int]$Matches[3]) / 2); Y = [int](([int]$Matches[2] + [int]$Matches[4]) / 2); Oben = [int]$Matches[2]; Unten = [int]$Matches[4]; Links = [int]$Matches[1]; Rechts = [int]$Matches[3] }
     }
     return , $liste
 }
-function Find-NavAuswahl($knoten, $aw) {
-    if ($null -eq $knoten) { return $null }
+# Alle Knoten zur Auswahl, in Vorrangfolge (id; Text: erst gleich, dann enthalten)
+function Get-NavTreffer($knoten, $aw) {
+    $l = New-Object System.Collections.Generic.List[object]
     if ($aw.Art -eq 'id') {
         $id = $aw.Werte[0]
-        foreach ($k in $knoten) { if ($k.Id -and ($k.Id -eq $id -or $k.Id.EndsWith('/' + $id))) { return $k } }
-        return $null
+        foreach ($k in $knoten) { if ($k.Id -and ($k.Id -eq $id -or $k.Id.EndsWith('/' + $id))) { [void]$l.Add($k) } }
+        return , $l
     }
-    foreach ($w in $aw.Werte) { $tn = Get-NavNorm $w; foreach ($k in $knoten) { if ((Get-NavNorm $k.Text) -eq $tn -or (Get-NavNorm $k.Desc) -eq $tn) { return $k } } }
-    foreach ($w in $aw.Werte) { $tn = Get-NavNorm $w; foreach ($k in $knoten) { if ((Get-NavNorm $k.Text).Contains($tn) -or (Get-NavNorm $k.Desc).Contains($tn)) { return $k } } }
+    foreach ($w in $aw.Werte) { $tn = Get-NavNorm $w; foreach ($k in $knoten) { if (((Get-NavNorm $k.Text) -eq $tn -or (Get-NavNorm $k.Desc) -eq $tn) -and -not $l.Contains($k)) { [void]$l.Add($k) } } }
+    foreach ($w in $aw.Werte) { $tn = Get-NavNorm $w; foreach ($k in $knoten) { if (((Get-NavNorm $k.Text).Contains($tn) -or (Get-NavNorm $k.Desc).Contains($tn)) -and -not $l.Contains($k)) { [void]$l.Add($k) } } }
+    return , $l
+}
+# Texte eines Knotens und aller Knoten innerhalb seiner Grenzen (z. B. Profilname in einer Karte)
+function Get-NavTexte($knoten, $k) {
+    $l = New-Object System.Collections.Generic.List[string]
+    foreach ($n in $knoten) {
+        if ($n.Links -ge $k.Links -and $n.Rechts -le $k.Rechts -and $n.Oben -ge $k.Oben -and $n.Unten -le $k.Unten) {
+            foreach ($t in @($n.Text, $n.Desc)) { if ($t -and -not $l.Contains($t)) { [void]$l.Add($t) } }
+        }
+    }
+    return , $l
+}
+# Erster Treffer; mit Filter (-Wahl) der erste, dessen Texte den Filter enthalten (erst gleich, dann enthalten)
+function Find-NavAuswahl($knoten, $aw, [string]$filter = '') {
+    if ($null -eq $knoten) { return $null }
+    $treffer = Get-NavTreffer $knoten $aw
+    if (-not $filter) { if ($treffer.Count -gt 0) { return $treffer[0] }; return $null }
+    $fn = Get-NavNorm $filter
+    foreach ($gleich in @($true, $false)) {
+        foreach ($k in $treffer) {
+            foreach ($t in (Get-NavTexte $knoten $k)) { $tn = Get-NavNorm $t; if (($gleich -and $tn -eq $fn) -or (-not $gleich -and $tn.Contains($fn))) { return $k } }
+        }
+    }
     return $null
+}
+# Ist der Text von -Wahl irgendwo sichtbar?
+function Test-NavWahlSichtbar($knoten) {
+    if ($null -eq $knoten -or -not $Wahl) { return $false }
+    $fn = Get-NavNorm $Wahl
+    foreach ($k in $knoten) { if ((Get-NavNorm $k.Text).Contains($fn) -or (Get-NavNorm $k.Desc).Contains($fn)) { return $true } }
+    return $false
+}
+function Test-NavMitWahl([string]$s) { return ($s -match '(?<!\S)@Wahl(?!\S)') }
+# Randbereiche (Status- und Navigationsleiste): Grenzen in Pixeln; ohne bekannte Hoehe keine Grenzen
+function Get-NavRand {
+    if ($script:Hoehe -le 0) { return @(-1, [int]::MaxValue) }
+    return @([int]($script:Hoehe * 0.04), ($script:Hoehe - [int]($script:Hoehe * 0.06)))
+}
+# Liegt die Mitte des Knotens ausserhalb der Randbereiche?
+function Test-NavImBild($k) {
+    $g = Get-NavRand
+    return ($k.Y -gt $g[0] -and $k.Y -lt $g[1])
+}
+# Tipp-Hoehe: die Mitte, bei einem Knoten im Randbereich die Mitte seines Teils ausserhalb davon
+function Get-NavTippY($k) {
+    $g = Get-NavRand
+    if ($k.Y -ge $g[1] -and $k.Oben -lt $g[1]) { return [int](($k.Oben + $g[1]) / 2) }
+    if ($k.Y -le $g[0] -and $k.Unten -gt $g[0]) { return [int](($g[0] + $k.Unten) / 2) }
+    return $k.Y
 }
 function Get-NavSichtbar($knoten) {
     if ($null -eq $knoten) { return '' }
@@ -205,12 +297,15 @@ function Get-NavSichtbar($knoten) {
     $r = ($s -join ' | '); if ($r.Length -gt 300) { $r = $r.Substring(0, 300) + ' ...' }
     return $r
 }
+# Darf Fenster f im aktuellen Dump erkannt werden? Bei fremdem Paket vorn nur Systemdialog-Abschnitte (sonst
+# trifft z. B. "Einstellungen" ein Symbol im Android-Launcher)
+function Test-NavPaket($f) { return (-not $script:Fremd -or $f.Titel -match 'Systemdialog') }
 # Welches bekannte Fenster ist sichtbar? Bei mehreren das tiefste (Dialog vor Seite)
 function Get-NavAktuell($knoten) {
     if ($null -eq $knoten) { return $null }
     $best = $null
     foreach ($f in $fenster) {
-        if ($f.Erkennung.Count -eq 0) { continue }
+        if ($f.Erkennung.Count -eq 0 -or -not (Test-NavPaket $f)) { continue }
         $hit = $false; foreach ($aw in $f.Erkennung) { if ($null -ne (Find-NavAuswahl $knoten $aw)) { $hit = $true; break } }
         if (-not $hit) { continue }
         $ft = $f.Tiefe; if ($ft -ge 999) { $ft = -1 }
@@ -221,13 +316,13 @@ function Get-NavAktuell($knoten) {
 }
 
 # ------------------------------------------------------------ Planung (kuerzester Weg)
-# Kanten: Von -> Fenster (Weg, Kosten 1), Fenster -> Von (zurueck, 1), jedes -> App-Start (start, 3.5)
+# Kanten: Von -> Fenster (Weg, Kosten 1), Fenster -> Von (Rueckweg, 1; entfaellt bei "keiner"), jedes -> App-Start (start, 3.5)
 function Get-NavPlan([string]$quelle, [string]$ziel) {
     $kanten = @()
     foreach ($f in $fenster) {
         if (-not $f.VonF) { continue }
         $kanten += [pscustomobject]@{ Von = $f.VonF; Nach = $f.Titel; Kosten = 1.0; Schritte = $f.Weg; Art = 'weg' }
-        if ($f.VonF -ne $START) { $kanten += [pscustomobject]@{ Von = $f.Titel; Nach = $f.VonF; Kosten = 1.0; Schritte = @('zurueck'); Art = 'zurueck' } }
+        if ($f.VonF -ne $START -and $f.Rueck.Count -gt 0) { $kanten += [pscustomobject]@{ Von = $f.Titel; Nach = $f.VonF; Kosten = 1.0; Schritte = $f.Rueck; Art = 'zurueck' } }
     }
     $dist = @{ $quelle = 0.0 }; $vor = @{}; $fertig = @{}
     for ($runde = 0; $runde -lt 500; $runde++) {
@@ -249,29 +344,114 @@ function Get-NavPlan([string]$quelle, [string]$ziel) {
     return , $pfad
 }
 
+# ------------------------------------------------------------ Wischend suchen
+# Kleine, langsame Schritte (800 px in 800 ms, kaum Schwung): kein Element wird uebersprungen
+$WischRunter = @('shell', 'input', 'swipe', '30', '1700', '30', '900', '800')
+$WischHoch = @('shell', 'input', 'swipe', '30', '900', '30', '1700', '800')
+$WischMax = 25
+# ================================================================ PRODUKTBLOCK (produktspezifisch anpassen)
+# Seite, auf der nie aufwaerts gewischt wird (Ziehen loest dort eine Aktion aus): Regex auf die resource-id eines
+# Elements, das nur auf dieser Seite sichtbar ist; leer = keine solche Seite
+$KeinHochwischenId = 'nav_startseite_(pause|fortsetzen|statistik|verlauf|einstellungen)$'
+# Eingabefenster (Regex auf Abschnittsueberschriften; leer = keine): nach einem Uebergang aus einem solchen Fenster
+# nie neu planen oder neu starten, sondern abbrechen (ungespeicherte Eingaben bleiben erhalten)
+$EingabeFenster = '^(Neues (Foto)?[Pp]rofil|Assistent|Profil bearbeiten|Fotoprofil)|Profil-Editor'
+# ================================================================ Ende Produktblock
+function Test-NavKeinHochwischen($knoten) {
+    if ($null -eq $knoten -or -not $KeinHochwischenId) { return $false }
+    foreach ($k in $knoten) { if ($k.Id -match $KeinHochwischenId) { return $true } }
+    return $false
+}
+# Wischt in eine Richtung, bis die Auswahl ausserhalb der Randbereiche sichtbar ist ($true) oder sich der Bildschirm
+# nicht mehr aendert (Seitenende: $true, wenn sie dann wenigstens teilweise ausserhalb der Randbereiche liegt)
+function Step-NavWischen($aw, [string[]]$befehl, [string]$filter = '') {
+    $vorher = $null
+    for ($v = 0; $v -le $WischMax; $v++) {
+        $kn = Get-NavKnoten
+        $script:LetzteKnoten = $kn
+        $k = Find-NavAuswahl $kn $aw $filter
+        if ($null -ne $k -and (Test-NavImBild $k)) { return $true }
+        # Vergleich mit Positionen: auch kleine Verschiebungen zaehlen
+        $jetzt = (@($kn | ForEach-Object { $_.Text + '~' + $_.Desc + '~' + $_.Id + '~' + $_.Y }) -join ';')
+        if ($jetzt -ceq $vorher) { return ($null -ne $k -and (Get-NavTippY $k) -ne $k.Y) }
+        if ($v -eq $WischMax) { return $false }
+        $vorher = $jetzt
+        Invoke-NavAdb $befehl | ForEach-Object { $script:Protokoll.Add($_) }
+        Wait-Nav 1000
+    }
+    return $false
+}
+function Search-NavWischend($aw, [string]$filter = '') {
+    if ($Trockenlauf -and -not $script:Sim) { Write-Output ("(Trockenlauf: wische bis " + $aw.Anzeige + ")"); return }
+    $script:Protokoll = New-Object System.Collections.Generic.List[string]
+    $da = Step-NavWischen $aw $WischRunter $filter
+    if (-not $da) {
+        if (Test-NavKeinHochwischen $script:LetzteKnoten) {
+            if ($startIntent) {
+                Invoke-NavSchritt 'start' | ForEach-Object { $script:Protokoll.Add($_) }
+                $da = Step-NavWischen $aw $WischRunter $filter
+            }
+        }
+        else { $da = Step-NavWischen $aw $WischHoch $filter }
+    }
+    $script:Protokoll
+    $zusatz = ''; if ($filter) { $zusatz = " mit '" + $filter + "'" }
+    if (-not $da) { Stop-Nav 30 ("Seitenende, '" + $aw.Anzeige + "'" + $zusatz + " nicht gefunden") }
+}
+# Unbekanntes Fenster: nach oben wischen, bis ein bekanntes Fenster erkannt wird oder sich nichts mehr aendert
+# (Kennungen stehen oft nur oben, z. B. Assistentenschritte). Ergebnis in $script:ObenAkt; adb-Zeilen als Ausgabe.
+function Find-NavFensterOben($kn) {
+    $script:ObenAkt = $null
+    if ($null -eq $kn -or $script:Fremd -or (Test-NavKeinHochwischen $kn)) { return }
+    $vorher = (@($kn | ForEach-Object { $_.Text + '~' + $_.Desc + '~' + $_.Id + '~' + $_.Y }) -join ';')
+    for ($v = 0; $v -lt 6; $v++) {
+        Invoke-NavAdb $WischHoch
+        Wait-Nav 1000
+        $kn = Get-NavKnoten
+        $script:LetzteKnoten = $kn
+        $a = Get-NavAktuell $kn
+        if ($null -ne $a) { $script:ObenAkt = $a; return }
+        if ($script:Fremd -or (Test-NavKeinHochwischen $kn)) { return }
+        $jetzt = (@($kn | ForEach-Object { $_.Text + '~' + $_.Desc + '~' + $_.Id + '~' + $_.Y }) -join ';')
+        if ($jetzt -ceq $vorher) { return }
+        $vorher = $jetzt
+    }
+}
+
 # ------------------------------------------------------------ Schritte ausfuehren
 function Invoke-NavSchritt([string]$s) {
     $kw = (($s -split '\s+')[0]).ToLowerInvariant()
     switch -Regex ($kw) {
         '^start$' {
             if (-not $startIntent) { Stop-Nav 1 'Schritt start: im Kopf von navigation.md fehlt "Start-Intent: paket/aktivitaet"' }
+            # Fremdes Paket vorn (z. B. Ordnerauswahl im Task der App) zuerst beenden, sonst bleibt es nach dem Neustart oben
+            foreach ($p in @($script:FremdPakete)) { if ($p -notmatch $Geschuetzt) { Invoke-NavAdb @('shell', 'am', 'force-stop', $p) } }
             Invoke-NavAdb @('shell', 'am', 'force-stop', ($startIntent -split '/')[0])
-            Invoke-NavAdb @('shell', 'am', 'start', '-n', $startIntent)
+            Invoke-NavAdb @('shell', 'am', 'start', '--activity-clear-task', '-n', $startIntent)
             Wait-Nav 1500; return
         }
         '^(tippe|pruefe)$' {
             $aw = @(Get-NavAuswahlen $s)
             if ($aw.Count -gt 0) {
                 $aw = $aw[0]; $k = $null; $kn = $null
+                $mitWahl = Test-NavMitWahl $s
+                $filter = ''; if ($mitWahl) { $filter = $Wahl }
                 $versuche = 3; if ($script:Sim) { $versuche = 1 }
                 for ($v = 0; $v -lt $versuche -and $null -eq $k; $v++) {
                     if ($v -gt 0) { Wait-Nav 800 }
                     $kn = Get-NavKnoten
-                    if ($null -eq $kn) { if ($kw -eq 'tippe') { Write-Output ("(Trockenlauf: tippe " + $aw.Anzeige + ")") }; return }
-                    $k = Find-NavAuswahl $kn $aw
+                    if ($null -eq $kn) { if ($kw -eq 'tippe') { Write-Output ("(Trockenlauf: tippe " + $aw.Anzeige + ")") }; if ($mitWahl) { $script:WahlErledigt = $true }; return }
+                    $k = Find-NavAuswahl $kn $aw $filter
                 }
-                if ($null -eq $k) { $script:LetzteKnoten = $kn; Stop-Nav 30 ("'" + $aw.Anzeige + "' nicht gefunden") }
-                if ($kw -eq 'tippe') { Invoke-NavAdb @('shell', 'input', 'tap', [string]$k.X, [string]$k.Y); Wait-Nav 600 }
+                $zusatz = ''; if ($filter) { $zusatz = " mit '" + $filter + "'" }
+                if ($null -eq $k) { $script:LetzteKnoten = $kn; Stop-Nav 30 ("'" + $aw.Anzeige + "'" + $zusatz + " nicht gefunden") }
+                if ($mitWahl) {
+                    # Gewaehltes Element fuer die Ergebniszeile (auch ohne -Wahl: welches erste Element genommen wurde)
+                    $script:WahlErledigt = $true
+                    $tx = ((Get-NavTexte $kn $k) -join ' / '); if ($tx.Length -gt 60) { $tx = $tx.Substring(0, 60) + ' ...' }
+                    if ($tx) { $script:Gewaehlt = $tx }
+                }
+                if ($kw -eq 'tippe') { Invoke-NavAdb @('shell', 'input', 'tap', [string]$k.X, [string](Get-NavTippY $k)); Wait-Nav 600 }
                 return
             }
             if ($kw -eq 'pruefe') { Stop-Nav 1 "Schritt '$s': Syntax pruefe <<Text>> oder pruefe #id" }
@@ -288,20 +468,12 @@ function Invoke-NavSchritt([string]$s) {
         '^wische$' {
             $lang = @('shell', 'input', 'swipe', '30', '2100', '30', '250', '150')
             $aw = @(Get-NavAuswahlen $s)
-            if ($aw.Count -gt 0) {
-                $vorher = ''
-                for ($v = 0; $v -lt 8; $v++) {
-                    $kn = Get-NavKnoten
-                    if ($null -eq $kn) { Write-Output ("(Trockenlauf: wische bis " + $aw[0].Anzeige + ")"); return }
-                    if ($null -ne (Find-NavAuswahl $kn $aw[0])) { return }
-                    $jetzt = Get-NavSichtbar $kn
-                    if ($jetzt -eq $vorher) { $script:LetzteKnoten = $kn; Stop-Nav 30 ("Seitenende, '" + $aw[0].Anzeige + "' nicht gefunden") }
-                    $vorher = $jetzt
-                    Invoke-NavAdb $lang; Wait-Nav 1000
-                }
-                $script:LetzteKnoten = $kn; Stop-Nav 30 ("'" + $aw[0].Anzeige + "' nach 8 Wischern nicht gefunden")
+            if ($aw.Count -gt 0) { $filter = ''; if (Test-NavMitWahl $s) { $filter = $Wahl }; Search-NavWischend $aw[0] $filter; return }
+            if ($s -match '(?i)\bhoch\b') {
+                if (Test-NavKeinHochwischen (Get-NavKnoten)) { Stop-Nav 30 "wische hoch auf dieser Seite nicht erlaubt (Ziehen loest eine Aktion aus, KeinHochwischenId)" }
+                Invoke-NavAdb $WischHoch
             }
-            if ($s -match '(?i)\blang\b') { Invoke-NavAdb $lang } else { Invoke-NavAdb @('shell', 'input', 'swipe', '30', '1900', '30', '600', '300') }
+            elseif ($s -match '(?i)\blang\b') { Invoke-NavAdb $lang } else { Invoke-NavAdb @('shell', 'input', 'swipe', '30', '1900', '30', '600', '300') }
             Wait-Nav 1000; return
         }
         '^zurueck$' { Invoke-NavAdb @('shell', 'input', 'keyevent', '4'); Wait-Nav 600; return }
@@ -329,6 +501,7 @@ function Test-NavAnkunft($f) {
         $kn = Get-NavKnoten
         $script:LetzteKnoten = $kn
         if ($null -eq $kn) { return $true }
+        if (-not (Test-NavPaket $f)) { continue }
         foreach ($aw in $f.Erkennung) { if ($null -ne (Find-NavAuswahl $kn $aw)) { return $true } }
     }
     return $false
@@ -351,16 +524,43 @@ function Invoke-NavHaupt {
     if (-not $zf.HatWeg) { Stop-Nav 1 ("Abschnitt '" + $zf.Titel + "' hat keine Weg-Zeile: von Hand nach navigation.md navigieren und danach Erkennung/Von/Weg ergaenzen (Regel 10).") }
     if (-not $zf.VonF) { Stop-Nav 1 ("Wegnetz unvollstaendig fuer '" + $zf.Titel + "': " + (($script:NetzFehler | Where-Object { $_.StartsWith($zf.Titel) }) -join '; ')) }
 
+    # -Wahl/-Profil: der Weg ab App-Start muss ueber einen Schritt mit @Wahl fuehren
+    $script:WahlErledigt = $false; $script:Gewaehlt = ''
+    # Liste direkt durchlaufen: @() um eine List[object] wirft in PS 5.1 "Die Argumenttypen stimmen nicht ueberein"
+    $planMitWahl = { param($p) $r = $false; if ($null -ne $p) { foreach ($e in $p) { foreach ($s in $e.Schritte) { if (Test-NavMitWahl $s) { $r = $true } } } }; $r }
+    if ($Wahl) {
+        $sp = Get-NavPlan $START $zf.Titel
+        if ($null -eq $sp -or -not (& $planMitWahl $sp)) { Stop-Nav 1 ("-Wahl/-Profil '" + $Wahl + "': der Weg nach '" + $zf.Titel + "' fuehrt ueber keinen Schritt mit @Wahl (navigation.md: @Wahl hinter die Auswahl der Liste setzen)") }
+    }
+    $istEingabe = { param($titel) return [bool]($EingabeFenster -and $titel -and $titel -match $EingabeFenster) }
+
     $kn = Get-NavKnoten
+    $script:LetzteKnoten = $kn
     $akt = Get-NavAktuell $kn
-    if ($null -ne $akt -and $akt.Titel -eq $zf.Titel) { Write-Output ("angekommen: " + $zf.Titel + " (war bereits dort, " + [Math]::Round($script:Uhr.Elapsed.TotalSeconds, 1) + " s)"); return }
+    # Unbekannt (z. B. nach unten gescrollt, Kennung nur oben sichtbar): zuerst nach oben wischen und neu pruefen
+    if ($null -eq $akt) { Find-NavFensterOben $kn; $akt = $script:ObenAkt; if ($null -ne $akt) { $kn = $script:LetzteKnoten } }
+    if ($null -ne $akt -and $akt.Titel -eq $zf.Titel) {
+        if (-not $Wahl -or (Test-NavWahlSichtbar $kn)) { Write-Output ("angekommen: " + $zf.Titel + " (war bereits dort, " + [Math]::Round($script:Uhr.Elapsed.TotalSeconds, 1) + " s)"); return }
+        if (& $istEingabe $akt.Titel) { Stop-Nav 3 ("NICHT angekommen: steht auf '" + $akt.Titel + "', aber '" + $Wahl + "' ist nicht sichtbar; Eingabefenster: kein Neustart (erst verlassen, Aenderungen sichern)") }
+        $akt = $null
+    }
     $route = New-Object System.Collections.Generic.List[string]
     $neu = 0; $uebergaenge = 0
+    $erzwingeStart = $false
     while ($true) {
+        # Fremdes Paket vorn: nie ueber "zurueck" weiterplanen, sondern App neu starten
+        if ($script:Fremd -or $erzwingeStart) { $akt = $null }
         $quelle = '?'; if ($null -ne $akt) { $quelle = $akt.Titel }
         if ($quelle -eq '?') { $plan = Get-NavPlan $START $zf.Titel; if ($null -ne $plan) { $plan.Insert(0, [pscustomobject]@{ Von = '?'; Nach = $START; Kosten = 3.5; Schritte = @('start'); Art = 'start' }) } }
         else { $plan = Get-NavPlan $quelle $zf.Titel }
         if ($null -eq $plan) { Stop-Nav 3 ("NICHT angekommen: kein bekannter Weg von '" + $quelle + "' nach '" + $zf.Titel + "'") }
+        # -Wahl: fuehrt der Plan nicht ueber @Wahl, gilt die Auswahl nur, wenn ihr Text sichtbar ist; sonst ueber den
+        # App-Start (in einem Eingabefenster Abbruch statt Neustart)
+        if ($Wahl -and -not $script:WahlErledigt -and -not (& $planMitWahl $plan)) {
+            if (Test-NavWahlSichtbar $script:LetzteKnoten) { $script:WahlErledigt = $true }
+            elseif (& $istEingabe $quelle) { Stop-Nav 3 ("NICHT angekommen: steht auf '" + $quelle + "', '" + $Wahl + "' nicht sichtbar; Eingabefenster: kein Neustart (erst verlassen, Aenderungen sichern)") }
+            elseif ($quelle -ne '?') { $erzwingeStart = $true; continue }
+        }
         if ($route.Count -eq 0) { [void]$route.Add($quelle) }
         if ($Trockenlauf -and -not $script:Sim) { Write-Output ('Plan: ' + (($plan | ForEach-Object { $_.Von + ' > ' + $_.Nach }) -join ', ')) }
         $abweichung = $null
@@ -374,11 +574,19 @@ function Invoke-NavHaupt {
             [void]$route.Add($e.Nach)
             if ($e.Nach -eq $START) { continue }
             $nf = $fenster | Where-Object { $_.Titel -eq $e.Nach } | Select-Object -First 1
-            if (-not (Test-NavAnkunft $nf)) { $abweichung = "nach '" + $e.Von + " > " + $e.Nach + "' nicht erkannt"; break }
+            if (-not (Test-NavAnkunft $nf)) {
+                # Unbekanntes Fenster: nach oben wischen; ist es dann das erwartete, gilt der Uebergang als gelungen
+                $script:ObenAkt = $null
+                if ($null -eq (Get-NavAktuell $script:LetzteKnoten)) { Find-NavFensterOben $script:LetzteKnoten }
+                if ($null -ne $script:ObenAkt -and $script:ObenAkt.Titel -eq $e.Nach) { continue }
+                $abweichung = "nach '" + $e.Von + " > " + $e.Nach + "' nicht erkannt"; break
+            }
         }
         if ($null -eq $abweichung) { break }
         $akt = Get-NavAktuell $script:LetzteKnoten
         $wo = 'unbekanntem Fenster'; if ($null -ne $akt) { $wo = "'" + $akt.Titel + "'" }
+        # Eingabefenster: nie neu planen oder neu starten (Eingaben gingen verloren), sondern abbrechen
+        if (& $istEingabe $e.Von) { Stop-Nav 3 ("NICHT angekommen (Eingabefenster, keine Neuplanung und kein Neustart, damit keine Eingaben verloren gehen): " + $abweichung + "; steht auf " + $wo + "; sichtbar: " + (Get-NavSichtbar $script:LetzteKnoten)) }
         if ($neu -ge 2) { Stop-Nav 3 ("NICHT angekommen: " + $abweichung + "; steht auf " + $wo + "; sichtbar: " + (Get-NavSichtbar $script:LetzteKnoten)) }
         $neu++
         [void]$route.Add('[neu ab ' + $wo + ']')
@@ -386,6 +594,7 @@ function Invoke-NavHaupt {
     $sek = [Math]::Round($script:Uhr.Elapsed.TotalSeconds, 1)
     $txt = ' (Weg: ' + ($route -join ' > ') + '; ' + $uebergaenge + ' Uebergaenge'
     if ($neu -gt 0) { $txt += ', ' + $neu + ' Neuplanung' }
+    if ($script:Gewaehlt) { $txt += '; gewaehlt: ' + $script:Gewaehlt }
     if ($Trockenlauf -and -not $script:Sim) { Write-Output ('Trockenlauf ok: ' + $zf.Titel + $txt + ', ungeprueft)'); return }
     if ($zf.Erkennung.Count -eq 0) { Write-Output ('ausgefuehrt ohne Pruefung: ' + $zf.Titel + $txt + '; Erkennung ergaenzen)'); return }
     Write-Output ('angekommen: ' + $zf.Titel + $txt + ', ' + $sek + ' s)')

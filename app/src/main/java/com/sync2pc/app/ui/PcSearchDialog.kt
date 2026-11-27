@@ -1,5 +1,8 @@
 package com.sync2pc.app.ui
 
+import android.content.Context
+import com.sync2pc.app.data.GlobalSettings
+import com.sync2pc.app.sync.ProblemStore
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -39,13 +42,21 @@ import kotlinx.coroutines.withContext
 
 /**
  * Neue Adresse eines PCs übernehmen («PC neu suchen», Profil-Editor und Startseite): alle Profile des PCs in einer Transaktion, danach die
- * Merker ausserhalb der Datenbank (Signierpflicht und Verschlüsselungsstatus hängen am Pfad). Rückgabe: geänderte Profile.
+ * Merker ausserhalb der Datenbank (Signierpflicht und Verschlüsselungsstatus hängen am Pfad) und die durch die neue Adresse erledigten
+ * PC-Meldungen, Wartezustand und Überspring-Grund (SYNC-20261126-620). Kein Synchronisierungslauf, die Planung bleibt. Rückgabe: geänderte Profile.
  */
-internal suspend fun applyPcMove(dao: SyncDao, oldHost: String, guid: String, newHost: String): List<PcMove.Change> = withContext(Dispatchers.IO) {
+internal suspend fun applyPcMove(ctx: Context, dao: SyncDao, oldHost: String, guid: String, newHost: String): List<PcMove.Change> = withContext(Dispatchers.IO) {
     val changes = dao.moveHost(oldHost, guid, newHost)
     for (c in changes) {
         com.sync2pc.app.smb.SigningStatus.carryOver(c.before, c.after)
         com.sync2pc.app.smb.EncryptionStatus.lastKnown(c.before)?.let { com.sync2pc.app.smb.EncryptionStatus.record(c.after, it) }
+    }
+    if (changes.isNotEmpty()) {
+        val ids = changes.map { it.after.id }.toSet()
+        val problems = ProblemStore(ctx)
+        val obsolete = ids.filter { problems.get(it)?.kind in PcMove.OBSOLETE_PROBLEMS }
+        for (id in obsolete) problems.clearKinds(id, PcMove.OBSOLETE_PROBLEMS)
+        GlobalSettings(ctx).clearAfterPcMove(ids, removedProblem = obsolete.isNotEmpty())
     }
     changes
 }
@@ -54,7 +65,8 @@ internal suspend fun applyPcMove(dao: SyncDao, oldHost: String, guid: String, ne
  * Dialog «PC im Heimnetz suchen» (SYNC-20261125-580, Gestaltung nach SYNC-20261126-589 A und B). Die Suche startet beim Öffnen des Dialogs
  * (nur auf Antippen der Schaltfläche) bzw. mit «Erneut suchen», läuft nur im WLAN und endet mit dem Schliessen.
  *  - Einrichtung ([savedGuid] = null): Trefferliste, Antippen übernimmt die Adresse ([onPick]); vor der Wahl werden keine Zugangsdaten gesendet.
- *  - «PC neu suchen» ([savedGuid] gesetzt): angeboten wird nur ein Gerät mit der gespeicherten Kennung; [onMove] erst nach «Übernehmen».
+ *  - «PC neu suchen» ([savedGuid] gesetzt): angeboten wird nur ein Gerät mit der gespeicherten Kennung oder dem gespeicherten Rechnernamen
+ *    ([savedNames]); [onMove] erst nach «Übernehmen».
  *
  * Die Knöpfe stehen untereinander (volle Breite), damit sie auch bei grosser Schrift nie überlappen; lange Inhalte scrollen.
  */
@@ -62,6 +74,7 @@ internal suspend fun applyPcMove(dao: SyncDao, oldHost: String, guid: String, ne
 internal fun PcSearchDialog(
     savedGuid: String?,
     savedHost: String,
+    savedNames: com.sync2pc.app.sync.PcNames? = null,
     onPick: (host: String) -> Unit,
     onMove: (oldHost: String, newHost: String) -> Unit,
     onDismiss: () -> Unit,
@@ -73,11 +86,11 @@ internal fun PcSearchDialog(
     LaunchedEffect(attempt) {
         outcome = null
         progress = 0 to 1
-        outcome = PcFinder.search(ctx) { done, total -> progress = done to total }
+        outcome = PcFinder.search(ctx, withNames = savedGuid != null && savedNames != null) { done, total -> progress = done to total }
     }
     val result = outcome
     val decision = (result as? PcFinder.Outcome.Done)?.takeIf { savedGuid != null }
-        ?.let { PcFinder.decideRediscover(it.found, savedGuid.orEmpty(), savedHost) }
+        ?.let { PcFinder.decideRediscover(it.found, savedGuid.orEmpty(), savedHost, savedNames) }
     val moved = decision as? PcFinder.Rediscover.Moved
     AlertDialog(
         modifier = Modifier.navRoot(), onDismissRequest = onDismiss,

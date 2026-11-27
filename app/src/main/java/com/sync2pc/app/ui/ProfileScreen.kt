@@ -88,7 +88,9 @@ import com.sync2pc.app.data.SmbEncryption
 import com.sync2pc.app.data.SyncDirection
 import com.sync2pc.app.l10n.str
 import com.sync2pc.app.mirror.FolderCheck
+import com.sync2pc.app.mirror.GuardKind
 import com.sync2pc.app.mirror.GuardStore
+import com.sync2pc.app.mirror.VolumeStamp
 import com.sync2pc.app.mirror.LocalTree
 import com.sync2pc.app.mirror.MirrorEngine
 import com.sync2pc.app.mirror.MirrorGuard
@@ -135,6 +137,8 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
     var gphotosTipGone by remember { mutableStateOf(false) }
     // PC-Erkennung: zuletzt "anderer PC" gemeldet? Rückfrage zum Neuvertrauen
     var pcChanged by remember { mutableStateOf(false) }
+    /** SYNC-20261127-649: Verbindung in Ordnung, aber ohne Schreibrecht (Warnfarbe; Speichern bleibt möglich) */
+    var testNoWrite by remember { mutableStateOf(false) }
     var trustAsk by remember { mutableStateOf<TrustAsk?>(null) }
     var hostAsk by remember { mutableStateOf<HostAsk?>(null) }
     var pcSearch by remember { mutableStateOf<String?>(null) }
@@ -313,10 +317,13 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
         pcCheck = pcModeNow().name,
     )
 
-    /** Rückfrage VOR dem Anmelden (blockiert den IO-Thread, bis der Benutzer antwortet; ohne Antwort = nicht vertrauen) */
-    fun askTrust(host: String): Boolean {
+    /**
+     * Rückfrage, bevor dem neuen PC vertraut wird (blockiert den IO-Thread, bis der Benutzer antwortet; ohne Antwort = nicht
+     * vertrauen). [loginSent]: Die Anmeldung ging schon an diesen PC, der Dialog sagt das (SYNC-20261127-659).
+     */
+    fun askTrust(host: String, loginSent: Boolean): Boolean {
         val answer = java.util.concurrent.CompletableFuture<Boolean>()
-        trustAsk = TrustAsk(host, answer)
+        trustAsk = TrustAsk(host, loginSent, answer)
         return try { answer.get(45, java.util.concurrent.TimeUnit.SECONDS) } catch (e: Exception) { false } finally { trustAsk = null }
     }
 
@@ -339,14 +346,15 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
             return
         }
         pickedHint = false
-        testing = true; testResult = null; testFailed = false; testDetail = null; pcChanged = false; encLine = null; encHelp = false
+        testing = true; testResult = null; testFailed = false; testDetail = null; pcChanged = false; encLine = null; encHelp = false; testNoWrite = false
         scope.launch {
             val prof = withPassword()
             withContext(Dispatchers.IO) {
                 try {
                     // Der Test lernt als einziger Weg neben dem Speichern die PC-Kennung
-                    val r = SmbSession.testDetailed(prof) { host, _, _ -> askTrust(host) }
-                    testResult = "✓ " + r.message
+                    val r = SmbSession.testDetailed(prof) { host, _, _, loginSent -> askTrust(host, loginSent) }
+                    testNoWrite = r.noWritePermission
+                    testResult = (if (r.noWritePermission) "" else "✓ ") + r.message
                     // Kontakt mit bestätigter PC-Kennung: aktuelles WLAN als bekanntes Netz merken (SYNC-20261115-351)
                     if (prof.id != 0L) com.sync2pc.app.sync.KnownNetStore.confirmContact(ctx, prof.id, WifiHelper.currentNetFingerprint(ctx))
                     // Zeile zur Verschlüsselung: Symbol plus Text, die SMB-Version steht immer in Klammern
@@ -357,8 +365,8 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
                     }
                     // Gelernte/übernommene Kennung in die Ansicht holen (übrige Eingaben bleiben unangetastet)
                     if (prof.id != 0L) dao.profile(prof.id)?.let { db ->
-                        p = p.copy(pcGuid = db.pcGuid, pcGuidHost = db.pcGuidHost)
-                        baseline = baseline?.copy(pcGuid = db.pcGuid, pcGuidHost = db.pcGuidHost)
+                        p = p.copy(pcGuid = db.pcGuid, pcGuidHost = db.pcGuidHost, pcName = db.pcName, pcDnsName = db.pcDnsName)
+                        baseline = baseline?.copy(pcGuid = db.pcGuid, pcGuidHost = db.pcGuidHost, pcName = db.pcName, pcDnsName = db.pcDnsName)
                     }
                 } catch (e: Exception) {
                     if (e is PcIdentityException && e.decision == PcDecision.CHANGED) pcChanged = true
@@ -439,6 +447,7 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
                 val lvl = com.sync2pc.app.smb.EncryptionAuto.levelOnSave(base?.encryption(), toSave.encryption(), db?.encryption())
                 val finalProfile = toSave.copy(
                     pcGuid = if (keep) db!!.pcGuid else "", pcGuidHost = if (keep) db!!.pcGuidHost else "", smbEncryption = lvl.level.name,
+                    pcName = if (keep) db!!.pcName else "", pcDnsName = if (keep) db!!.pcDnsName else "",
                 )
                 // Heimatland (SYNC-20261120-481): gewählte Angabe global festlegen, VOR dem Profil (ein automatischer Lauf soll es schon kennen)
                 if (homeStored == null && homePick != HOME_NOT_PICKED) {
@@ -452,6 +461,15 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
                 if (changedSides.isNotEmpty()) MirrorGuard.afterFolderChange(
                     ctx, id, changedSides, resetState = folderChoice == FolderChoice.RESET, checked = checked,
                 )
+                // SYNC-20261126-639/-644: Fotoprofil mit neuem Ziel: die offene Frage «Anderes Laufwerk» bzw. «PC-Ordner nicht
+                // gefunden» gilt nicht mehr (wie beim Ordnerwechsel der Ordner-Profile); der nächste Zugriff prüft das neue Ziel
+                if (!isNew && base != null && toSave.type() != ProfileType.MIRROR &&
+                    VolumeStamp.fingerprint(toSave.smbPath, toSave.remoteSubfolder) !=
+                    VolumeStamp.fingerprint(base.smbPath, base.remoteSubfolder)
+                ) GuardStore(ctx).let { g ->
+                    if (g.get(id)?.kind == GuardKind.VOLUME_CHANGED || g.get(id)?.kind == GuardKind.REMOTE_MISSING) g.clear(id)
+                    g.clearEmptyTarget(id) // eine frühere Antwort «Ordner ist richtig» gilt nach einem Zielwechsel nie wieder
+                }
                 // Neues Profil: erst nach dem ersten manuellen Start automatisch (VOR setupAll, sonst startet
                 // der WLAN-Auslöser sofort einen Sync)
                 if (isNew) com.sync2pc.app.data.GlobalSettings(ctx).setAwaitingFirstStart(id, true)
@@ -537,7 +555,7 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
         AlertDialog(
             modifier = Modifier.navRoot(), onDismissRequest = { ask.answer.complete(false) },
             title = { Text(str(R.string.profile_pc_trust_title), modifier = Modifier.testTag("nav_profil_pc_vertrauen_titel")) },
-            text = { DialogScroll { Text(str(R.string.profile_pc_trust_body, ask.host)) } },
+            text = { DialogScroll { Text(str(if (ask.loginSent) R.string.profile_pc_trust_body_sent else R.string.profile_pc_trust_body, ask.host)) } },
             confirmButton = { TextButton(onClick = { ask.answer.complete(true) }, modifier = Modifier.testTag("nav_profil_pc_vertrauen_bestaetigen")) { Text(str(R.string.profile_pc_trust_yes)) } },
             dismissButton = { TextButton(onClick = { ask.answer.complete(false) }, modifier = Modifier.testTag("nav_profil_pc_vertrauen_abbrechen")) { Text(str(R.string.profile_pc_trust_no)) } },
         )
@@ -549,6 +567,7 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
         val savedGuid = if (mode == "again") baseline?.let { com.sync2pc.app.sync.PcIdentity.storedFor(it.pcGuid, it.pcGuidHost, savedHost) } else null
         PcSearchDialog(
             savedGuid = savedGuid, savedHost = savedHost,
+            savedNames = if (savedGuid == null) null else baseline?.let { com.sync2pc.app.sync.PcNames.of(it.pcName, it.pcDnsName) },
             onPick = { host ->
                 // Nur die Adresse übernehmen; Benutzername, Passwort und «Verbindung testen» laufen wie bisher (Kennung wird dort gelernt)
                 p = p.copy(smbPath = if (p.smbPath.isBlank()) "\\\\$host" else com.sync2pc.app.sync.PcMove.replaceHost(p.smbPath, host))
@@ -557,7 +576,7 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
             onMove = { old, new ->
                 pcSearch = null
                 scope.launch {
-                    val changes = applyPcMove(dao, old, savedGuid.orEmpty(), new)
+                    val changes = applyPcMove(ctx, dao, old, savedGuid.orEmpty(), new)
                     val newHostNorm = com.sync2pc.app.sync.PcIdentity.normalizeHost(new)
                     // nur anzeigen, was in der Datenbank wirklich geändert wurde
                     if (changes.none { it.before.id == p.id }) return@launch
@@ -760,10 +779,10 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
                         onClick = { confirmHost { showRemotePicker = true } },
                     ) { Text(str(R.string.profile_pick_pc_folder)) }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedButton(enabled = !testing, onClick = { confirmHost { runTestNow() } }) { Text(str(R.string.profile_test)) }
+                        OutlinedButton(enabled = !testing, onClick = { confirmHost { runTestNow() } }, modifier = Modifier.testTag("nav_profil_testen")) { Text(str(R.string.profile_test)) }
                         if (testing) CircularProgressIndicator(Modifier.padding(start = 12.dp))
                     }
-                    testResult?.let { if (testFailed) ErrorText(it) else Text(it) }
+                    testResult?.let { if (testFailed) ErrorText(it) else if (testNoWrite) NoWriteWarning(it) else Text(it) }
                     testDetail?.let { ErrorDetails(it) }
                     encLine?.let { Text(it) }
                     if (encHelp) TextButton(onClick = {
@@ -863,7 +882,12 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
                             else p = p.copy(smbEncryption = m.name)
                         }
                         Row(Modifier.fillMaxWidth().clickable { choose() }, verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected = enc == m, onClick = { choose() })
+                            // Je Option eine Kennung für die blinde Navigation (SYNC-20261127-667)
+                            RadioButton(selected = enc == m, onClick = { choose() }, modifier = Modifier.testTag("nav_profil_verschluesselung_" + when (m) {
+                                SmbEncryption.OFF -> "aus"
+                                SmbEncryption.PREFERRED -> "moeglich"
+                                SmbEncryption.REQUIRED -> "erforderlich"
+                            }))
                             Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
                                 Text(str(title))
                                 Hint(str(sub))
@@ -1354,4 +1378,4 @@ private class ChangeAsk(val text: String, val signature: String, val force: Bool
 
 /** Offene Rückfrage zum Neuvertrauen eines anderen PCs (Antwort kommt vom Dialog, wartet der IO-Thread) */
 private class HostAsk(val oldHost: String, val newHost: String, val action: () -> Unit)
-private class TrustAsk(val host: String, val answer: java.util.concurrent.CompletableFuture<Boolean>)
+private class TrustAsk(val host: String, val loginSent: Boolean, val answer: java.util.concurrent.CompletableFuture<Boolean>)

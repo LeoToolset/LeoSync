@@ -72,6 +72,7 @@
     <string name="remote_picker_create">Anlegen</string>
     <string name="remote_picker_name_invalid">Ungültiger Name. Kein \\ / : * ? \" &lt; &gt; |, kein Punkt oder Leerzeichen am Ende.</string>
     <string name="remote_picker_name_exists">Ein Ordner «%1$s» existiert bereits.</string>
+    <string name="remote_picker_name_reserved">Dieser Name ist für Systemordner reserviert. Wähle einen anderen Namen.</string>
     <string name="remote_picker_create_failed">Der Ordner konnte nicht angelegt werden.</string>
     <!-- SYNC-20261111-195: Bedienhilfe-Beschreibungen der Icons (Symbole im Text, ui/SymbolText.kt) -->
     <string name="icon_folder">Ordner</string>

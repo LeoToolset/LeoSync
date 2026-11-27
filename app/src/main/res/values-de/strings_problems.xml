@@ -13,6 +13,7 @@
     <string name="prob_title_share_missing">Freigabe nicht gefunden</string>
     <string name="prob_title_access_unencrypted">Freigabe verlangt Verschlüsselung</string>
     <string name="prob_title_pc_full">PC-Speicher voll</string>
+    <string name="prob_title_write_denied">Kein Schreibrecht auf dem PC</string>
     <string name="prob_title_phone_full">Handy-Speicher voll</string>
     <string name="prob_title_media_access">Zugriff auf Fotos und Videos fehlt</string>
     <string name="msg_grant_access">Zugriff erlauben</string>

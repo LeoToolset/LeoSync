@@ -22,13 +22,14 @@ class MigrationTest {
         AppDatabase.MIGRATION_4_5, AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7,
         AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9,
         AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12, AppDatabase.MIGRATION_12_13,
+        AppDatabase.MIGRATION_13_14,
     )
 
     @get:Rule
     val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), AppDatabase::class.java)
 
     /**
-     * SYNC-20261114-332 Punkt 7: Kette 1 -> 13 mit Zeilen in allen Daten-Tabellen, je in der Version befüllt, in der die Tabelle
+     * SYNC-20261114-332 Punkt 7: Kette 1 -> 14 mit Zeilen in allen Daten-Tabellen, je in der Version befüllt, in der die Tabelle
      * entsteht (synced_files und folder_mappings in 1, mirror_state und mirror_conflicts in 2, pending_restores in 5). Nach jedem
      * Schritt wird gegen das exportierte Schema geprüft, am Ende ist alles unverändert lesbar.
      */
@@ -53,7 +54,7 @@ class MigrationTest {
             execSQL("INSERT INTO pending_restores (profileId, side, trashPath, origPath, requestedAt) VALUES (1, 'LOCAL', '@LeoSync-Bin/2026-11-01/a.txt', 'a.txt', 99)")
             close()
         }
-        val d = helper.runMigrationsAndValidate(db, 13, true, *all)
+        val d = helper.runMigrationsAndValidate(db, 14, true, *all)
         d.query("SELECT sourceKey, mediaUri, size, dateModified, partialHash, remotePath, syncedAt, verified FROM synced_files").use { c ->
             assertEquals(1, c.count); c.moveToFirst()
             assertEquals("DCIM/Camera/a.jpg", c.getString(0)); assertEquals("content://media/1", c.getString(1))
@@ -92,7 +93,11 @@ class MigrationTest {
             )
             close()
         }
-        val d = helper.runMigrationsAndValidate(db, 13, true, *all)
+        val d = helper.runMigrationsAndValidate(db, 14, true, *all)
+        d.query("SELECT pcName, pcDnsName FROM profiles").use { c ->
+            assertEquals(true, c.moveToFirst())
+            assertEquals("", c.getString(0)); assertEquals("", c.getString(1))
+        }
         d.query("SELECT name, profileType, trashRetentionDays, massDeletePercent, keepVersions, verifyLevel, folderLayout, smbEncryption FROM profiles").use { c ->
             c.moveToFirst()
             assertEquals("Fotos", c.getString(0))
@@ -109,6 +114,42 @@ class MigrationTest {
             c.moveToFirst()
             assertEquals(0, c.getInt(0)); assertEquals(0, c.getInt(1))
         }
+        d.close()
+    }
+
+    /** 13 -> 14 (SYNC-20261126-627): Rechnernamen; bestehende Profile behalten alle Daten samt PC-Kennung, beide Namen leer, Sync-Stand bleibt */
+    @Test fun pcNamesFromVersion13() {
+        helper.createDatabase(db, 13).apply {
+            execSQL(
+                "INSERT INTO profiles (id, name, enabled, smbPath, smbUser, smbDomain, smbPasswordEnc, sourceFolders, wifiSsids, includeImages, " +
+                    "includeVideos, includeSubfolders, deleteMode, verifyUpload, profileType, direction, localTreeUri, remoteSubfolder, propagateDeletes, " +
+                    "conflictMode, includePatterns, excludePatterns, remotePollMinutes, trashRetentionDays, massDeletePercent, keepVersions, verifyLevel, " +
+                    "pcCheck, pcGuid, pcGuidHost, folderLayout, smbEncryption, splitByType, splitBySource) " +
+                    "VALUES (1, 'Fotos', 1, '\\\\pc\\Fotos', 'leo', 'HOME', 'enc', 'DCIM/Camera/', '', 1, 1, 1, 'KEEP', 1, 'PHOTOS', 'UPLOAD', '', '', 0, " +
+                    "'NEWER', '', '', 60, 14, 25, 1, 2, 'GUID', '11111111-2222-3333-4444-555555555555', 'pc', 'YEAR_ONLY', 'REQUIRED', 1, 0)"
+            )
+            execSQL("INSERT INTO folder_mappings (profileId, groupKey, folderName, seen) VALUES (1, '2026/10/EG', '10 - Ägypten', 1)")
+            close()
+        }
+        val d = helper.runMigrationsAndValidate(db, 14, true, AppDatabase.MIGRATION_13_14)
+        d.query(
+            "SELECT name, smbPath, smbUser, smbDomain, smbPasswordEnc, pcGuid, pcGuidHost, folderLayout, smbEncryption, " +
+                "splitByType, splitBySource, trashRetentionDays, massDeletePercent, pcName, pcDnsName FROM profiles WHERE id = 1"
+        ).use { c ->
+            assertEquals(true, c.moveToFirst())
+            assertEquals(
+                listOf("Fotos", "\\\\pc\\Fotos", "leo", "HOME", "enc", "11111111-2222-3333-4444-555555555555", "pc", "YEAR_ONLY", "REQUIRED"),
+                (0..8).map { c.getString(it) },
+            )
+            assertEquals(listOf(1, 0, 14, 25), (9..12).map { c.getInt(it) })
+            assertEquals("", c.getString(13)); assertEquals("", c.getString(14))
+        }
+        d.query("SELECT folderName FROM folder_mappings WHERE profileId = 1").use { c ->
+            assertEquals(true, c.moveToFirst())
+            assertEquals("10 - Ägypten", c.getString(0))
+        }
+        // Namen lassen sich schreiben
+        d.execSQL("UPDATE profiles SET pcName = 'PC', pcDnsName = 'pc.local' WHERE id = 1")
         d.close()
     }
 

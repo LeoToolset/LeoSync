@@ -15,7 +15,8 @@ $ErrorActionPreference = 'Stop'
 $FallListe = @(); if ($Fall) { $FallListe = @($Fall -split '[,; ]+' | Where-Object { $_ } | ForEach-Object { [int]$_ }) }
 $Script = Join-Path $PSScriptRoot 'Auftrag.ps1'
 if (-not $Quelle) { $Quelle = Join-Path (Split-Path -Parent $PSScriptRoot) 'coordination' }
-if (-not $Arbeitsordner) { $Arbeitsordner = Join-Path ([IO.Path]::GetTempPath()) ('auftrag-selbsttest-' + (Get-Date -Format 'yyyyMMdd-HHmmss')) }
+# Arbeitsordner im Projekt unter tmp\ (nicht %TMP%: der Virenschutz blockiert dort Skriptkopien; tmp/ ist in .gitignore)
+if (-not $Arbeitsordner) { $Arbeitsordner = Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) 'tmp') ('auftrag-selbsttest-' + (Get-Date -Format 'yyyyMMdd-HHmmss')) }
 [void](New-Item -ItemType Directory -Path $Arbeitsordner -Force)
 $env:AUFTRAG_TESTMODUS = '1'
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -835,6 +836,10 @@ Fall 18 'Auftraege zwischen Projekten (projekte.json, Projekt:Rolle)' {
     $r = RunP $be @('aendern', '-Rolle', 'Alpha:QA', '-Id', $id, '-Feld', 'Kontext', '-Wert', 'Nachtrag', '-Anhaengen')
     Check 'Externer Absender ergaenzt eigenen Auftrag (aendern)' ($r.Exit -eq 0) $r.Out
     $r = RunP $be @('status', '-Rolle', 'Alpha:QA', '-Id', $id, '-Neu', 'CANCELLED', '-Notiz', 'erledigt sich')
+    $heute = Get-Date -Format 'yyyy-MM-dd'
+    $l1 = RunP $al @('liste', '-Rolle', 'QA', '-Extern', '-ErledigtSeit', $heute)
+    $l2 = RunP $al @('liste', '-Rolle', 'QA', '-Extern', '-ErledigtSeit', '2999-01-01')
+    Check 'liste -Extern -ErledigtSeit zeigt erledigte eigene Auftraege, mit Zukunftsdatum nicht' ($l1.Exit -eq 0 -and ((@($l1.J.meldungen) -join "`n") -match ('\[Beta\] ' + [regex]::Escape($id) + '.*CANCELLED am ' + $heute)) -and -not ((@($l2.J.meldungen) -join "`n") -match [regex]::Escape($id))) ($l1.Out + ' | ' + $l2.Out)
     Check 'Externer Absender bricht eigenen Auftrag ab (CANCELLED)' ($r.Exit -eq 0 -and (TaskFile (Join-Path $be 'coordination') $id) -match 'COMPLETED') $r.Out
     $r = RunP $al @('rolle', '-Rolle', 'qa')
     Check 'rolle liefert den vollen Namen (QA & Testing)' ($r.Exit -eq 0 -and $r.J.daten.rolle -eq 'QA & Testing' -and $r.J.daten.projekt -eq 'Alpha') $r.Out

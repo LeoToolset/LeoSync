@@ -27,6 +27,7 @@
     </plurals>
     <string name="free_unreachable_hosts">PC nicht erreichbar: %1$s.</string>
     <string name="free_other_pc_hosts">Es antwortet ein anderer oder noch nicht erkannter PC: %1$s. Es wurden keine Anmeldedaten gesendet.</string>
+    <string name="free_other_pc_unprotected">Ein anderer PC antwortet, und die Verbindung ist nicht geschützt: %1$s. Die Anmeldung wurde bereits gesendet. Prüfe den PC im Profil mit „Verbindung testen“.</string>
     <string name="free_check_failed">Prüfung fehlgeschlagen: %1$s</string>
     <plurals name="free_deleted">
         <item quantity="one">%1$s Datei gelöscht, %2$s frei.</item>

@@ -58,7 +58,7 @@ object PendingCheck {
         if (!LocalTree.hasPermission(context, uri)) return 0
         val states = AppDatabase.get(context).dao().mirrorStates(p.id).associateBy { it.relPath }
         val filter = FileFilter(p.includePatterns, p.excludePatterns)
-        return LocalTree(context, uri).listRecursive({ MirrorEngine.isTrashDir(it) }, recover = false)
+        return LocalTree(context, uri).listRecursive({ MirrorEngine.isSkippedDir(it) }, recover = false)
             .filterKeys { filter.accepts(it) }
             .count { (rel, e) ->
                 states[rel.lowercase()].let { st -> st == null || e.size != st.localSize || e.modified != st.localModified }

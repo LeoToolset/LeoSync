@@ -72,6 +72,7 @@
     <string name="remote_picker_create">Create</string>
     <string name="remote_picker_name_invalid">Invalid name. No \\ / : * ? \" &lt; &gt; |, no dot or space at the end.</string>
     <string name="remote_picker_name_exists">A folder named \"%1$s\" already exists.</string>
+    <string name="remote_picker_name_reserved">This name is reserved for system folders. Choose a different name.</string>
     <string name="remote_picker_create_failed">The folder could not be created.</string>
     <!-- SYNC-20261111-195: Bedienhilfe-Beschreibungen der Icons (Symbole im Text, ui/SymbolText.kt) -->
     <string name="icon_folder">Folder</string>

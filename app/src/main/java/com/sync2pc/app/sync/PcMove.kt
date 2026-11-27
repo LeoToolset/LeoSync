@@ -12,6 +12,16 @@ object PcMove {
     /** Ein Profil vor und nach dem Wechsel */
     data class Change(val before: Profile, val after: Profile)
 
+    /** Meldungen, die nach dem Wechsel für die geänderten Profile erledigt sind (SYNC-20261126-620); alle anderen bleiben */
+    val OBSOLETE_PROBLEMS = setOf(ProblemKind.PC_UNREACHABLE, ProblemKind.PC_UNRECOGNISED)
+
+    /**
+     * Profile, die ein gemeinsamer Zustand (Wartezustand, Überspring-Grund der Statuskarte) nach dem Wechsel noch betrifft. Leer = er
+     * entfällt; sonst bleibt er, und nur diese Profile werden weiter vermerkt, damit er auch nach nacheinander übernommenen PCs entfällt
+     * (SYNC-20261126-622). null = nicht bekannt, welche Profile er betrifft ([affected] leer): er bleibt unverändert.
+     */
+    fun stillAffected(affected: Set<Long>, changed: Set<Long>): Set<Long>? = if (affected.isEmpty()) null else affected - changed
+
     /**
      * Kennung, mit der «PC neu suchen» für dieses Profil angeboten wird: nur wenn der Host eine IPv4-Adresse ist (ein Hostname bliebe bei
      * DHCP gültig und würde sonst durch eine Adresse ersetzt) und eine Kennung für genau diesen Host gelernt ist; sonst null

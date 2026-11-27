@@ -97,5 +97,6 @@
     <string name="log_advice_pc_full">Free up storage on the PC, then sync again. Nothing was deleted.</string>
     <string name="log_advice_write_denied">Check the write permissions on the PC share, then sync again. Nothing was deleted.</string>
     <string name="log_advice_signing">Check the signing setting on the PC or NAS. Nothing was transferred. If you changed it on purpose, allow unsigned connections for this profile.</string>
+    <string name="log_advice_write_halted">Check the write permissions on the PC share, then sync again.</string>
     <string name="log_advice_unknown">Sync again. If the error stays, share the history with the developer.</string>
 </resources>

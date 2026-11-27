@@ -112,6 +112,8 @@ internal class MessageEnv(
     val actions: MessageActions,
     /** Ist für diese Meldung «PC neu suchen» möglich (IPv4-Adresse und gespeicherte PC-Kennung)? */
     val canSearchPc: (ProblemGroup) -> Boolean = { false },
+    /** Ist das Profil ein Fotoprofil? (Texte der Schutzbremse «Anderes Laufwerk») */
+    val isPhotos: (Long) -> Boolean = { false },
 )
 
 @StringRes
@@ -128,6 +130,7 @@ internal fun problemTitleRes(k: ProblemKind): Int = when (k) {
     ProblemKind.SHARE_MISSING -> R.string.prob_title_share_missing
     ProblemKind.ACCESS_UNENCRYPTED -> R.string.prob_title_access_unencrypted
     ProblemKind.PC_FULL -> R.string.prob_title_pc_full
+    ProblemKind.WRITE_DENIED -> R.string.prob_title_write_denied
     ProblemKind.PHONE_FULL -> R.string.prob_title_phone_full
     ProblemKind.MEDIA_ACCESS -> R.string.prob_title_media_access
     ProblemKind.GUEST -> R.string.prob_title_guest
@@ -185,7 +188,7 @@ internal fun MessagesCard(pages: List<HomePage>, env: MessageEnv) {
     }
     Card(
         colors = colors,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.testTag("nav_meldungen_kachel").fillMaxWidth()
             .semantics { contentDescription = region }
             .focusable()
             .onKeyEvent { e ->
@@ -213,16 +216,16 @@ internal fun MessagesCard(pages: List<HomePage>, env: MessageEnv) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(str(R.string.msg_counter, index + 1, pages.size), modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.labelLarge)
-                IconButton(onClick = { go(-1) }, enabled = MessagePager.canPrev(index), modifier = Modifier.size(48.dp)) {
+                IconButton(onClick = { go(-1) }, enabled = MessagePager.canPrev(index), modifier = Modifier.testTag("nav_meldungen_vorige").size(48.dp)) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, str(R.string.msg_prev))
                 }
-                IconButton(onClick = { go(1) }, enabled = MessagePager.canNext(index, keys.size), modifier = Modifier.size(48.dp)) {
+                IconButton(onClick = { go(1) }, enabled = MessagePager.canNext(index, keys.size), modifier = Modifier.testTag("nav_meldungen_naechste").size(48.dp)) {
                     Icon(Icons.AutoMirrored.Filled.ArrowForward, str(R.string.msg_next))
                 }
             }
             if (arrived != null) Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(str(R.string.msg_new_important), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = { shownKey = arrived; seen = keys.toSet() }) { Text(str(R.string.msg_show)) }
+                TextButton(onClick = { shownKey = arrived; seen = keys.toSet() }, modifier = Modifier.testTag("nav_meldungen_anzeigen")) { Text(str(R.string.msg_show)) }
             }
             // Etikett und Titel der Seite werden beim Blättern angesagt
             Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -251,7 +254,8 @@ private fun ProblemPage(g: ProblemGroup, env: MessageEnv) {
         PageLabel(str(R.string.msg_label_guard))
         val p = g.profiles.firstOrNull()
         val guard = p?.let { env.guardFor(it.id) }
-        if (p != null && guard != null) GuardBody(guard, p.name, onChooseFolder = { a.openProfile(p.id) }, onChoice = { a.guardChoice(p.id, it) })
+        if (p != null && guard != null) GuardBody(guard, p.name, photos = env.isPhotos(p.id),
+            onChooseFolder = { a.openProfile(p.id) }, onChoice = { a.guardChoice(p.id, it) })
         return
     }
     PageLabel(str(problemLevelRes(g.level)))
@@ -283,19 +287,19 @@ private fun ProblemPage(g: ProblemGroup, env: MessageEnv) {
     // Aktionen untereinander, volle Breite
     val full = Modifier.fillMaxWidth()
     val acts = g.actions
-    if (ProblemAction.ENTER_PASSWORD in acts) Button(onClick = { a.enterPassword(g) }, modifier = full) { Text(str(R.string.msg_enter_password)) }
+    if (ProblemAction.ENTER_PASSWORD in acts) Button(onClick = { a.enterPassword(g) }, modifier = full.testTag("nav_meldung_passwort")) { Text(str(R.string.msg_enter_password)) }
     // SYNC-20261120-497: «Zugriff erlauben» (App-Info) zuerst, «Erneut versuchen» danach als zweite Aktion
-    if (ProblemAction.OPEN_APP_SETTINGS in acts) Button(onClick = a.openAppSettings, modifier = full) { Text(str(R.string.msg_grant_access)) }
+    if (ProblemAction.OPEN_APP_SETTINGS in acts) Button(onClick = a.openAppSettings, modifier = full.testTag("nav_meldung_zugriff")) { Text(str(R.string.msg_grant_access)) }
     if (ProblemAction.RETRY in acts && ids.isNotEmpty()) {
         val primary = ProblemAction.ENTER_PASSWORD !in acts && ProblemAction.OPEN_APP_SETTINGS !in acts
-        if (primary) Button(onClick = { a.retry(ids) }, modifier = full) { Text(str(R.string.msg_retry)) }
-        else OutlinedButton(onClick = { a.retry(ids) }, modifier = full) { Text(str(R.string.msg_retry)) }
+        if (primary) Button(onClick = { a.retry(ids) }, modifier = full.testTag("nav_meldung_erneut")) { Text(str(R.string.msg_retry)) }
+        else OutlinedButton(onClick = { a.retry(ids) }, modifier = full.testTag("nav_meldung_erneut")) { Text(str(R.string.msg_retry)) }
     }
     // SYNC-20261126-589 B4: PC nicht erreichbar bzw. anderer PC unter der Adresse: nur auf Antippen suchen, nach «Erneut versuchen»
     if ((g.kind == ProblemKind.PC_UNREACHABLE || g.kind == ProblemKind.PC_UNRECOGNISED) && env.canSearchPc(g))
-        OutlinedButton(onClick = { a.searchPc(g) }, modifier = full) { Text(str(R.string.pcsearch_again_button)) }
-    if (ProblemAction.RESTORE_RETRY in acts) Button(onClick = a.restoreRetry, modifier = full) { Text(str(R.string.msg_retry)) }
-    if (ProblemAction.RESTORE_DISCARD in acts) OutlinedButton(onClick = a.restoreDiscard, modifier = full) { Text(str(R.string.home_discard)) }
+        OutlinedButton(onClick = { a.searchPc(g) }, modifier = full.testTag("nav_meldung_pc_suchen")) { Text(str(R.string.pcsearch_again_button)) }
+    if (ProblemAction.RESTORE_RETRY in acts) Button(onClick = a.restoreRetry, modifier = full.testTag("nav_meldung_wiederherstellen_erneut")) { Text(str(R.string.msg_retry)) }
+    if (ProblemAction.RESTORE_DISCARD in acts) OutlinedButton(onClick = a.restoreDiscard, modifier = full.testTag("nav_meldung_wiederherstellen_verwerfen")) { Text(str(R.string.home_discard)) }
     if (ProblemAction.DECIDE in acts) {
         val label = env.collectedText(g.kind)?.second ?: str(R.string.msg_decide)
         Button(onClick = {
@@ -305,16 +309,16 @@ private fun ProblemPage(g: ProblemGroup, env: MessageEnv) {
                 ProblemKind.DELETE_CONFIRM -> a.confirmDeletes()
                 else -> {}
             }
-        }, modifier = full) { Text(label) }
+        }, modifier = full.testTag("nav_meldung_entscheiden")) { Text(label) }
     }
     // Sicherheit senken nur je Profil (Benutzerentscheid 3)
-    if (ProblemAction.LOWER_PROTECTION in acts) g.profiles.forEach { p ->
-        OutlinedButton(onClick = { a.lowerProtection(g.kind, p.id) }, modifier = full) { Text(str(R.string.msg_lower_named, p.name)) }
+    if (ProblemAction.LOWER_PROTECTION in acts) g.profiles.forEachIndexed { i, p ->
+        OutlinedButton(onClick = { a.lowerProtection(g.kind, p.id) }, modifier = full.testTag("nav_meldung_senken_$i")) { Text(str(R.string.msg_lower_named, p.name)) }
     }
     if (ProblemAction.OPEN_PROFILE in acts && g.profiles.isNotEmpty()) {
-        if (g.profiles.size == 1) TextButton(onClick = { a.openProfile(g.profiles[0].id) }, modifier = full) { Text(str(R.string.msg_open_profile)) }
-        else g.profiles.take(3).forEach { p ->
-            TextButton(onClick = { a.openProfile(p.id) }, modifier = full) { Text(str(R.string.msg_open_profile_named, p.name)) }
+        if (g.profiles.size == 1) TextButton(onClick = { a.openProfile(g.profiles[0].id) }, modifier = full.testTag("nav_meldung_profil_0")) { Text(str(R.string.msg_open_profile)) }
+        else g.profiles.take(3).forEachIndexed { i, p ->
+            TextButton(onClick = { a.openProfile(p.id) }, modifier = full.testTag("nav_meldung_profil_$i")) { Text(str(R.string.msg_open_profile_named, p.name)) }
         }
     }
 }
@@ -326,7 +330,7 @@ private fun ChecklistPage(rows: List<ChecklistRow>, env: MessageEnv) {
     val full = Modifier.fillMaxWidth()
     if (MessagePager.checklistSummaryOnly(rows.map { it.step })) {
         Text(plural(R.plurals.chk_waiting_group, rows.size, rows.size), style = MaterialTheme.typography.titleSmall)
-        Button(onClick = env.actions.startAll, modifier = full) { Text(str(R.string.chk_btn_sync)) }
+        Button(onClick = env.actions.startAll, modifier = full.testTag("nav_meldung_checkliste_starten")) { Text(str(R.string.chk_btn_sync)) }
     } else {
         Text(if (rows.size == 1) str(R.string.chk_title_one) else str(R.string.chk_title_many, rows.size), style = MaterialTheme.typography.titleSmall)
         Text(str(R.string.chk_text))
@@ -334,7 +338,7 @@ private fun ChecklistPage(rows: List<ChecklistRow>, env: MessageEnv) {
             val stepText = str(if (r.step == ChecklistStep.FOLDER) R.string.chk_step_folder else R.string.chk_step_test)
             val btn = str(if (r.step == ChecklistStep.FOLDER) R.string.chk_btn_folder else R.string.chk_btn_test)
             Text(str(R.string.chk_row, r.name, stepText))
-            OutlinedButton(onClick = { env.actions.checklistRow(r) }, modifier = full) { Text(btn) }
+            OutlinedButton(onClick = { env.actions.checklistRow(r) }, modifier = full.testTag("nav_meldung_checkliste_" + r.step.name.lowercase())) { Text(btn) }
         }
     }
 }
@@ -349,12 +353,12 @@ private fun BatteryTipPage(env: MessageEnv) {
     // SYNC-20261116-434: zweites Erscheinen nach einem Lauf ohne Vordergrund: Grund nennen
     if (BatteryTip.showsReason(ctx)) Text(str(R.string.battery_tip_reason))
     val full = Modifier.fillMaxWidth()
-    Button(onClick = { BatteryTip.openSettings(ctx) }, modifier = full) { Text(str(R.string.setup_battery_btn)) }
-    OutlinedButton(onClick = { how = !how }, modifier = full) { Text(str(R.string.setup_battery_how)) }
+    Button(onClick = { BatteryTip.openSettings(ctx) }, modifier = full.testTag("nav_meldung_akku_einstellungen")) { Text(str(R.string.setup_battery_btn)) }
+    OutlinedButton(onClick = { how = !how }, modifier = full.testTag("nav_meldung_akku_anleitung")) { Text(str(R.string.setup_battery_how)) }
     if (how) BatteryHowTo()
     // SYNC-20261121-545: ehrliche Bestätigung, wenn das System die Einstellung nicht meldet (eigene Akkuverwaltung des Herstellers)
-    OutlinedButton(onClick = env.actions.confirmBatteryTip, modifier = full) { Text(str(R.string.battery_tip_done)) }
-    OutlinedButton(onClick = env.actions.dismissBatteryTip, modifier = full) { Text(str(R.string.battery_tip_later)) }
+    OutlinedButton(onClick = env.actions.confirmBatteryTip, modifier = full.testTag("nav_meldung_akku_erledigt")) { Text(str(R.string.battery_tip_done)) }
+    OutlinedButton(onClick = env.actions.dismissBatteryTip, modifier = full.testTag("nav_meldung_akku_spaeter")) { Text(str(R.string.battery_tip_later)) }
 }
 
 /** Tipp «Berechtigungen behalten» (SYNC-20261120-497): Android setzt Berechtigungen selten genutzter Apps zurück; nur ein Hinweis (Muster Akku-Tipp) */
@@ -365,15 +369,15 @@ private fun UnusedTipPage(env: MessageEnv) {
     Text(str(R.string.unused_tip_title), style = MaterialTheme.typography.titleSmall)
     Text(str(R.string.unused_tip_text))
     val full = Modifier.fillMaxWidth()
-    Button(onClick = { UnusedAppTip.openSettings(ctx) }, modifier = full) { Text(str(R.string.unused_tip_btn)) }
-    OutlinedButton(onClick = env.actions.dismissUnusedTip, modifier = full) { Text(str(R.string.battery_tip_later)) }
+    Button(onClick = { UnusedAppTip.openSettings(ctx) }, modifier = full.testTag("nav_meldung_berechtigung_oeffnen")) { Text(str(R.string.unused_tip_btn)) }
+    OutlinedButton(onClick = env.actions.dismissUnusedTip, modifier = full.testTag("nav_meldung_berechtigung_spaeter")) { Text(str(R.string.battery_tip_later)) }
 }
 
 @Composable
 private fun PullTipPage(env: MessageEnv) {
     PageLabel(str(R.string.prob_level_tip))
     Text(str(R.string.home_pull_tip))
-    OutlinedButton(onClick = env.actions.dismissPullTip, modifier = Modifier.fillMaxWidth()) { Text(str(R.string.prot_ok)) }
+    OutlinedButton(onClick = env.actions.dismissPullTip, modifier = Modifier.testTag("nav_meldung_ziehen_ok").fillMaxWidth()) { Text(str(R.string.prot_ok)) }
 }
 
 /**

@@ -227,6 +227,13 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val everyProfile = dao.profiles()
         // Einträge der Pause ohne zugehöriges Profil (und abgelaufene) verfallen
         try { loginPause?.prune(everyProfile.map { LoginPauseRule.keyOf(it) }.toSet()) } catch (ignored: Exception) {}
+        // SYNC-20261126-618: Übernahme alter Läufe vor der Bereinigung durch die Engines (falls beim App-Start nicht fertig)
+        try { LastSyncStore.seedFromRuns(ctx, dao) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (ignored: Exception) {}
+        // Umfang des Laufs: alle aktiven, vollständig eingerichteten Profile (auch ausgelassene), unabhängig von Nachhol-Lauf und Auswahl
+        val scopeCandidates = everyProfile
+            .filter { it.enabled && it.isConfigured() && it.id !in com.sync2pc.app.ui.PendingProfileDelete.hiddenIds() }
+            .map { LastSyncRules.Candidate(it.id, it.name, it.id in awaiting) }
+        val securedIds = HashSet<Long>()
         val allProfiles = everyProfile.filter {
             it.enabled && it.isConfigured() && (manual || it.id !in awaiting) && it.id !in blocked &&
                 // 0.11.0: Profil wird gerade gelöscht (Rückgängig noch möglich) -> nicht synchronisieren
@@ -371,7 +378,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         // SYNC-20261121-544: Netz inzwischen weg (automatischer Lauf): kein Überspring-Grund «PC nicht erreichbar», der Lauf wartet auf das WLAN
         if (unreachable.isNotEmpty()) {
             if (SyncDecisions.reportPcUnreachable(manual, WifiHelper.onAllowedNetwork(ctx))) settings.noteSkip(
-                listOfNotNull(str(R.string.skip_pc_unreachable, unreachable.joinToString(", ") { it.name }), pausedNote).joinToString(" · "), manual)
+                listOfNotNull(str(R.string.skip_pc_unreachable, unreachable.joinToString(", ") { it.name }), pausedNote).joinToString(" · "), manual,
+                pcIds = if (pausedNote == null) unreachable.map { it.id }.toSet() else emptySet())
         }
         else if (pausedNote != null && rejected.isEmpty()) settings.noteSkip(pausedNote, manual)
         if (rejected.isNotEmpty()) {
@@ -382,7 +390,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 notRecognised.takeIf { it.isNotEmpty() }?.let { str(R.string.skip_pc_not_recognised, it.joinToString(", ") { r -> r.profile.name }) },
                 failedNeg.takeIf { it.isNotEmpty() }?.let { str(R.string.skip_pc_failed, it.joinToString(", ") { r -> r.profile.name }) },
                 pausedNote,
-            ).joinToString(" · "), manual)
+            ).joinToString(" · "), manual,
+                pcIds = if (failedNeg.isEmpty() && pausedNote == null) notRecognised.map { it.profile.id }.toSet() else emptySet())
             if (manual) {
                 Notifications.summary(ctx, rejected.joinToString("\n") { "${it.profile.name}: ${it.message()}" }, error = true)
             } else for (r in rejected) if (!settings.pcNotified(r.profile.id)) {
@@ -477,6 +486,12 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     SyncEngine(ctx, p, trigger, shouldContinue = shouldContinue, onProgress = onProgress,
                         interruptReason = ::interruptReason, pcAccess = accessOfRun)
                 val r = engine.run()
+                // SYNC-20261126-618: sofort nach jedem gesicherten Profil nachführen (Abbruch oder Prozessende mitten im Lauf)
+                if (LastSyncRules.secured(r, engine.blocked)) try {
+                    val at = r.finishedAt ?: System.currentTimeMillis()
+                    securedIds += p.id
+                    LastSyncStore(ctx).record(p.id, at, LastSyncRules.summary(scopeCandidates, securedIds, at))
+                } catch (e: Exception) { android.util.Log.w("SyncWorker", "Letzte Synchronisierung nicht gespeichert", e) }
                 // Hat der Server in diesem Lauf eine Anmeldung dieses Kontos abgelehnt? (der Zeitpunkt wird zentral in PcLogin gesetzt;
                 // so zählt auch eine Prüfverbindung, deren Fehler die Engine verschluckt)
                 val rejectedNow = loginPause?.last(loginKey).let { it != null && it != failBefore }
@@ -534,6 +549,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     val notify = when {
                         mediaFail -> MediaAccess.shouldNotify(manual, prevKind)
                         loginFail -> LoginPauseRule.shouldNotify(manual, prevKind)
+                        // SYNC-20261127-649: automatische Läufe melden fehlendes Schreibrecht nur beim Wechsel in diesen Zustand
+                        failKind == ProblemKind.WRITE_DENIED -> manual || prevKind != ProblemKind.WRITE_DENIED
                         else -> true
                     }
                     if (notify) failures += p.name to r.messageText()
@@ -708,6 +725,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 val minutes = NetworkRules.retryMinutes(WifiHelper.offWifiSyncActive(ctx), midRun)
                 s.shareRetryAt = System.currentTimeMillis() + minutes * 60_000
                 s.shareUnreachable = names
+                s.shareUnreachableIds = unreachable.map { it.id }.toSet()
                 SyncScheduler.enqueueShareRetry(ctx, minutes)
                 if (midRun) Notifications.showPaused(ctx, lastProgress, str(R.string.paused_connection_retry, minutes))
             }

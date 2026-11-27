@@ -97,5 +97,6 @@
     <string name="log_advice_pc_full">Am PC Speicherplatz freigeben, dann erneut synchronisieren. Es wurde nichts gelöscht.</string>
     <string name="log_advice_write_denied">Schreibrechte auf der Freigabe am PC prüfen, dann erneut synchronisieren. Es wurde nichts gelöscht.</string>
     <string name="log_advice_signing">Signierungs-Einstellung am PC oder NAS prüfen. Es wurde nichts übertragen. Wurde sie absichtlich geändert, für dieses Profil unsignierte Verbindungen erlauben.</string>
+    <string name="log_advice_write_halted">Schreibrechte auf der Freigabe am PC prüfen, dann erneut synchronisieren.</string>
     <string name="log_advice_unknown">Synchronisiere erneut. Bleibt der Fehler, teile den Verlauf mit dem Entwickler.</string>
 </resources>

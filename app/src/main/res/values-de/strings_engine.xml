@@ -70,7 +70,7 @@
     <string name="guard_title_remote">PC-Ordner nicht gefunden</string>
     <string name="guard_title_local">Handy-Ordner nicht gefunden</string>
     <string name="guard_title_mass">Viele Dateien würden gelöscht</string>
-    <string name="guard_text_remote">Der PC-Ordner von „%1$s“ fehlt oder ist leer, obwohl schon synchronisiert wurde. Wurde er umbenannt oder verschoben? Bis du entscheidest, ruht dieses Profil.</string>
+    <string name="guard_text_remote">Der PC-Ordner von „%1$s“ fehlt oder ist leer, obwohl schon gesichert wurde. Ist das Laufwerk angeschlossen? Wurde der Ordner umbenannt oder verschoben? Bis du entscheidest, ruht dieses Profil.</string>
     <string name="guard_text_local">Der Handy-Ordner von „%1$s“ fehlt oder ist leer, obwohl schon synchronisiert wurde. Wurde er umbenannt oder verschoben? Bis du entscheidest, ruht dieses Profil.</string>
     <plurals name="guard_text_folder">
         <item quantity="one">In „%1$s“ würde der ganze Ordner „%2$s“ in den Papierkorb verschoben (insgesamt %3$s Datei). Wurde er wirklich gelöscht? Bis du entscheidest, ruht dieses Profil.</item>
@@ -103,8 +103,10 @@
     <string name="err_friendly_folder_missing">Der Ordner wurde auf dem PC nicht gefunden. Wurde er umbenannt oder verschoben?</string>
     <string name="err_friendly_access">Kein Zugriff auf diesen Ordner. Erlaube dem Benutzer auf dem PC Lesen und Schreiben (Eigenschaften → Freigabe).</string>
     <string name="err_friendly_access_unencrypted">Kein Zugriff auf diesen Ordner. Erlaube dem Benutzer auf dem PC Lesen und Schreiben (Eigenschaften → Freigabe). Verlangt die Freigabe Verschlüsselung, stelle die Verschlüsselung dieses Profils auf «Wenn möglich» oder «Erforderlich».</string>
+    <string name="err_friendly_access_folder">Kein Zugriff auf den Ordner „%1$s“ auf dem PC. Erlaube dem Benutzer dort das Lesen und Schreiben (Ordner-Eigenschaften → „Sicherheit“).</string>
     <string name="eng_file_failed">✗ %1$s: %2$s</string>
-    <string name="err_friendly_write_denied">Keine Schreibrechte auf der Freigabe am PC. Erlaube dem Benutzer dort das Schreiben (Eigenschaften → Freigabe); oder die Freigabe ist schreibgeschützt.</string>
+    <string name="err_friendly_write_denied">Kein Schreibrecht auf der PC-Freigabe. Erlaube dem Benutzer das Ändern, in den Ordner-Eigenschaften unter „Freigabe“ und „Sicherheit“. Oder die Freigabe ist nur lesbar.</string>
+    <string name="no_write_warning_help">Erlaube dem Benutzer am PC das Ändern: Ordner-Eigenschaften, „Freigabe“ und „Sicherheit“. Prüfe auch, ob die Freigabe nur lesbar ist.</string>
     <string name="err_friendly_pc_full">Auf dem PC ist kein Speicherplatz mehr frei.</string>
     <string name="err_friendly_phone_full">Auf dem Handy ist kein Speicherplatz mehr frei.</string>
     <string name="err_friendly_unknown_host">Der PC-Name wurde nicht gefunden. Trage am besten die IP-Adresse ein, z. B. \\\\192.168.1.20.</string>
@@ -114,10 +116,14 @@
     <string name="smb_err_incomplete">Upload unvollständig: %1$s von %2$s Bytes</string>
     <string name="smb_err_resume">Fortgesetzter Upload passt nicht zur Datei – wird neu übertragen</string>
     <string name="smb_err_pc_changed">Unter %1$s antwortet ein anderer PC als bisher. Es wurden keine Anmeldedaten gesendet. Mit „Verbindung testen“ prüfen und den neuen PC übernehmen.</string>
+    <string name="smb_err_pc_changed_unprotected">Unter %1$s antwortet ein anderer PC als bisher, und die Verbindung ist nicht geschützt. Die Anmeldung wurde bereits an diesen PC gesendet. Die PC-Kennung wurde nicht übernommen, über diese Verbindung wurde nichts übertragen oder gelöscht. Übernimm den PC mit „Verbindung testen“ nur, wenn du ihm vertraust.</string>
     <string name="smb_err_pc_unknown">Der PC unter %1$s ist noch nicht erkannt. Es wurden keine Anmeldedaten gesendet. Profil öffnen und „Verbindung testen“ tippen (oder das Profil speichern), damit die App den PC kennenlernt.</string>
     <string name="smb_err_pc_no_id">Der PC unter %1$s liefert keine Kennung und kann nicht erkannt werden. Es wurden keine Anmeldedaten gesendet. Ein PC ohne Kennung kann mit LeoSync nicht verwendet werden.</string>
     <string name="smb_err_encryption_required">Für dieses Profil ist die Verschlüsselung erforderlich, aber der PC unter %1$s bietet keine SMB-3-Verschlüsselung an. Es wurden keine Anmeldedaten gesendet. Die Verschlüsselung im Profil ändern oder am PC die SMB-Verschlüsselung aktivieren.</string>
     <string name="smb_err_encryption_not_established">Für dieses Profil ist die Verschlüsselung erforderlich, aber die Verbindung zu %1$s konnte nicht verschlüsselt werden. Die Verbindung wurde getrennt, es wurden keine Daten übertragen. Die Verschlüsselung im Profil ändern oder am PC die SMB-Verschlüsselung prüfen.</string>
+    <string name="smb_test_no_write">Verbunden, aber ohne Schreibrecht – %1$s</string>
+    <string name="err_pc_write_denied">LeoSync darf in diese Freigabe nicht schreiben. Nichts wurde gelöscht.</string>
+    <string name="err_pc_write_denied_after_changes">LeoSync darf in diese Freigabe nicht schreiben. Der Lauf wurde angehalten.</string>
     <string name="smb_test_missing_folder">Verbunden, aber Ordner „%1$s“ existiert nicht (wird bei der ersten Synchronisierung angelegt).</string>
     <plurals name="smb_test_ok">
         <item quantity="one">Verbindung OK – %1$s (%2$s Eintrag)</item>
@@ -201,6 +207,7 @@
     <string name="eng_renamed_phone">Auf dem Handy umbenannt/verschoben: %1$s → %2$s</string>
     <string name="eng_rename_skipped">Umbenennen/Verschieben nicht ausgeführt (inzwischen geändert), wird beim nächsten Lauf normal behandelt: %1$s → %2$s</string>
     <string name="eng_rename_failed">Umbenennen/Verschieben fehlgeschlagen, wird beim nächsten Lauf normal behandelt: %1$s → %2$s (%3$s)</string>
+    <string name="eng_keepboth_undo_failed">Umbenennung konnte nicht zurückgenommen werden: Die Handy-Fassung von %1$s heisst jetzt %2$s</string>
     <string name="eng_rename_unsupported">Dieser Speicherort kann Dateien nicht verschieben: Umbenennungen und Verschiebungen werden für dieses Profil nicht mehr erkannt</string>
     <string name="eng_net_relearned">Netz geändert, neu gelernt</string>
     <string name="eng_enc_auto_required">Verschlüsselung auf ‹Erforderlich› umgestellt, weil der PC verschlüsselt</string>

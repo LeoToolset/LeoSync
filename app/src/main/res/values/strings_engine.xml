@@ -70,7 +70,7 @@
     <string name="guard_title_remote">PC folder not found</string>
     <string name="guard_title_local">Phone folder not found</string>
     <string name="guard_title_mass">Many files would be deleted</string>
-    <string name="guard_text_remote">The PC folder of “%1$s” is missing or empty although it was already synced. Was it renamed or moved? Until you decide, this profile rests.</string>
+    <string name="guard_text_remote">The PC folder of “%1$s” is missing or empty although files were already backed up. Is the drive connected? Was the folder renamed or moved? Until you decide, this profile rests.</string>
     <string name="guard_text_local">The phone folder of “%1$s” is missing or empty although it was already synced. Was it renamed or moved? Until you decide, this profile rests.</string>
     <plurals name="guard_text_folder">
         <item quantity="one">In “%1$s” the whole folder “%2$s” would be moved to the trash (%3$s file in total). Was it really deleted? Until you decide, this profile rests.</item>
@@ -103,8 +103,10 @@
     <string name="err_friendly_folder_missing">The folder was not found on the PC. Was it renamed or moved?</string>
     <string name="err_friendly_access">No access to this folder. Allow the user to read and write on the PC (Properties → Sharing).</string>
     <string name="err_friendly_access_unencrypted">No access to this folder. Allow the user to read and write on the PC (Properties → Sharing). If the share requires encryption, set the encryption level of this profile to “If possible” or “Required”.</string>
+    <string name="err_friendly_access_folder">No access to the folder “%1$s” on the PC. Allow the user to read and write there (folder properties → “Security”).</string>
     <string name="eng_file_failed">✗ %1$s: %2$s</string>
-    <string name="err_friendly_write_denied">No write permission on the PC share. Allow the user to write there (Properties → Sharing), or the share is read-only.</string>
+    <string name="err_friendly_write_denied">No write permission on the PC share. Allow the user to change files there, in the folder properties under “Sharing” and “Security”. Or the share is read-only.</string>
+    <string name="no_write_warning_help">On the PC, allow the user to change files: folder properties, “Sharing” and “Security”. Also check whether the share is read-only.</string>
     <string name="err_friendly_pc_full">The PC has no free storage left.</string>
     <string name="err_friendly_phone_full">The phone has no free storage left.</string>
     <string name="err_friendly_unknown_host">The PC name was not found. Best enter the IP address, e.g. \\\\192.168.1.20.</string>
@@ -114,10 +116,14 @@
     <string name="smb_err_incomplete">Upload incomplete: %1$s of %2$s bytes</string>
     <string name="smb_err_resume">Resumed upload does not match the file – will be transferred again</string>
     <string name="smb_err_pc_changed">A different PC answers at %1$s than before. No sign-in data was sent. Use “Test connection” to check it and trust the new PC.</string>
+    <string name="smb_err_pc_changed_unprotected">A different PC answers at %1$s than before, and the connection is not protected. The sign-in has already been sent to this PC. The PC ID was not accepted, and nothing was transferred or deleted over this connection. Only accept the PC with “Test connection” if you trust it.</string>
     <string name="smb_err_pc_unknown">The PC at %1$s is not recognised yet. No sign-in data was sent. Open the profile and tap “Test connection” (or save the profile) so the app learns the PC.</string>
     <string name="smb_err_pc_no_id">The PC at %1$s provides no ID, so it cannot be recognised. No sign-in data was sent. A PC without an ID cannot be used with LeoSync.</string>
     <string name="smb_err_encryption_required">Encryption is required for this profile, but the PC at %1$s does not offer SMB 3 encryption. No sign-in data was sent. Change the encryption setting of the profile or enable SMB encryption on the PC.</string>
     <string name="smb_err_encryption_not_established">Encryption is required for this profile, but the connection to %1$s could not be encrypted. The connection was closed and no data was transferred. Change the encryption setting of the profile or check SMB encryption on the PC.</string>
+    <string name="smb_test_no_write">Connected, but no write permission – %1$s</string>
+    <string name="err_pc_write_denied">LeoSync is not allowed to write to this share. Nothing was deleted.</string>
+    <string name="err_pc_write_denied_after_changes">LeoSync is not allowed to write to this share. The run was stopped.</string>
     <string name="smb_test_missing_folder">Connected, but folder “%1$s” does not exist (will be created at the first sync).</string>
     <plurals name="smb_test_ok">
         <item quantity="one">Connection OK – %1$s (%2$s entry)</item>
@@ -201,6 +207,7 @@
     <string name="eng_renamed_phone">Renamed/moved on the phone: %1$s → %2$s</string>
     <string name="eng_rename_skipped">Rename/move not carried out (changed in the meantime), handled normally next run: %1$s → %2$s</string>
     <string name="eng_rename_failed">Rename/move failed, handled normally next run: %1$s → %2$s (%3$s)</string>
+    <string name="eng_keepboth_undo_failed">Rename could not be undone: the phone version of %1$s is now called %2$s</string>
     <string name="eng_rename_unsupported">This storage location cannot move files: renames and moves are no longer detected for this profile</string>
     <string name="eng_net_relearned">Network changed, learned again</string>
     <string name="eng_enc_auto_required">Encryption set to ‹Required› because the PC encrypts</string>

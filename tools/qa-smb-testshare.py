@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Lokaler SMB-Testserver fuer LeoSync-Tests im Emulator (nur Testdaten!).
+"""Lokaler SMB-Testserver fuer Tests der Leo-Produkte im Emulator (nur Testdaten!).
 
+Gemeinsames Werkzeug (Hauptfassung _vorlage/module/smb-testshare/tools, gepflegt von Leo:WZ); produktneutral,
+Produktname und Port setzt tools/qa-smb-testshare.ps1 (Produktblock).
 Startet mit impacket einen SMB2-Server, der einen Ordner als Freigabe anbietet. Wird von
 tools/qa-smb-testshare.ps1 gestartet (venv, adb reverse); Aufruf von Hand:
-    python qa-smb-testshare.py --dir <Ordner> [--share QA] [--user qa] [--password qa-test-1] [--port 4445]
+    python qa-smb-testshare.py --dir <Ordner> [--share QA] [--user qa] [--password qa-test-1] [--port 4445] [--comment Text]
         [--volume-serial n|0xHEX] [--throttle-kbps n] [--drop-after-bytes n [--drop-count k]]
         [--signing auto|required|off] [--user2 u --password2 p] [--lockout-after n] [--extra-share NAME:ORDNER[:ro]]
         [--deny-path MUSTER] [--disk-full-after-bytes n] [--latency-ms n] [--drop-after-seconds s] [--address a]
@@ -380,6 +382,78 @@ def patch_fault_injection(deny: list[str], disk_full_after: int, latency_ms: int
         smbserver.SMBSERVER.processRequest = process
 
 
+# Rechte, die eine Nur-lesen-Freigabe schon beim Oeffnen abweist: FILE_WRITE_DATA/ADD_FILE, FILE_APPEND_DATA/ADD_SUBDIRECTORY,
+# FILE_WRITE_EA, FILE_WRITE_ATTRIBUTES, DELETE, GENERIC_WRITE, GENERIC_ALL. MAXIMUM_ALLOWED bleibt erlaubt.
+READ_ONLY_DENIED_ACCESS = 0x2 | 0x4 | 0x10 | 0x100 | 0x10000 | 0x40000000 | 0x10000000
+
+
+def patch_read_only_shares() -> None:
+    """Nur-lesen-Freigaben wie Windows (SYNC-20261127-658):
+    - Schon das OEFFNEN mit Schreibrecht oder mit einer anderen Absicht als FILE_OPEN ergibt STATUS_ACCESS_DENIED. impacket
+      lehnt sonst erst das Schreiben ab, so ist die Schreibrechtspruefung der App nicht testbar.
+    - impacket oeffnet Dateien dieser Freigaben unter Windows ohne O_BINARY; das Lesen endet dann am ersten Byte 0x1A.
+    - IPC$ (Pipes, z. B. srvsvc fuer die Liste der Freigaben) bleibt ausgenommen.
+    """
+    cmds = smbserver.SMB2Commands
+    orig_create = cmds.smb2Create
+
+    def create(connId, smbServer, recvPacket):
+        share = None
+        try:
+            share = smbServer.getConnectionData(connId)["ConnectedShares"].get(recvPacket["TreeID"])
+        except Exception as e:
+            print(f"[test] Freigabe nicht bestimmbar: {e}", flush=True)
+        # IPC$ (share type 3) ist bei impacket auch "read only", dort laufen aber die Pipes (srvsvc fuer die
+        # Freigabenliste, LEO-20261127-023): nie abweisen.
+        if (share is None or str(share.get("read only", "no")).lower() != "yes"
+                or str(share.get("share type", "0")).strip() == "3"):
+            return orig_create(connId, smbServer, recvPacket)
+        req = smb2.SMB2Create(recvPacket["Data"])
+        if int(req["DesiredAccess"]) & READ_ONLY_DENIED_ACCESS or int(req["CreateDisposition"]) != smb2.FILE_OPEN:
+            name = req["Buffer"][:req["NameLength"]].decode("utf-16le")
+            print(f"[test] nur lesen, abgewiesen: '{name}' access=0x{int(req['DesiredAccess']):x}", flush=True)
+            return [smb2.SMB2Error()], None, STATUS_ACCESS_DENIED
+        before = set(smbServer.getConnectionData(connId)["OpenedFiles"])
+        out = orig_create(connId, smbServer, recvPacket)
+        if sys.platform == "win32":
+            import msvcrt
+            opened = smbServer.getConnectionData(connId)["OpenedFiles"]
+            for file_id in set(opened) - before:
+                handle = opened[file_id].get("FileHandle")
+                if isinstance(handle, int) and handle > 0 and handle not in (
+                        smbserver.VOID_FILE_DESCRIPTOR, smbserver.PIPE_FILE_DESCRIPTOR):
+                    msvcrt.setmode(handle, os.O_BINARY)
+        return out
+
+    cmds.smb2Create = staticmethod(create)
+
+
+def patch_exclusive_port() -> None:
+    """Ein belegter Port weist den zweiten Start ab (SYNC-20261127-658). impacket setzt die Wiederverwendung der Adresse;
+    unter Windows lauschen dann zwei Server auf demselben Port, und Tests treffen unbemerkt den falschen."""
+    orig_bind = smbserver.SMBSERVER.server_bind
+
+    def server_bind(self):
+        if sys.platform == "win32":
+            import socket
+            self.allow_reuse_address = False
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        return orig_bind(self)
+
+    smbserver.SMBSERVER.server_bind = server_bind
+
+
+def port_in_use(address: str, port: int) -> bool:
+    """Nimmt schon jemand Verbindungen an? Erfasst auch einen Server, der auf allen Adressen lauscht."""
+    import socket
+    target = "127.0.0.1" if address in ("0.0.0.0", "") else address
+    try:
+        with socket.create_connection((target, port), timeout=1):
+            return True
+    except OSError:
+        return False
+
+
 def parse_serial(text: str) -> int:
     """Seriennummer als Dezimal- oder 0x-Hexzahl, 32 Bit, nicht 0 (0 gilt in der App als 'keine Angabe')."""
     value = int(text, 0)
@@ -389,7 +463,8 @@ def parse_serial(text: str) -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="SMB-Testfreigabe fuer LeoSync")
+    ap = argparse.ArgumentParser(description="SMB-Testfreigabe fuer Tests der Leo-Produkte (nur Testdaten)")
+    ap.add_argument("--comment", default="Leo-Test", help="Kommentar der Freigaben (Standard Leo-Test; die .ps1 setzt '<Produkt>-Test')")
     ap.add_argument("--dir", required=True, help="Ordner, der als Freigabe bereitgestellt wird")
     ap.add_argument("--share", default="QA", help="Freigabename (Standard QA)")
     ap.add_argument("--user", default="qa", help="Benutzer (Standard qa)")
@@ -452,10 +527,20 @@ def main() -> int:
         patch_lockout(args.lockout_after)
     if args.deny_path or args.disk_full_after_bytes > 0 or args.latency_ms > 0 or args.drop_after_seconds > 0:
         patch_fault_injection(args.deny_path, args.disk_full_after_bytes, args.latency_ms, args.drop_after_seconds, args.drop_count)
-    server = smbserver.SimpleSMBServer(listenAddress=args.address, listenPort=args.port)
-    server.addShare(args.share.upper(), os.path.abspath(args.dir), "LeoSync-Test")
+    patch_read_only_shares()
+    patch_exclusive_port()
+    busy = f"Port {args.port} auf {args.address} ist schon belegt (anderer Testserver?): nicht gestartet"
+    if port_in_use(args.address, args.port):
+        print(busy, file=sys.stderr, flush=True)
+        return 3
+    try:
+        server = smbserver.SimpleSMBServer(listenAddress=args.address, listenPort=args.port)
+    except OSError as e:
+        print(f"{busy} ({e})", file=sys.stderr, flush=True)
+        return 3
+    server.addShare(args.share.upper(), os.path.abspath(args.dir), args.comment)
     for name, folder, read_only in extra:
-        server.addShare(name, folder, "LeoSync-Test", readOnly="yes" if read_only else "no")
+        server.addShare(name, folder, args.comment, readOnly="yes" if read_only else "no")
     server.setSMB2Support(True)
     server.addCredential(args.user, 1000, "aad3b435b51404eeaad3b435b51404ee", ntlm.compute_nthash(args.password).hex())
     if args.user2:

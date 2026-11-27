@@ -28,7 +28,7 @@ param(
     [string]$Feld, [string]$Wert, [switch]$Anhaengen, [string]$Abschnitt,
     [string]$Arbeiten, [string]$Tests, [string]$Risiken, [string]$Folgeschritt,
     # liste
-    [string]$Von, [string[]]$Status, [string]$Text, [int]$IdVon = 0, [int]$IdBis = 0, [string]$Seit, [string]$Bis, [switch]$MitDateien, [switch]$Extern,
+    [string]$Von, [string[]]$Status, [string]$Text, [int]$IdVon = 0, [int]$IdBis = 0, [string]$Seit, [string]$Bis, [switch]$MitDateien, [switch]$Extern, [string]$ErledigtSeit,
     # check
     [switch]$Fix, [switch]$Details,
     # Test-/Betriebsparameter
@@ -637,6 +637,7 @@ function Get-Record($t) {
     return [pscustomobject]@{
         Id = $t.Id; Num = (Get-Nummer $t.Id); Titel = $t.Title; Von = $von; An = $an; Prio = $pr; Status = $st
         Erstellt = ((Get-Val $t $FN.Erstellt) -split '[\s(,]')[0]; Folder = $t.Folder; File = (Split-Path -Leaf $t.Path)
+        Abgeschl = ((Get-Val $t $FN.Abgeschl) -split '[\s(,]')[0]
     }
 }
 function Get-AllRecords([string[]]$folders) {
@@ -1223,7 +1224,7 @@ function Invoke-Liste {
     if ($shown.Count -eq 0) { Add-Msg 'Keine passenden Auftraege.' }
     if ($hidden -gt 0) { Add-Msg "$hidden BLOCKED ausgeblendet (-Status BLOCKED oder -Status Alle)" }
     $script:Daten = @($shown | ForEach-Object {
-            $e = [ordered]@{ id = $_.Id; von = $_.Von; an = $_.An; prio = $_.Prio; status = $_.Status; titel = $_.Titel; erstellt = $_.Erstellt; datei = ('tasks/{0}/{1}' -f $_.Folder, $_.File) }
+            $e = [ordered]@{ id = $_.Id; von = $_.Von; an = $_.An; prio = $_.Prio; status = $_.Status; titel = $_.Titel; erstellt = $_.Erstellt; abgeschlossen = $_.Abgeschl; datei = ('tasks/{0}/{1}' -f $_.Folder, $_.File) }
             if ($MitDateien) { $e['betroffeneDateien'] = $_.Dateien }
             $e
         })
@@ -1231,12 +1232,21 @@ function Invoke-Liste {
     if ($Extern) {
         # eigene, noch aktive Auftraege an Rollen anderer Projekte (je Projekt ein Aufruf von dessen Skript)
         if (-not $script:RoleN -or $script:RoleN -eq 'Benutzer' -or (Test-Extern $script:RoleN)) { Stop-Auftrag 1 '-Extern braucht -Rolle mit einer eigenen Rolle (zeigt deren aktive Auftraege in anderen Projekten).' }
+        if ($ErledigtSeit -and $ErledigtSeit -notmatch '^\d{4}-\d{2}-\d{2}$') { Stop-Auftrag 1 '-ErledigtSeit im Format yyyy-MM-dd' }
         $selbst = Get-Selbst
         foreach ($e in $script:Verb) {
             try {
                 $z = Invoke-Ziel $e @('liste', '-Von', $selbst, '-Status', 'OPEN,IN_PROGRESS,BLOCKED')
                 if ($z.Exit -ne 0) { Add-Warnung ('[' + $e.Projekt + '] liste fehlgeschlagen: ' + ((@($z.J.fehler) -join ' ').Trim())); continue }
                 foreach ($d in @($z.J.daten)) { if ($d) { Add-Msg ('[{0}] {1}  {2} -> {3}  {4,-8}  {5,-11}  {6}' -f $e.Projekt, $d.id, $d.von, $d.an, $d.prio, $d.status, $d.titel) } }
+                if ($ErledigtSeit) {
+                    # eigene, seit dem Datum abgeschlossene oder abgebrochene Auftraege (Rueckmeldung ohne Auftrag an den Absender)
+                    $z2 = Invoke-Ziel $e @('liste', '-Von', $selbst, '-Status', 'COMPLETED,CANCELLED')
+                    if ($z2.Exit -ne 0) { Add-Warnung ('[' + $e.Projekt + '] liste (erledigt) fehlgeschlagen: ' + ((@($z2.J.fehler) -join ' ').Trim())) }
+                    foreach ($d in @($z2.J.daten)) {
+                        if ($d -and [string]$d.abgeschlossen -ge $ErledigtSeit) { Add-Msg ('[{0}] {1}  {2} -> {3}  {4,-8}  {5} am {6}  {7}' -f $e.Projekt, $d.id, $d.von, $d.an, $d.prio, $d.status, $d.abgeschlossen, $d.titel) }
+                    }
+                }
             }
             catch { Add-Warnung ('[' + $e.Projekt + '] nicht abrufbar: ' + $_.Exception.Message) }
         }
@@ -1502,13 +1512,14 @@ Beispiele:
 '@
     'liste' = @'
 liste [-Rolle <R>] [-An <Rolle>] [-Von <Rolle>] [-Status <S>[,<S>...]|Alle] [-Prio <P>[,<P>]] [-Text "..."]
-      [-IdVon <n>] [-IdBis <n>] [-Seit yyyy-MM-dd] [-Bis yyyy-MM-dd] [-MitDateien] [-Extern]
+      [-IdVon <n>] [-IdBis <n>] [-Seit yyyy-MM-dd] [-Bis yyyy-MM-dd] [-MitDateien] [-Extern [-ErledigtSeit yyyy-MM-dd]]
   Mit -Rolle (ohne -An): eigener Posteingang, Standard-Status OPEN,IN_PROGRESS,BLOCKED.
   Ohne -Rolle, mit -Rolle Benutzer oder mit -An: alle bzw. die genannte Rolle, Standard-Status OPEN,IN_PROGRESS
   (BLOCKED wird dann ausgeblendet und gezaehlt). Alle = auch COMPLETED/CANCELLED.
   -Text sucht im ganzen Auftrag (z. B. Dateiname). -MitDateien zeigt je Auftrag zusaetzlich die Betroffenen
   Dateien (zum Gruppieren, ohne Task-Dateien zu lesen). Ausgabe je Zeile: ID  Von -> An  Prio  Status  Titel
-  -Extern (mit -Rolle): zusaetzlich die eigenen aktiven Auftraege an Rollen anderer Projekte, Zeilen mit [Projekt].
+  -Extern (mit -Rolle): zusaetzlich die eigenen aktiven Auftraege an Rollen anderer Projekte, Zeilen mit [Projekt];
+  mit -ErledigtSeit yyyy-MM-dd auch die seit dem Datum abgeschlossenen/abgebrochenen (Rueckmeldung an den Absender).
 Beispiele:
   ... liste -Rolle QA -MitDateien                            (eigener Posteingang beim Rollenstart)
   ... liste -Status BLOCKED                                  (alle blockierten Auftraege)

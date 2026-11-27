@@ -14,6 +14,7 @@ class FileFilter(include: String, exclude: String) {
 
     fun accepts(relPath: String): Boolean {
         if (inSystemFolder(relPath)) return false // Android-Systemordner .thumbnails in jeder Tiefe, auch gegen ein Einschlussmuster
+        if (NasSystemDirs.inSystemDir(relPath)) return false // NAS-/Windows-Systemordner (SYNC-20261127-678), ebenso
         val p = relPath.lowercase()
         val name = p.substringAfterLast('/')
         fun matches(rules: List<Pair<Boolean, Regex>>) =

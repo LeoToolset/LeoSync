@@ -21,7 +21,7 @@ class UiStateTest {
             id = 7, name = "Folder", enabled = false, smbPath = "\\\\192.168.3.3\\Share\\Sub", smbUser = "qa",
             sourceFolders = "DCIM/Camera/", localTreeUri = "content://tree/x", propagateDeletes = true,
             remotePollMinutes = 15, trashRetentionDays = 0, massDeletePercent = 35, verifyLevel = 1,
-            profileType = ProfileType.MIRROR.name, direction = "BOTH", pcCheck = "GUID",
+            profileType = ProfileType.MIRROR.name, direction = "BOTH", pcCheck = "GUID", pcName = "PC-1", pcDnsName = "pc-1.local",
         )
         assertEquals(p, ProfileSaver.restore(ProfileSaver.save(p)))
         assertEquals(Profile(), ProfileSaver.restore(ProfileSaver.save(Profile())))

@@ -16,6 +16,8 @@ import com.sync2pc.app.data.SyncDao
 import com.sync2pc.app.data.SyncRun
 import com.sync2pc.app.data.SyncedFile
 import com.sync2pc.app.l10n.Msg
+import com.sync2pc.app.mirror.ShareHaltException
+import com.sync2pc.app.mirror.VolumeGate
 import com.sync2pc.app.smb.RemoteFiles
 import com.sync2pc.app.smb.SmbSession
 import kotlinx.coroutines.CancellationException
@@ -31,6 +33,9 @@ internal sealed class PhoneNow {
     object Unknown : PhoneNow()
 }
 
+/** Warum angehalten: Meldung [textId] mit dem Profilnamen */
+data class HaltNote(@androidx.annotation.StringRes val textId: Int, val profileName: String)
+
 /** Ergebnis der Prüfung der PC-Kopien einer Datei vor dem Löschen (SYNC-20261111-142, R-I1) */
 internal sealed class CopyVerdict {
     /** Auf dem PC liegt für jedes nötige Profil eine Kopie mit gleicher Grösse und gleichem Teil-Hash */
@@ -41,6 +46,11 @@ internal sealed class CopyVerdict {
     object Unreachable : CopyVerdict()
     /** Unter der Adresse antwortet ein anderer oder noch nicht erkannter PC (keine Anmeldung) -> nichts löschen */
     class Rejected(val message: String) : CopyVerdict()
+    /**
+     * Der Einstieg zur Freigabe hat angehalten (anderes Laufwerk SYNC-20261126-639, Zielordner fehlt -644) -> nichts löschen,
+     * nichts zurücksetzen
+     */
+    class Halted(val halt: HaltNote) : CopyVerdict()
     /** Die Datei auf dem Handy ist nicht lesbar -> nichts löschen, nichts zurücksetzen */
     object PhoneUnreadable : CopyVerdict()
 }
@@ -149,6 +159,9 @@ object DeletionManager {
                 if (!RemoteFinder(remote).existsAtPath(row.remotePath, row.size) { hash }) missing += row.profileId
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: ShareHaltException) {
+                // Auch wenn für eine frühere Zeile «fehlt» feststand: nichts zurücksetzen (-639)
+                return CopyVerdict.Halted(HaltNote(e.textId, e.profileName))
             } catch (e: PcIdentityException) {
                 return CopyVerdict.Rejected(e.message)
             } catch (e: Exception) {
@@ -174,7 +187,9 @@ object DeletionManager {
     } catch (e: Exception) { PhoneNow.Unknown }
 
     /** Verbindungen zu den PCs der Profile, je Profil höchstens einmal geöffnet; ein Fehler gilt für den ganzen Lauf */
-    private class PcSessions(private val profiles: Map<Long, Profile>, private val access: PcAccess) : AutoCloseable {
+    private class PcSessions(
+        private val context: Context, private val profiles: Map<Long, Profile>, private val access: PcAccess,
+    ) : AutoCloseable {
         private val open = HashMap<Long, SmbSession>()
         private val failed = HashMap<Long, Exception>()
 
@@ -183,7 +198,7 @@ object DeletionManager {
             open[profileId]?.let { s -> if (s.isAlive()) return s else { try { s.close() } catch (ignored: Exception) {}; open.remove(profileId) } }
             val profile = profiles[profileId] ?: throw IllegalStateException("Profil $profileId fehlt")
             return try {
-                SmbSession.open(profile, access).also { open[profileId] = it }
+                VolumeGate.openChecked(context, profile, access).also { open[profileId] = it }
             } catch (e: Exception) {
                 failed[profileId] = e
                 throw e
@@ -197,6 +212,8 @@ object DeletionManager {
     private class Tally {
         var unreachable = false
         var rejected: String? = null
+        /** Ein Profil, dessen Zugang angehalten hat */
+        var halted: HaltNote? = null
         var reset = 0
     }
 
@@ -213,7 +230,7 @@ object DeletionManager {
         val wanted = dao.byDeleteState(DeleteState.WANTED).groupBy { it.sourceKey }
         var queued = 0
         val tally = Tally()
-        PcSessions(profiles.associateBy { it.id }, access).use { pc ->
+        PcSessions(context, profiles.associateBy { it.id }, access).use { pc ->
             for ((key, rows) in wanted) {
                 val row = rows.first()
                 // Aktueller Stand der Datei: nicht feststellbar -> nicht anfassen; weg -> nichts zu löschen
@@ -273,6 +290,7 @@ object DeletionManager {
             }
             CopyVerdict.Unreachable -> tally.unreachable = true
             is CopyVerdict.Rejected -> tally.rejected = verdict.message
+            is CopyVerdict.Halted -> tally.halted = verdict.halt
             CopyVerdict.PhoneUnreadable -> log(Msg.of(R.string.delete_log_phone_unreadable, key))
         }
         return false
@@ -282,6 +300,7 @@ object DeletionManager {
     private suspend fun summarize(tally: Tally, log: suspend (Msg) -> Unit) {
         if (tally.unreachable) log(Msg.of(R.string.delete_pc_unreachable))
         tally.rejected?.let { log(Msg.of(R.string.delete_pc_rejected, it)) }
+        tally.halted?.let { log(Msg.of(it.textId, it.profileName)) }
     }
 
     /**
@@ -294,6 +313,8 @@ object DeletionManager {
         val unreachable: Boolean = false,
         val rejectedMessage: String? = null,
         val reset: Int = 0,
+        /** Ein Profil, dessen Zugang angehalten hat, sonst null */
+        val halted: HaltNote? = null,
     )
 
     data class Batch(val trash: Boolean, val keys: List<String>, val intent: PendingIntent)
@@ -313,7 +334,7 @@ object DeletionManager {
         val valid = ArrayList<SyncedFile>()
         val tally = Tally()
         val history = HistoryNotes(dao, profiles.associateBy { it.id })
-        PcSessions(profiles.associateBy { it.id }, PcAccess.USER).use { pc ->
+        PcSessions(context, profiles.associateBy { it.id }, PcAccess.USER).use { pc ->
             for (r in rows) {
                 val key = r.sourceKey
                 val now = when (val n = phoneNow(context, r.mediaUri)) {
@@ -347,7 +368,7 @@ object DeletionManager {
                 result += Batch(trash, chunk.map { it.sourceKey }, pi)
             }
         }
-        Outcome(result, tally.unreachable, tally.rejected, tally.reset)
+        Outcome(result, tally.unreachable, tally.rejected, tally.reset, tally.halted)
     }
 
     /**
@@ -366,6 +387,7 @@ object DeletionManager {
         suspend fun finish(tally: Tally) {
             if (tally.unreachable) lines += "W" to Msg.of(R.string.delete_pc_unreachable)
             tally.rejected?.let { lines += "W" to Msg.of(R.string.delete_pc_rejected, it) }
+            tally.halted?.let { lines += "W" to Msg.of(it.textId, it.profileName) }
             if (lines.isEmpty()) return
             val pid = firstProfile ?: profiles.keys.firstOrNull() ?: 0L
             val trigger = Msg.of(R.string.trigger_manual)

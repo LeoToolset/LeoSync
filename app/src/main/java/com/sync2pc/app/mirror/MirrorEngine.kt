@@ -28,6 +28,8 @@ import com.sync2pc.app.sync.PartialHash
 import com.sync2pc.app.sync.PreviewEntry
 import com.sync2pc.app.sync.SyncProgress
 import com.sync2pc.app.sync.SyncRunner
+import com.sync2pc.app.sync.restoreIfRefused
+import com.sync2pc.app.sync.runWorkersFinishingOnHalt
 import com.sync2pc.app.data.GlobalSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -96,6 +98,9 @@ class MirrorEngine(
         /** Alle Papierkorb-Namen: der aktuelle zuerst (dorthin wird neu verschoben) */
         val TRASH_DIRS = listOf(TRASH_DIR, DOT_TRASH_DIR, LEGACY_TRASH_DIR, OLD_TRASH_DIR)
         fun isTrashDir(name: String): Boolean = TRASH_DIRS.any { it.equals(name, ignoreCase = true) }
+
+        /** Ordner, die beim Einlesen beider Seiten ausgelassen werden: eigener Papierkorb und [NasSystemDirs] */
+        fun isSkippedDir(relDir: String): Boolean = isTrashDir(relDir) || NasSystemDirs.isSystemDir(relDir)
         /**
          * Liegt [path] (Trenner "/", z. B. MediaStore-RELATIVE_PATH "DCIM/@LeoSync-Bin/2026-11-03/") an beliebiger Stelle in
          * einem Papierkorb? Nur ganze Segmente zählen ("x@LeoSync-Bin" oder "@LeoSync-Bin-notes" sind keine Treffer).
@@ -228,7 +233,7 @@ class MirrorEngine(
                 throw IOException(str(R.string.eng_local_missing))
             }
             val filter = FileFilter(profile.includePatterns, profile.excludePatterns)
-            val skipTrash: (String) -> Boolean = { isTrashDir(it) }
+            val skipTrash: (String) -> Boolean = { isSkippedDir(it) }
             // Papierkorb-Übernahme ".LeoSync-Bin" -> "@LeoSync-Bin" (SYNC-20261111-244, Stufe B): vor dem Einlesen der Bäume, unter
             // der Sperre dieses Laufs, nie in der Simulation. Nur ohne offene Wiederherstellung, ohne vorgemerktes Leeren und
             // ohne ausstehende Ordner-Bestätigung: sonst stimmten gespeicherte Papierkorb-Pfade nicht mehr. Handy-Seite
@@ -239,8 +244,12 @@ class MirrorEngine(
             // `.nomedia` im bestehenden Handy-Papierkorb sicherstellen (SYNC-20261112-249: repariert ältere Papierkörbe und deckt die
             // Übernahme ab); nie in der Simulation, nie ein Fehler des Laufs, höchstens einmal je Lauf
             if (!dryRun) tree.ensureTrashNoMedia(create = false)
+            // B12 (SYNC-20261114-341, -639): liegt hinter der Freigabe noch dasselbe Laufwerk? [VolumeGate] prüft beim Öffnen, VOR
+            // Wiederherstellungen, Papierkorb-Leeren, Einlesen und jeder Dateioperation. Die Simulation meldet nur.
             smb = try {
-                SmbSession.open(profile, pcAccess)
+                VolumeGate.openChecked(context, profile, pcAccess, dryRun)
+            } catch (e: ShareHaltException) {
+                return block(e.guard)
             } catch (e: Exception) {
                 if (dryRun) { message = Msg.of(R.string.eng_offline_preview, com.sync2pc.app.sync.userErrorMsg(e)); null }
                 else { if (isNetworkError(e)) connectionFailed = true; throw e }
@@ -250,36 +259,6 @@ class MirrorEngine(
             // SYNC-20261122-558: Rückfall ohne Signierung, je Profil nur einmal warnen
             if (!dryRun && s != null && s.signingFallback && !s.isEncrypted && com.sync2pc.app.smb.SigningStatus.fallbackWarningDue(profile))
                 log("W", Msg.of(R.string.eng_sign_fallback))
-            // B12 (SYNC-20261114-341): liegt hinter der Freigabe noch dasselbe Laufwerk? VOR Wiederherstellungen, Papierkorb-Leeren,
-            // Einlesen und jeder Dateioperation. Ohne Aussage (Abfrage scheitert) nie blockieren. Die Simulation meldet nur.
-            if (s != null && profile.id != 0L) {
-                val fp = VolumeStamp.fingerprint(profile.smbPath, profile.remoteSubfolder)
-                val stamp = s.volumeStamp()
-                val volId = s.volumeId() // SYNC-20261120-522: Seriennummer/Erstellungszeit des Datenträgers
-                val stored = guards.volume(profile.id)
-                val storedId = guards.volumeId(profile.id)
-                val stampStored = stored?.takeIf { it.first == fp }?.second
-                // SYNC-20261120-531: nur vergleichen, wenn gemerkte und jetzige Kennung von derselben Ebene (Basisordner/Stamm) stammen;
-                // sonst still neu merken (Basisordner wurde erst im ersten Lauf angelegt)
-                val idStored = storedId?.takeIf { it.first == fp }?.second?.takeIf { volId != null && VolumeStamp.sameLevel(it, volId) }
-                val accept = !dryRun && guards.takeVolumeAccept(profile.id)
-                val canAccept = accept && (stamp != null || volId != null)
-                // Antwort «übernehmen» nicht verlieren, wenn jetzt kein Kennzeichen lesbar ist (sonst zweite Bestätigung nötig)
-                if (accept && !canAccept) guards.acceptVolumeOnce(profile.id)
-                val action = if (canAccept) VolumeCheck.Action.REMEMBER
-                    else VolumeCheck.decide(
-                        if (stampStored != null || idStored != null) fp else (stored?.first ?: storedId?.first),
-                        stampStored, idStored, fp, stamp, volId)
-                // SYNC-20261121-543: Diagnose, warum die Rückfrage wiederkehrt (gemerkt gegen jetzt, je Lauf; die Simulation schreibt nichts)
-                if (!dryRun) guards.noteVolumeCheck(profile.id,
-                    "${System.currentTimeMillis()}|${action.name}|${if (canAccept) "ja" else "nein"}|${stampStored ?: ""}|${stamp ?: ""}|${storedId?.takeIf { it.first == fp }?.second ?: ""}|${volId ?: ""}")
-                when (action) {
-                    VolumeCheck.Action.HALT -> return block(Guard(profile.id, GuardKind.VOLUME_CHANGED))
-                    VolumeCheck.Action.REMEMBER -> if (!dryRun && (stamp != null || volId != null))
-                        guards.rememberVolume(profile.id, fp, stamp, volId, replace = canAccept)
-                    VolumeCheck.Action.PROCEED -> {}
-                }
-            }
             var baseExists = false
             if (s != null) {
                 val base = s.path()
@@ -328,7 +307,8 @@ class MirrorEngine(
             // Nach einem Ordnerwechsel: Stichprobe, ob der neue Ordner zum Sync-Stand passt
             val pending = guards.pendingCheck(profile.id)
             if (pending.isNotEmpty() && s != null) {
-                if (states.isNotEmpty() && !folderMatches(pending, states.values.toList()))
+                val sampled = NasSystemDirs.guardBasis(states)
+                if (sampled.isNotEmpty() && !folderMatches(pending, sampled.values.toList()))
                     return block(Guard(profile.id, GuardKind.CHECK_FOLDER))
                 if (!dryRun) {
                     guards.setPendingCheck(profile.id, emptySet())
@@ -409,11 +389,13 @@ class MirrorEngine(
             val allowed = !dryRun && guards.takeAllowDelete(profile.id) // einmalige Freigabe immer verbrauchen
             // SYNC-20261120-505: Freigabe «Trotzdem übertragen» (Massenänderung) ebenfalls hier, an derselben Stelle, verbrauchen
             val allowedChange = !dryRun && guards.takeAllowChange(profile.id)
-            val vanished = GuardPolicy.vanishedFolder(trashRels, states.keys)
-            val deleteStops = GuardPolicy.massDelete(toTrash, states.size, profile.massDeletePercent) || vanished != null
+            // SYNC-20261127-678: Bremsen rechnen ohne alte Einträge aus Systemordnern ([NasSystemDirs.guardBasis])
+            val basis = NasSystemDirs.guardBasis(states)
+            val vanished = GuardPolicy.vanishedFolder(trashRels, basis.keys)
+            val deleteStops = GuardPolicy.massDelete(toTrash, basis.size, profile.massDeletePercent) || vanished != null
             if (deleteStops && !allowed) {
-                val g = Guard(profile.id, GuardKind.MASS_DELETE, toTrash, states.size,
-                    folder = if (GuardPolicy.massDelete(toTrash, states.size, profile.massDeletePercent)) "" else vanished.orEmpty())
+                val g = Guard(profile.id, GuardKind.MASS_DELETE, toTrash, basis.size,
+                    folder = if (GuardPolicy.massDelete(toTrash, basis.size, profile.massDeletePercent)) "" else vanished.orEmpty())
                 if (!dryRun) {
                     // Pro Lauf nur eine Bremse: die Prüfung der Massenänderung wurde nicht erreicht, ihre Freigabe bleibt für den
                     // Folgelauf erhalten (sonst fragte nach der Antwort auf die Löschungen die Änderung erneut und umgekehrt: Endlosschleife)
@@ -422,7 +404,7 @@ class MirrorEngine(
                 }
                 massWarn = Msg.of(R.string.eng_would_stop,
                     if (g.folder.isNotEmpty()) Msg.of(R.string.eng_would_trash_folder, g.folder)
-                    else Msg.of(R.string.eng_would_trash_files, toTrash, states.size))
+                    else Msg.of(R.string.eng_would_trash_files, toTrash, basis.size))
             }
             // SYNC-20261120-505: Schutzbremse Massenänderung (nach der Prüfung der Löschungen, höchstens eine Bremse je Lauf, unabhängig
             // vom Versionsschutz). Ersetzung = UPLOAD/DOWNLOAD mit Sync-Stand und vorhandener Zieldatei, ohne entschiedene Konflikte.
@@ -436,16 +418,16 @@ class MirrorEngine(
                     if (!a.trashOther) allTrashed = false
                 }
                 val replaced = uploads + downloads
-                if (GuardPolicy.massChange(replaced, states.size, profile.massDeletePercent) && !allowedChange) {
+                if (GuardPolicy.massChange(replaced, basis.size, profile.massDeletePercent) && !allowedChange) {
                     val side = GuardPolicy.changeSide(uploads, downloads)
                     if (!dryRun) {
                         // Die Löschfreigabe wird bewusst NICHT weitergereicht (Review 505): sie ist nicht an die bestätigte Menge
                         // gebunden und könnte nach Stunden eine andere Löschmenge abdecken. Folge: höchstens eine zusätzliche
                         // Rückfrage zu den Löschungen; die Änderungsfreigabe wird bei der Löschbremse erhalten (s. o.), damit
                         // das endet (Löschen -> Änderung -> Löschen -> beides frei).
-                        return block(Guard.massChange(profile.id, replaced, states.size, side, allTrashed))
+                        return block(Guard.massChange(profile.id, replaced, basis.size, side, allTrashed))
                     }
-                    massWarn = Msg.of(R.string.eng_would_stop, Msg.of(R.string.eng_would_change, replaced, states.size, MirrorGuard.sideMsg(side)))
+                    massWarn = Msg.of(R.string.eng_would_stop, Msg.of(R.string.eng_would_change, replaced, basis.size, MirrorGuard.sideMsg(side)))
                 }
             }
             if (!dryRun) {
@@ -482,6 +464,7 @@ class MirrorEngine(
                     } catch (e: Exception) {
                         // Verbindungsabbruch ist erwartbar -> Lauf unterbrechen, kein Datei-Fehler
                         if (isNetworkError(e)) { connectionFailed = true; throw e }
+                        if (a.kind == Kind.TRASH_REMOTE) haltIfWriteDenied(e, smb!!)
                         failed.incrementAndGet()
                         log("E", Msg.of(R.string.eng_file_failed, a.rel, com.sync2pc.app.sync.fileErrorMsg(e)))
                     }
@@ -512,6 +495,8 @@ class MirrorEngine(
                 }
             }
             throw e
+        } catch (e: ShareHaltException) {
+            return block(e.guard) // Neuverbindung mitten im Lauf traf auf ein anderes Laufwerk (-639)
         } catch (e: Exception) {
             if (isNetworkError(e)) {
                 connectionFailed = true
@@ -519,8 +504,11 @@ class MirrorEngine(
                 return finish(RunStatus.INTERRUPTED, Msg.of(R.string.eng_connection_mirror, up.get(), down.get()))
             }
             if (com.sync2pc.app.sync.isEncryptionUnavailable(e)) encryptionUnavailable = true
-            log("E", Msg.of(R.string.eng_run_failed, com.sync2pc.app.sync.shortError(e)))
-            return finish(RunStatus.FAILED, com.sync2pc.app.sync.userErrorMsg(e))
+            // SYNC-20261127-649: erst jetzt (alle Worker beendet) steht fest, ob in diesem Lauf etwas in den Papierkorb ging
+            val cause = if (e is com.sync2pc.app.sync.PcWriteDeniedException)
+                com.sync2pc.app.sync.PcWriteDeniedException(afterChanges = trashed.get() > 0) else e
+            log("E", Msg.of(R.string.eng_run_failed, com.sync2pc.app.sync.shortErrorMsg(cause)))
+            return finish(RunStatus.FAILED, com.sync2pc.app.sync.userErrorMsg(cause))
         } finally {
             smb?.close()
         }
@@ -828,6 +816,7 @@ class MirrorEngine(
                     if (!sourceOk || !phoneOk || !targetFree) { log("W", Msg.of(R.string.eng_rename_skipped, plan.from, plan.to)); continue }
                     s.ensureDir(toPath.substringBeforeLast('\\', ""))
                     if (plan.isDir) s.renameDir(fromPath, toPath) else s.move(fromPath, toPath)
+                    writeGate.writeSucceeded()
                     for (p in plan.pairs) {
                         val rNow = s.stat(remotePath(s, p.new.rel)) ?: throw IOException(str(R.string.eng_err_after_upload_missing))
                         dao.deleteMirrorState(profile.id, p.old.key)
@@ -861,10 +850,17 @@ class MirrorEngine(
                 throw e
             } catch (e: Exception) {
                 if (isNetworkError(e)) { connectionFailed = true; throw e }
+                if (plan.onPc) haltIfWriteDenied(e, s)
                 log("W", Msg.of(R.string.eng_rename_failed, plan.from, plan.to, com.sync2pc.app.sync.shortError(e)))
             }
         }
     }
+    /** SYNC-20261127-649: wirft, wenn [e] ein abgewiesener Schreibzugriff ist und dem Zielordner selbst das Schreibrecht fehlt */
+    private fun haltIfWriteDenied(e: Throwable, s: SmbSession) {
+        if (writeGate.mustHalt(e) { s.canWriteBase() })
+            throw com.sync2pc.app.sync.PcWriteDeniedException(afterChanges = trashed.get() > 0)
+    }
+
     /** Phase A: Verwaltungsschritte (nacheinander, Haupt-Verbindung) */
     /** Auflösung/Dauer einer PC-Mediendatei lesen (höchstens 1 MiB, 5 s); jede Ausnahme = unbekannt, Abbruch des Laufs wird weitergereicht */
     private suspend fun probeRemote(s: SmbSession, rel: String, size: Long): MediaDims? {
@@ -930,16 +926,43 @@ class MirrorEngine(
         val parallel = GlobalSettings(context).parallelUploads.coerceIn(1, 4).coerceAtMost(ordered.size)
         log("I", Msg.plural(R.plurals.eng_transfer_mirror, ordered.size, ordered.size, parallel))
         emitShared(sh, null, force = true)
-        coroutineScope {
-            repeat(parallel) { launch { transferWorker(queue, sh) } }
-        }
+        // SYNC-20261127-656: Der Halt ohne Schreibrecht bricht laufende Übertragungen nicht ab
+        runWorkersFinishingOnHalt(parallel, sh.stop) { transferWorker(queue, sh) }
     }
+
+    private val writeGate = com.sync2pc.app.sync.PcWriteGate()
 
     /** Schlüssel der Dateien, die dieser Lauf selbst schon in den Papierkorb verschoben hat (für die Wiederholung, -166) */
     private val trashedByRun: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     /** «Beide behalten», von diesem Lauf schon umbenannt: Schlüssel -> (neuer relativer Pfad, neue Dokument-ID) (-171) */
     private val renamedByRun = ConcurrentHashMap<String, Pair<String, String>>()
+
+    /** «Beide behalten»: Sync-Stand vor dem Umbenennen (Wert null = es gab keinen), SYNC-20261127-656 */
+    private val keepBothBefore: MutableMap<String, com.sync2pc.app.data.MirrorState?> =
+        java.util.Collections.synchronizedMap(HashMap())
+
+    /**
+     * SYNC-20261127-656: Der PC hat den Upload der Konfliktkopie abgewiesen, dort ist nichts geschehen. Dann bekommt die
+     * Handy-Datei ihren Namen zurück und der Sync-Stand kommt wieder. Der Stand kehrt NUR zurück, wenn der alte Name
+     * nachweislich wieder da ist: Sonst sähe der nächste Lauf «auf dem Handy gelöscht» und verschöbe die PC-Fassung.
+     */
+    private suspend fun undoKeepBothRename(key: String, rel: String, renamedDoc: String) {
+        withContext(NonCancellable) {
+            val name = rel.substringAfterLast('/')
+            val restored = try {
+                tree.find(rel) == null && ConflictName.sameName(name, tree.stat(tree.rename(renamedDoc, name))?.name)
+            } catch (e: Exception) { false }
+            if (restored) {
+                renamedByRun.remove(key)
+                keepBothBefore[key]?.let { dao.upsertMirrorState(it) }
+            } else {
+                // Der Stand bleibt vergessen (nichts geht verloren); der Benutzer soll aber wissen, wo die Datei liegt
+                val renamed = renamedByRun[key]?.first ?: rel
+                log("W", Msg.of(R.string.eng_keepboth_undo_failed, rel, renamed))
+            }
+        }
+    }
 
     /** «Beide behalten», Konfliktkopie schon hochgeladen: bei einer Wiederholung nur noch der Download (-171) */
     private val uploadedByRun: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -985,7 +1008,7 @@ class MirrorEngine(
                         try {
                             // Tote Verbindung (Leerlauf-Trennung, kurzer WLAN-Aussetzer) -> neu aufbauen
                             val s = session?.takeIf { it.isAlive() }
-                                ?: SmbSession.open(profile, pcAccess).also { try { session?.close() } catch (ignored: Exception) {}; session = it }
+                                ?: VolumeGate.openChecked(context, profile, pcAccess).also { try { session?.close() } catch (ignored: Exception) {}; session = it }
                             executeTransfer(a, s) { b ->
                                 sh.inflight[a.key] = b
                                 emitShared(sh, a.rel)
@@ -996,7 +1019,8 @@ class MirrorEngine(
                             throw e
                         } catch (e: Exception) {
                             // SYNC-20261120-517: Anmeldung mitten im Lauf abgelehnt (oder pausiert): Lauf beenden, nicht für jede weitere Datei erneut anmelden
-                            if (e is com.sync2pc.app.smb.SmbLoginPausedException || com.sync2pc.app.sync.LoginPauseRule.isServerRejection(e)) {
+                            // -639: anderes Laufwerk beim Neuverbinden: Lauf anhalten, nichts weiter übertragen
+                            if (e is ShareHaltException || e is com.sync2pc.app.smb.SmbLoginPausedException || com.sync2pc.app.sync.LoginPauseRule.isServerRejection(e)) {
                                 sh.stop.set(true); throw e
                             }
                             if (isNetworkError(e)) {
@@ -1006,6 +1030,14 @@ class MirrorEngine(
                                 sh.stop.set(true)
                                 connectionFailed = true
                                 throw e // Netz wirklich weg -> Lauf unterbrechen
+                            }
+                            // SYNC-20261127-649: nur Übertragungen, die auf den PC schreiben. Die beanspruchte Konfliktentscheidung
+                            // trägt das finally unten wieder ein (end bleibt INTERRUPTED)
+                            val open = session
+                            if (a.kind != Kind.DOWNLOAD && open != null) {
+                                // Stoppsignal sofort, nicht erst nach dem Aufräumen dieses Arbeiters (finally): In der Zwischenzeit
+                                // begännen andere sonst neue Dateien (Review -656)
+                                try { haltIfWriteDenied(e, open) } catch (halt: com.sync2pc.app.sync.PcWriteDeniedException) { sh.stop.set(true); throw halt }
                             }
                             failed.incrementAndGet()
                             log("E", Msg.of(R.string.eng_file_failed, a.rel, com.sync2pc.app.sync.fileErrorMsg(e)))
@@ -1044,8 +1076,14 @@ class MirrorEngine(
                     TransferStep.TRASH_THEN_TRANSFER -> {
                         // Zuerst den Sync-Stand vergessen: Scheitert der Upload, gilt die Datei beim nächsten Lauf
                         // als neu (wird übertragen) statt als "auf dem PC gelöscht" (würde sonst auch das Handy löschen)
-                        dao.deleteMirrorState(profile.id, a.key)
-                        trashRemote(s, a.rel)
+                        // SYNC-20261127-649: Weist der PC das Verschieben ab, ist dort nichts geschehen: Dann kommt der bisherige
+                        // Stand zurück (sonst gälte die Datei als neu, bei «Beidseitig» als Konflikt). NonCancellable: Auch der
+                        // Abbruch durch den Halt eines anderen Workers darf zwischen Vergessen und Zurückholen nichts verlieren.
+                        withContext(NonCancellable) {
+                            val previous = dao.mirrorStates(profile.id).firstOrNull { it.relPath == a.key }
+                            dao.deleteMirrorState(profile.id, a.key)
+                            restoreIfRefused({ trashRemote(s, a.rel) }, { previous?.let { dao.upsertMirrorState(it) } })
+                        }
                         trashedByRun.add(a.key)
                     }
                     TransferStep.TRANSFER -> {}
@@ -1102,7 +1140,10 @@ class MirrorEngine(
                             s.stat(remotePath(s, rel)) != null
                     } ?: throw IOException(str(R.string.eng_err_conflict_name_exhausted, a.rel))
                     newRel = relOf(newName)
+                    // Bisherigen Stand merken: weist der PC den Upload ab, wird das Umbenennen zurückgenommen (-656)
+                    val before = dao.mirrorStates(profile.id).firstOrNull { it.relPath == a.key }
                     localTouched = true; newDoc = tree.rename(l.docId, newName)
+                    keepBothBefore[a.key] = before
                     // Sofort vergessen (Review -171 H1): Scheitert eine der folgenden Prüfungen oder stirbt der Prozess, gilt die
                     // Datei im nächsten Lauf als neu. Mit altem Stand sähe der Planer «auf dem Handy gelöscht» und
                     // würde die PC-Version in den Papierkorb verschieben.
@@ -1124,7 +1165,10 @@ class MirrorEngine(
                 if (a.key !in uploadedByRun) {
                     try {
                         // Vergleichsbasis nur, wenn ls aus der Ordnerliste stammt (stat() liefert z. B. andere Zeitstempel)
-                        upload(s, newRel.lowercase(), newRel, ls, replaceExisting = false, watchSource = listed?.docId == newDoc, onBytes = onBytes)
+                        restoreIfRefused(
+                            { upload(s, newRel.lowercase(), newRel, ls, replaceExisting = false, watchSource = listed?.docId == newDoc, onBytes = onBytes) },
+                            { undoKeepBothRename(a.key, a.rel, newDoc) },
+                        )
                     } catch (e: SourceChangedException) {
                         // Konfliktkopie während der Übertragung geändert: nichts hochgeladen; der Sync-Stand ist schon vergessen,
                         // der nächste Lauf überträgt sie als neue Datei und holt die PC-Version (SYNC-20261111-202)
@@ -1165,6 +1209,7 @@ class MirrorEngine(
             sourceChanged = if (watchSource) ({ !unchanged(findNow(rel, l), l) }) else null,
             targetUnchanged = if (checkTarget) ({ unchanged(s.stat(path), expectedRemote) }) else null,
         )
+        writeGate.writeSucceeded()
         uploadIdentities.remove(idKey)
         val rs = s.stat(path) ?: throw IOException(str(R.string.eng_err_after_upload_missing))
         if (rs.size != l.size) throw IOException(str(R.string.eng_err_after_upload_size))
@@ -1304,6 +1349,7 @@ class MirrorEngine(
      */
     private fun trashRemote(s: SmbSession, rel: String): String {
         val full = pcTrash.trash(s, rel, today)
+        writeGate.writeSucceeded()
         trashed.incrementAndGet()
         return full
     }

@@ -237,6 +237,11 @@ data class Profile(
     val splitByType: Boolean = false,
     /** Zusatzordner je Quellordner des Profils unter dem Ordner der Struktur (vor dem Typ) */
     val splitBySource: Boolean = false,
+    // ---- seit DB v14 (SYNC-20261126-627): Rechnernamen zu [pcGuid]/[pcGuidHost] ----
+    /** NetBIOS-Name des PCs, zu dem [pcGuid] gehört (leer = unbekannt) */
+    val pcName: String = "",
+    /** DNS-Name des PCs, zu dem [pcGuid] gehört (leer = unbekannt) */
+    val pcDnsName: String = "",
 ) {
     /** Wirksam nur bei Fotoprofilen mit Datumsstruktur; bei «Struktur beibehalten» (FLAT) ohne Wirkung */
     fun extraType(): Boolean = splitByType && type() == ProfileType.PHOTOS && layout().analysesDate
@@ -387,6 +392,9 @@ data class StatRow(
 
 /** Anzahl je Lösch-Zustand (Diagnose). */
 data class StateCount(val state: Int, val count: Int)
+
+/** Ergebnis von [SyncDao.securedRunTimes] (SYNC-20261126-618) */
+data class ProfileTime(val profileId: Long, val time: Long)
 
 /** Benutzerentscheidung: Gruppe (Jahr/Monat/Land) -> Monatsordner. */
 @Entity(tableName = "folder_mappings", primaryKeys = ["profileId", "groupKey"])

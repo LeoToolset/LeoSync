@@ -64,9 +64,12 @@ data class RemoteEntry(val name: String, val size: Long, val isDirectory: Boolea
  */
 internal fun smbConfigFor(
     encryption: SmbEncryption, timeoutSec: Long, soTimeoutSec: Long? = null, multiProtocol: Boolean = false,
-    signingRequired: Boolean = false,
+    signingRequired: Boolean = false, gate: PcGateSlot = PcGateSlot(),
 ): SmbConfig {
     val b = SmbConfig.builder().withTimeout(timeoutSec, TimeUnit.SECONDS)
+    // Einziger Anmeldeweg mit Prüfpunkt (SYNC-20261126-627); ohne Prüfpunkt im [gate] entsteht nie eine Anmeldeantwort
+    b.withAuthenticators(listOf<com.hierynomus.protocol.commons.Factory.Named<com.hierynomus.smbj.auth.Authenticator>>(
+        GatedNtlmAuthenticator.Provider(gate)))
     if (signingRequired) b.withSigningRequired(true)
     if (soTimeoutSec != null) b.withSoTimeout(soTimeoutSec, TimeUnit.SECONDS)
     if (multiProtocol) b.withMultiProtocolNegotiate(true)
@@ -79,6 +82,18 @@ internal fun smbConfigFor(
         }
     }
     return b.build()
+}
+
+/**
+ * Abfrage eines Laufwerks-Kennzeichens (SYNC-20261126-644): «nicht lesbar» (null) nur bei einer Antwort des Servers ohne
+ * brauchbaren Wert (nicht unterstützt, Zugriff verweigert, unlesbar). Netz- und Verbindungsfehler gehen nach aussen, sonst
+ * liefe der Weg ungeprüft weiter.
+ */
+internal fun <T> volumeQuery(read: () -> T?): T? = try {
+    read()
+} catch (e: Exception) {
+    if (com.sync2pc.app.sync.isNetworkError(e)) throw e
+    null
 }
 
 /** Verschlüsselt die angemeldete Sitzung tatsächlich? (SMB 3.x, Ver- und Entschlüsselungsschlüssel, smbj verschlüsselt Pakete) */
@@ -115,6 +130,8 @@ data class SmbTestResult(
     val cipher: String?,
     val serverEncryption: Boolean,
     val setting: SmbEncryption,
+    /** Das Profil schreibt auf den PC, im Zielordner fehlt aber das Schreibrecht (SYNC-20261127-649); [message] ist dann der Hinweis */
+    val noWritePermission: Boolean = false,
 )
 
 /** Nur Ordnerlisten des Share (für [com.sync2pc.app.sync.TargetResolver]; in Tests durch ein Fake ersetzbar). */
@@ -202,6 +219,8 @@ class SmbSession private constructor(
             private val guard: SessionGuard? = null,
             /** LeoSync verlangt in diesem Versuch die Signierung (Merker oder SYNC-20261122-558: Benutzername vorhanden, nicht im Rückfall) */
             private val requireSigning: Boolean = false,
+            /** Prüfpunkt der Konfiguration dieser Verbindung */
+            private val gateSlot: PcGateSlot,
         ) : PcLink<Session> {
             override fun serverGuid(): String? = connection.getConnectionContext().getServerGuid()?.toString()
             // smbj 0.14.0: Dialekt SMB 3.x und ConnectionContext.supportsEncryption() (3.1.1: Verfahren ausgehandelt;
@@ -210,7 +229,17 @@ class SmbSession private constructor(
                 val cc = connection.getConnectionContext()
                 cc.negotiatedProtocol.dialect.isSmb3x && cc.supportsEncryption()
             } catch (e: Exception) { false }
-            override fun authenticate(): Session {
+            override fun queryNames(gate: PcNameGate) {
+                gateSlot.gate = gate
+                try {
+                    // Anonymer Kontext: nur die erste Nachricht (ohne Benutzer-, Domänen- und Gerätenamen); der Prüfpunkt
+                    // bricht nach der Challenge ab
+                    connection.authenticate(AuthenticationContext("", CharArray(0), null)).close()
+                } finally {
+                    gateSlot.gate = null
+                }
+            }
+            override fun authenticate(gate: PcNameGate): Session {
                 // Nie mit leerem Passwort anmelden, wenn das gespeicherte nicht lesbar ist (R-SMB5, -334): Fehlanmeldungen können am
                 // PC eine Kontosperre auslösen
                 val password = when (val r = CredentialCrypto.decryptResult(profile.smbPasswordEnc)) {
@@ -220,11 +249,13 @@ class SmbSession private constructor(
                 }
                 val remembered = SigningStatus.required(profile)
                 val signingExpected = remembered || requireSigning
+                gateSlot.gate = gate
                 val session = try {
                     connection.authenticate(AuthenticationContext(
                         profile.smbUser, password.toCharArray(), profile.smbDomain.ifBlank { null },
                     ))
                 } catch (e: Exception) {
+                    if (gate.rejected) throw e // Abbruch durch den Prüfpunkt: keine Signier- oder Gastprüfung
                     val chain = generateSequence<Throwable>(e) { t -> t.cause?.takeIf { it !== t } }.take(9).toList()
                     // Gastsitzung bei Signierpflicht gehört zur Gast-Ablehnung, nicht zur Signier-Karte (SYNC-20261115-371)
                     if (chain.any { it is com.hierynomus.smbj.session.SMB2GuestSigningRequiredException }) throw SmbGuestSessionException()
@@ -236,6 +267,9 @@ class SmbSession private constructor(
                         chain.any { SIGNING_WORD.containsMatchIn(it.message.orEmpty()) })
                         throw if (remembered) SmbSigningRejectedException(e) else SmbSigningUnsupportedException(e)
                     throw e
+                } finally {
+                    // Der Authenticator hält den Prüfpunkt selbst; jede spätere (verschachtelte) Anmeldung findet keinen und sendet nichts
+                    gateSlot.gate = null
                 }
                 // Gast- und anonyme Sitzungen ablehnen, wenn ein Benutzer konfiguriert ist (-334 Punkt 6): ein falsches Passwort
                 // wird von manchen Servern still zur Gastsitzung, ein gefälschter Server könnte jede Anmeldung so annehmen
@@ -257,6 +291,13 @@ class SmbSession private constructor(
                 return session
             }
             override fun sessionEncrypted(session: Session): Boolean = smbSessionEncrypted(session)
+            override fun signingRequested(): Boolean = requireSigning || SigningStatus.required(profile)
+            // Das Signatur-Flag der Anmeldeantwort allein ist kein Beweis: mit Signierpflicht prüft smbj danach die Signatur der
+            // TREE_CONNECT-Antwort, und [PcLogin.commit] läuft erst nach dem TREE_CONNECT (SYNC-20261126-639 B2)
+            // Ohne Antwortprüfung ([SessionGuard]) wäre auch «verschlüsselt» unbewiesen: smbj nähme Klartext an
+            override fun sessionSecured(session: Session): Boolean = try {
+                guard != null && (smbSessionEncrypted(session) || (guard.setupResponseSigned == true && session.isSigningRequired))
+            } catch (e: Exception) { false }
             override fun close() {
                 try { connection.close() } catch (ignored: Exception) {}
                 try { client.close() } catch (ignored: Exception) {}
@@ -266,10 +307,12 @@ class SmbSession private constructor(
         }
 
         private class SmbTransport(
-            private val config: SmbConfig, private val profile: Profile, private val requireSigning: Boolean = false,
+            /** Baut die Konfiguration zum Prüfpunkt der Verbindung: so hat jede Verbindung ihren eigenen */
+            private val config: (PcGateSlot) -> SmbConfig, private val profile: Profile, private val requireSigning: Boolean = false,
         ) : PcTransport<Session> {
             override fun connect(host: String): PcLink<Session> {
-                val client = SMBClient(config)
+                val gateSlot = PcGateSlot()
+                val client = SMBClient(config(gateSlot))
                 return try {
                     val connection = client.connect(host)
                     // Antwortprüfung hinter dem Compound-Handler, bei allen Stufen (auch «Aus»: der Server kann Signierung verlangen)
@@ -280,7 +323,7 @@ class SmbSession private constructor(
                         if (profile.encryption() == SmbEncryption.REQUIRED) throw SmbEncryptionUnavailableException(host)
                         throw SmbSigningRejectedException()
                     }
-                    SmbLink(client, connection, profile, guard, requireSigning)
+                    SmbLink(client, connection, profile, guard, requireSigning, gateSlot)
                 } catch (e: Exception) {
                     try { client.close() } catch (ignored: Exception) {}
                     // «Erforderlich» schränkt die Dialekte auf SMB 3.x ein: lehnt der Server die Aushandlung ab
@@ -319,9 +362,9 @@ class SmbSession private constructor(
                 .sortedBy { it.lowercase() }
 
         private fun connectChecked(
-            profile: Profile, host: String, config: SmbConfig, access: PcAccess,
+            profile: Profile, host: String, config: (PcGateSlot) -> SmbConfig, access: PcAccess,
             learn: Boolean, learnNetOk: Boolean,
-            onChangedGuid: ((host: String, oldGuid: String, newGuid: String) -> Boolean)?,
+            onChangedGuid: PcTrustAsk?,
             authenticate: Boolean, seen: PcSeen? = null, requireSigning: Boolean = false,
         ): PcChecked<Session> = PcLogin.connect(
             profile, host, SmbTransport(config, profile, requireSigning), pcStore, access, learn, learnNetOk, onChangedGuid, authenticate, seen, loginPause,
@@ -336,7 +379,7 @@ class SmbSession private constructor(
         fun open(
             profile: Profile,
             access: PcAccess = PcAccess.AUTO,
-            onChangedGuid: ((host: String, oldGuid: String, newGuid: String) -> Boolean)? = null,
+            onChangedGuid: PcTrustAsk? = null,
             learn: Boolean = false,
             learnNetOk: Boolean = true,
             quick: Boolean = false,
@@ -347,10 +390,8 @@ class SmbSession private constructor(
             val requested = remembered || SigningPolicy.requireSigning(profile.smbUser)
             var fellBack = false
             // Review 558: eine im Profil-Editor bestätigte geänderte PC-Kennung nicht im zweiten Versuch erneut erfragen
-            val answers = HashMap<String, Boolean>()
-            val ask: ((String, String, String) -> Boolean)? = onChangedGuid?.let { f ->
-                { h: String, o: String, n: String -> answers.getOrPut("$h|$o|$n") { f(h, o, n) } }
-            }
+            // SYNC-20261127-659: Im Rückfall hat der erste Versuch die Anmeldung schon gesendet; die Rückfrage erfährt das
+            val ask = onChangedGuid?.let { f -> PcLogin.askOnce(f) { fellBack } }
             val s = SigningPolicy.openWithFallback(remembered, requested,
                 attempt = { require -> openOnce(profile, access, ask, learn, learnNetOk, quick, require) },
                 onFallback = { fellBack = true })
@@ -360,13 +401,15 @@ class SmbSession private constructor(
 
         private fun openOnce(
             profile: Profile, access: PcAccess,
-            onChangedGuid: ((host: String, oldGuid: String, newGuid: String) -> Boolean)?,
+            onChangedGuid: PcTrustAsk?,
             learn: Boolean, learnNetOk: Boolean, quick: Boolean, signing: Boolean,
         ): SmbSession {
             val target = targetOf(profile)
                 ?: throw IllegalArgumentException(com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.smb_err_path, profile.smbPath))
-            val config = if (quick) smbConfigFor(profile.encryption(), 30, 30, multiProtocol = true, signingRequired = signing)
-                else smbConfigFor(profile.encryption(), 60, 90, multiProtocol = true, signingRequired = signing)
+            val config = { gate: PcGateSlot ->
+                if (quick) smbConfigFor(profile.encryption(), 30, 30, multiProtocol = true, signingRequired = signing, gate = gate)
+                else smbConfigFor(profile.encryption(), 60, 90, multiProtocol = true, signingRequired = signing, gate = gate)
+            }
             val c = connectChecked(profile, target.host, config, access, learn, learnNetOk, onChangedGuid, authenticate = true, requireSigning = signing)
             try {
                 val link = c.link as SmbLink
@@ -395,22 +438,31 @@ class SmbSession private constructor(
         fun checkPc(profile: Profile, access: PcAccess = PcAccess.AUTO, seen: PcSeen? = null): PcDecision {
             val host = SmbTarget.hostOf(profile.smbPath)
                 ?: throw IllegalArgumentException(com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.smb_err_path, profile.smbPath))
-            val config = smbConfigFor(profile.encryption(), 30, signingRequired = SigningStatus.required(profile))
+            val signing = SigningStatus.required(profile)
+            val config = { gate: PcGateSlot -> smbConfigFor(profile.encryption(), 30, signingRequired = signing, gate = gate) }
             return connectChecked(profile, host, config, access, false, true, null, authenticate = false, seen = seen).decision
         }
 
-        /** Ergebnis von [probePc]: ausgehandelt; [guid] = normalisierte PC-Kennung (null = nicht lesbar) */
-        class PcProbe(val guid: String?)
+        /**
+         * Ergebnis von [probePc]: ausgehandelt; [guid] = normalisierte PC-Kennung (null = nicht lesbar), [names] = Rechnernamen
+         * (null = nicht lesbar), [windows] = die Challenge meldet Windows
+         */
+        class PcProbe(val guid: String?, val names: com.sync2pc.app.sync.PcNames? = null, val windows: Boolean = false)
 
         /**
-         * PC-Suche (SYNC-20261125-580): nur aushandeln und die PC-Kennung lesen, ohne Profil und ohne Anmeldung (es werden nie Zugangsdaten
-         * gesendet). null = kein SMB2/3-Gerät oder Fehler. Kurze Zeitlimits.
+         * PC-Suche (SYNC-20261125-580): aushandeln, PC-Kennung lesen und, mit [withNames], die Rechnernamen über den ersten
+         * Anmeldeschritt erfragen (SYNC-20261126-627). Ohne Profil; es werden nie Zugangsdaten gesendet. null = kein SMB2/3-Gerät
+         * oder Fehler. Kurze Zeitlimits.
          */
-        fun probePc(host: String): PcProbe? = try {
-            val link = SmbTransport(smbConfigFor(SmbEncryption.OFF, 4, 4), Profile()).connect(host)
-            try { PcProbe(com.sync2pc.app.sync.PcIdentity.normalize(try { link.serverGuid() } catch (e: Exception) { null })) } finally { link.close() }
+        fun probePc(host: String, withNames: Boolean = false): PcProbe? = try {
+            val link = SmbTransport({ gate -> smbConfigFor(SmbEncryption.OFF, 4, 4, gate = gate) }, Profile()).connect(host)
+            try {
+                val guid = com.sync2pc.app.sync.PcIdentity.normalize(try { link.serverGuid() } catch (e: Exception) { null })
+                val gate = PcNameGate { false }
+                if (withNames) try { link.queryNames(gate) } catch (ignored: Exception) { /* der Prüfpunkt bricht immer ab */ }
+                PcProbe(guid, gate.seen, gate.windows)
+            } finally { link.close() }
         } catch (e: Exception) { null }
-
         /**
          * Freigaben des PCs auflisten (0.11.0, über den Windows-Dienst "srvsvc", Bibliothek dcerpc).
          * Nur normale Datei-Freigaben, keine versteckten/administrativen ("C$", "IPC$" …).
@@ -419,23 +471,25 @@ class SmbSession private constructor(
         fun listShares(
             profile: Profile,
             access: PcAccess = PcAccess.AUTO,
-            onChangedGuid: ((host: String, oldGuid: String, newGuid: String) -> Boolean)? = null,
+            onChangedGuid: PcTrustAsk? = null,
             learnNetOk: Boolean = true,
         ): List<String> {
             val host = SmbTarget.hostOf(profile.smbPath)
                 ?: throw IllegalArgumentException(com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.smb_err_path, profile.smbPath))
             // SYNC-20261122-558: wie open(): Signierung verlangen, ohne Merker ein Rückfall
             val remembered = SigningStatus.required(profile)
+            var fellBack = false
+            val ask = onChangedGuid?.let { f -> PcLogin.askOnce(f) { fellBack } }
             return SigningPolicy.openWithFallback(remembered, remembered || SigningPolicy.requireSigning(profile.smbUser),
-                attempt = { require -> listSharesOnce(profile, host, access, onChangedGuid, learnNetOk, require) },
-                onFallback = {})
+                attempt = { require -> listSharesOnce(profile, host, access, ask, learnNetOk, require) },
+                onFallback = { fellBack = true })
         }
 
         private fun listSharesOnce(
             profile: Profile, host: String, access: PcAccess,
-            onChangedGuid: ((host: String, oldGuid: String, newGuid: String) -> Boolean)?, learnNetOk: Boolean, signing: Boolean,
+            onChangedGuid: PcTrustAsk?, learnNetOk: Boolean, signing: Boolean,
         ): List<String> {
-            val config = smbConfigFor(profile.encryption(), 30, signingRequired = signing)
+            val config = { gate: PcGateSlot -> smbConfigFor(profile.encryption(), 30, signingRequired = signing, gate = gate) }
             val c = connectChecked(profile, host, config, access, false, learnNetOk, onChangedGuid, authenticate = true, requireSigning = signing)
             try {
                 val transport = com.rapid7.client.dcerpc.transport.SMBTransportFactories.SRVSVC.getTransport(c.session!!)
@@ -464,7 +518,7 @@ class SmbSession private constructor(
         fun test(
             profile: Profile,
             learnNetOk: Boolean = true,
-            onChangedGuid: ((host: String, oldGuid: String, newGuid: String) -> Boolean)? = null,
+            onChangedGuid: PcTrustAsk? = null,
         ): String = testDetailed(profile, learnNetOk, onChangedGuid).message
 
         /**
@@ -475,16 +529,21 @@ class SmbSession private constructor(
         fun testDetailed(
             profile: Profile,
             learnNetOk: Boolean = true,
-            onChangedGuid: ((host: String, oldGuid: String, newGuid: String) -> Boolean)? = null,
+            onChangedGuid: PcTrustAsk? = null,
         ): SmbTestResult = open(profile, PcAccess.SETUP, onChangedGuid, learn = true, learnNetOk = learnNetOk).use { s ->
             val base = s.target.basePath
             val missing = base.isNotEmpty() && !s.share.folderExists(base)
+            val shown = "${s.target.host}\\${s.target.share}" + (if (base.isNotEmpty()) "\\$base" else "")
+            // SYNC-20261127-649: nur wenn das Profil auf den PC schreibt; ohne Testdatei, eine unklare Prüfung ändert nichts
+            val noWrite = !missing && profile.dir() != com.sync2pc.app.data.SyncDirection.DOWNLOAD &&
+                (try { s.canWriteBase() } catch (e: Exception) { null }) == false
             val message = if (missing)
                 com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.smb_test_missing_folder, base)
             else {
-                val n = s.listDir(base).size
-                com.sync2pc.app.l10n.plural(com.sync2pc.app.R.plurals.smb_test_ok, n,
-                    "${s.target.host}\\${s.target.share}" + (if (base.isNotEmpty()) "\\$base" else ""), n)
+                // Systemordner des NAS bzw. von Windows nicht mitzählen (SYNC-20261127-678)
+                val n = s.listDir(base).count { !(it.isDirectory && com.sync2pc.app.mirror.NasSystemDirs.isSystemDir(it.name)) }
+                if (noWrite) com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.smb_test_no_write, shown)
+                else com.sync2pc.app.l10n.plural(com.sync2pc.app.R.plurals.smb_test_ok, n, shown, n)
             }
             val cc = try { s.connection.getConnectionContext() } catch (e: Exception) { null }
             val dialect = try { cc?.negotiatedProtocol?.dialect } catch (e: Exception) { null }
@@ -498,6 +557,7 @@ class SmbSession private constructor(
                 cipher = if (encrypted) try { cc?.cipherId?.name } catch (e: Exception) { null } else null,
                 serverEncryption = try { dialect?.isSmb3x == true && cc?.supportsEncryption() == true } catch (e: Exception) { false },
                 setting = profile.encryption(),
+                noWritePermission = noWrite,
             )
         }
     }
@@ -529,28 +589,17 @@ class SmbSession private constructor(
      * Alle Dateien unterhalb von [basePath] (rekursiv), Schlüssel = relativer Pfad mit "/".
      * [skipDir] erhält den relativen Ordnerpfad und kann ganze Zweige auslassen.
      */
-    override fun listRecursive(basePath: String, skipDir: (String) -> Boolean): Map<String, RemoteEntry> {
-        val out = LinkedHashMap<String, RemoteEntry>()
-        fun walk(rel: String) {
-            val full = if (rel.isEmpty()) basePath else (if (basePath.isEmpty()) rel.replace('/', '\\') else basePath + "\\" + rel.replace('/', '\\'))
-            for (e in listDir(full)) {
-                val childRel = if (rel.isEmpty()) e.name else "$rel/${e.name}"
-                if (e.isDirectory) { if (!skipDir(childRel)) walk(childRel) }
-                else out[childRel] = e
-            }
-        }
-        walk("")
-        return out
-    }
+    override fun listRecursive(basePath: String, skipDir: (String) -> Boolean): Map<String, RemoteEntry> =
+        walkRemote(basePath, skipDir, ::listDir)
 
     /**
      * Kennzeichen des Laufwerks hinter der Freigabe (B12, SYNC-20261114-341, Variante B): Erstellungszeit des Freigabe-Stamms in
      * Sekunden (altes Kennzeichen, bleibt bestehen). Null = keine Aussage (Abfrage scheitert, Wert fehlt oder
      * unsinnig): dann nie blockieren und nichts merken. Kein Schutz gegen gezielte Angreifer (faelschbar).
      */
-    fun volumeStamp(): Long? = try {
+    fun volumeStamp(): Long? = volumeQuery {
         com.sync2pc.app.mirror.VolumeStamp.fromMillis(share.getFileInformation("").basicInformation.creationTime?.toEpochMillis())
-    } catch (e: Exception) { null }
+    }
 
     /**
      * Zweites Kennzeichen (SYNC-20261120-522): Seriennummer und Erstellungszeit des Datenträgers (FileFsVolumeInformation), abgefragt am
@@ -559,9 +608,15 @@ class SmbSession private constructor(
      * («b:» Basisordner, «r:» Stamm; SYNC-20261120-531): Manche Server liefern die Erstellungszeit des abgefragten Verzeichnisses, dann
      * unterscheiden sich Stamm und Basisordner, ohne dass das Laufwerk gewechselt hat (Basisordner entsteht erst im ersten Lauf).
      */
-    fun volumeId(): String? = try {
+    fun volumeId(): String? = volumeQuery {
         val base = path()
-        val dir = if (base.isNotEmpty() && share.folderExists(base)) base else ""
+        queryVolumeId(if (base.isNotEmpty() && share.folderExists(base)) base else "")
+    }
+
+    /** Dieselbe Kennung am Freigabe-Stamm («r:», SYNC-20261126-644) */
+    fun rootVolumeId(): String? = volumeQuery { queryVolumeId("") }
+
+    private fun queryVolumeId(dir: String): String? {
         val info = share.openDirectory(
             dir, EnumSet.of(AccessMask.FILE_READ_ATTRIBUTES), null, SMB2ShareAccess.ALL, SMB2CreateDisposition.FILE_OPEN, null
         ).use { d ->
@@ -573,9 +628,34 @@ class SmbSession private constructor(
                 com.hierynomus.protocol.commons.buffer.Buffer.PlainBuffer(out, com.hierynomus.protocol.commons.buffer.Endian.LE)
             )
         }
-        com.sync2pc.app.mirror.VolumeStamp.volumeId(info.volumeSerialNumber, info.volumeCreationTime?.toEpochMillis())
+        return com.sync2pc.app.mirror.VolumeStamp.volumeId(info.volumeSerialNumber, info.volumeCreationTime?.toEpochMillis())
             ?.let { com.sync2pc.app.mirror.VolumeStamp.withLevel(it, fromBase = dir.isNotEmpty()) }
-    } catch (e: Exception) { null }
+    }
+
+    /**
+     * Darf dieses Konto im Zielordner des Profils schreiben (SYNC-20261127-649)? Ohne etwas anzulegen: Der Ordner wird nur
+     * mit angefordertem Schreibrecht geöffnet (FILE_OPEN legt nie an), der Server prüft die Rechte dabei. Existiert der
+     * Zielordner noch nicht, zählt im nächsten vorhandenen Elternordner das Recht, Unterordner anzulegen. true = vorhanden,
+     * false = fehlt, null = keine Aussage. Netzfehler werden geworfen.
+     */
+    fun canWriteBase(): Boolean? {
+        var dir = path()
+        while (dir.isNotEmpty() && !share.folderExists(dir)) dir = dir.substringBeforeLast('\\', "")
+        if (dir != path()) return mayOpenWith(dir, AccessMask.FILE_ADD_SUBDIRECTORY)
+        val files = mayOpenWith(dir, AccessMask.FILE_ADD_FILE)
+        if (files != false) return files
+        // «Keine Dateien, aber Ordner anlegen» (z. B. Rechte erst in den Unterordnern): keine Aussage, nie anhalten
+        return if (mayOpenWith(dir, AccessMask.FILE_ADD_SUBDIRECTORY) == false) false else null
+    }
+
+    /** Ordner mit angefordertem Recht [right] öffnen (FILE_OPEN legt nie an); true erteilt, false abgewiesen, null unklar */
+    private fun mayOpenWith(dir: String, right: AccessMask): Boolean? = try {
+        share.openDirectory(dir, EnumSet.of(right), null, SMB2ShareAccess.ALL, SMB2CreateDisposition.FILE_OPEN, null).use { true }
+    } catch (e: SMBApiException) {
+        if (com.sync2pc.app.sync.isWriteDenied(e)) false
+        else if (com.sync2pc.app.sync.isNetworkError(e)) throw e
+        else null
+    }
 
     /** Grösse und Änderungszeit einer Datei, null wenn nicht vorhanden */
     override fun stat(path: String): RemoteEntry? {

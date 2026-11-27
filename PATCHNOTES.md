@@ -2,6 +2,124 @@
 
 Versionierung: Beta `0.1.x` (nur Fehlerbehebungen). Neue Funktionen eröffnen `0.2.x`, `0.3.x` usw. bis zur Freigabe von `1.0.0`. Bis 0.0.13: `0.0.x`. Neueste Version oben.
 
+## 0.29.11 (2026-11-27)
+
+### Behoben
+- «Neuer Ordner» in der PC-Ordnerauswahl weist die Namen der Systemordner und der App-eigenen Ordner mit einer Meldung ab, statt ohne Hinweis in den vorhandenen, ausgeblendeten Ordner zu wechseln.
+
+## 0.29.10 (2026-11-27)
+
+### Geändert
+- Die Meldung zu einem gesperrten Ordner auf dem PC nennt den Weg: Ordner-Eigenschaften → «Sicherheit».
+- Die PC-Ordnerauswahl blendet die Systemordner von NAS und Windows auch in Unterordnern der Freigabe aus.
+- «Diesen Ordner verwenden» ist erst aktiv, wenn der Ordner erfolgreich geladen ist.
+
+### Behoben
+- Lässt sich ein Ordner in der PC-Ordnerauswahl nicht öffnen, führt der Eintrag «⬆ ..» zurück zur übergeordneten Ebene.
+
+## 0.29.9 (2026-11-27)
+
+### Geändert
+- Papierkorb- und Systemordner von NAS und Windows werden nicht mehr synchronisiert. Ein eigener Ordner mit einem dieser Namen an der betreffenden Stelle wird damit ebenfalls ausgelassen; bereits übertragene Dateien bleiben.
+
+### Behoben
+- Ein gesperrter NAS-Papierkorb aus dieser Liste bricht Simulation und Synchronisierung nicht mehr ab.
+- Ist ein anderer Ordner auf dem PC gesperrt, nennt die Meldung den Ordner.
+
+## 0.29.8 (2026-11-27)
+
+### Behoben
+- Im Verlauf steht unter Meldungen zu einem anderen oder nicht erkannten PC kein Rat mehr, erneut zu synchronisieren; die Meldung nennt den nächsten Schritt selbst.
+
+## 0.29.7 (2026-11-27)
+
+### Geändert
+- Fragt **Verbindung testen** nach einem anderen PC, obwohl die Anmeldung schon gesendet wurde, sagt der Dialog das jetzt und rät bei Unsicherheit, das Passwort des Windows-Benutzers zu ändern.
+- Die Warnung bei fehlendem Schreibrecht hat ein Warnzeichen und einen eigenen Hilfetext ohne Wiederholung. Die Meldung beim Freigeben von Speicher zu einem ungeschützt antwortenden anderen PC nennt den nächsten Schritt.
+
+### Behoben
+- Die Verlaufszeile **Lauf fehlgeschlagen** erscheint nach einem Sprachwechsel vollständig in der gewählten Sprache (gilt für neue Einträge).
+
+## 0.29.6 (2026-11-27)
+
+### Behoben
+- Hält die Synchronisierung wegen fehlendem Schreibrecht an, werden laufende Übertragungen zu Ende geführt; dadurch fehlt danach keine Datei auf dem Handy.
+- Bei **Beide behalten** behält die Datei auf dem Handy ihren Namen, wenn der PC den Upload ablehnt. Gelingt das nicht, steht es im Verlauf.
+
+## 0.29.5 (2026-11-27)
+
+### Geändert
+- Fehlt LeoSync im Zielordner auf dem PC das Schreibrecht, warnt **Verbindung testen** (ohne eine Testdatei anzulegen), und die Synchronisierung hält mit einer einzigen Meldung an, statt jede Datei einzeln als Fehler zu melden. Dadurch wird nichts gelöscht. Sind nur einzelne Unterordner oder Dateien gesperrt, läuft sie wie bisher weiter.
+- Zwei Hinweistexte zu **Ordner ist richtig, weiter** und **Anderes Laufwerk** sind verständlicher.
+
+### Behoben
+- Die Karte **PC-Ordner nicht gefunden** erscheint auch nach der Löschbestätigung sofort, nicht erst nach einem Neustart der App.
+- War die Anmeldung schon gesendet, bevor LeoSync die Verbindung zu einem anderen PC als ungeschützt verworfen hat, sagt die Meldung das jetzt.
+
+## 0.29.4 (2026-11-27)
+
+### Geändert
+- Ist das Laufwerk mit dem Zielordner nicht angeschlossen, sichert ein Fotoprofil nicht mehr an einem anderen Ort: Fehlt der PC-Ordner oder ist er leer, obwohl schon gesichert wurde, hält das Profil an und fragt nach. **Ordner ist richtig, weiter** gilt, wenn du die Fotos am PC selbst weggeräumt hast.
+
+### Behoben
+- Ein anderes Laufwerk wird jetzt auch erkannt, wenn dort der Zielordner fehlt.
+- Bricht die Verbindung während dieser Prüfung ab, wird das als Verbindungsfehler behandelt und später wiederholt.
+
+## 0.29.3 (2026-11-26)
+
+### Intern
+- Testschalter, mit dem sich ein Debug-Stand für Android 17 (targetSdk 37) bauen lässt. Für Benutzer ändert sich nichts.
+
+## 0.29.2 (2026-11-26)
+
+### Geändert
+- Nach einem Neustart wird nur noch ein Windows-PC ohne Rückfrage erkannt, und nur bei einer signierten oder verschlüsselten Verbindung. Bei NAS und anderen Geräten mit neuer Kennung erscheint wieder «Anderer PC».
+- Die Warnung «Anderes Laufwerk» gilt neu auch für Fotoprofile sowie für «Speicher freigeben», das Löschen gesicherter Originale und den Papierkorb auf dem PC. Solange du nicht entschieden hast, wird nichts übertragen oder gelöscht.
+- «Ist das richtige Laufwerk – weiter» gilt nur für das Laufwerk, das beim Anhalten erkannt wurde.
+
+## 0.29.1 (2026-11-26)
+
+### Behoben
+- Bei langen Profilnamen und grosser Schrift bleibt im Hinweis zu nicht gesicherten Profilen jetzt immer sichtbar, wie viele weitere es sind.
+
+## 0.29.0 (2026-11-26)
+
+### Geändert
+- **PC-Erkennung:** LeoSync erkennt den PC zusätzlich am Rechnernamen. Ändert sich nur die PC-Kennung (Windows kann sie bei einem Neustart neu erzeugen), läuft die Synchronisierung ohne erneute Rückfrage weiter, sofern der Name schon gespeichert ist.
+- **PC neu suchen** erkennt den PC auch an seinem Rechnernamen; übernommen wird die neue Adresse weiterhin nur mit **Übernehmen**.
+
+## 0.28.1 (2026-11-26)
+
+### Geändert
+- Die Animation in der Fortschritts-Benachrichtigung braucht weniger Speicher, damit Android sie auch künftig anzeigt.
+
+## 0.28.0 (2026-11-26)
+
+### Geändert
+- **«Letzte Synchronisierung»** zeigt den Umfang: «Alle», «X von Y» oder den Profilnamen. Wurde nicht alles gesichert, nennt eine Zeile darunter die fehlenden Profile.
+- Jede Profilkarte zeigt **«Zuletzt gesichert»**. Beide Angaben bleiben nach **Verlauf löschen** und nach der Bereinigung alter Läufe erhalten.
+- Als gesichert gilt ein Profil nur ohne Fehler und ohne nachfolgende oder wartende Dateien; auch ein Lauf, bei dem nichts zu übertragen war, zählt.
+- Deaktivierte Profile zeigen auf der Kachel kein PC- und kein Verschlüsselungssymbol mehr.
+
+## 0.27.3 (2026-11-26)
+
+### Behoben
+- **PC neu suchen:** Werden mehrere betroffene PCs nacheinander übernommen, verschwinden Wartezustand und Überspring-Grund nach der letzten Übernahme.
+
+## 0.27.2 (2026-11-26)
+
+### Behoben
+- Nach **PC neu suchen** und **Übernehmen** verschwinden die veralteten Meldungen «PC nicht erreichbar» und «PC nicht erkannt» der geänderten Profile sofort, ebenso Wartezustand und Überspring-Grund der Statuskarte, sofern sie nur diese Profile betreffen. Es startet keine Synchronisierung; die Karte zeigt bis zum nächsten Lauf «Bereit» statt «Alles gesichert».
+- **Deutsch:** Der Titel des Hintergrund-Tipps heisst «Im Hintergrund zuverlässig sichern» (kein Umbruch mitten im Wort bei grosser Schrift).
+
+### Geändert
+- **Statistik ohne Fotoprofil:** Der Hinweis erklärt, dass nur Fotos und Videos aus Fotoprofilen zählen.
+
+## 0.27.1 (2026-11-26)
+
+### Intern
+- Die Bedienelemente haben feste Kennungen für die automatisierte Navigation bei Prüfungen. Keine sichtbare Änderung.
+
 ## 0.27.0 (2026-11-26)
 
 ### Neu

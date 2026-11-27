@@ -24,6 +24,9 @@
     <string name="prot_vol_confirm_title">Mit diesem Laufwerk weiter?</string>
     <string name="prot_vol_confirm_text">LeoSync merkt sich das neue Laufwerk und prüft danach den PC-Ordner per Stichprobe. Fahre nur fort, wenn du den Wechsel selbst veranlasst hast.</string>
     <string name="prot_vol_confirm_ok">Mit diesem Laufwerk fortfahren</string>
+    <string name="prot_vol_confirm_text_photos">LeoSync merkt sich das neue Laufwerk. Bereits gesicherte Fotos werden nicht alle noch einmal übertragen. Ausnahme: Fotos, die vom Handy gelöscht werden sollen und auf dem Laufwerk fehlen, überträgt LeoSync erneut. Fahre nur fort, wenn du den Wechsel selbst veranlasst hast.</string>
+    <string name="prot_vol_hint_photos">Ein Original auf dem Handy wird auch danach nur gelöscht, wenn seine Kopie auf dem PC nachweislich vorhanden ist.</string>
+    <string name="vol_stopped">Anderes Laufwerk bei „%1$s“ – angehalten. Entscheide auf der Startseite.</string>
 
     <!-- Google Fotos (einmaliger Hinweis nach dem Fotos-Assistenten) -->
     <string name="prot_gphotos_tip">Tipp: Gib Speicherplatz auf dem Handy erst nach einer Synchronisierung frei, am sichersten mit „Speicher freigeben“ in LeoSync. Es löscht nur Fotos, die nachweislich auf dem PC liegen. Google Fotos kann Originale löschen, bevor sie gesichert sind.</string>
@@ -51,7 +54,7 @@
     <string name="unused_tip_text">Android entzieht Apps, die mehrere Monate nicht geöffnet werden, die Berechtigungen. Dann kann LeoSync deine Fotos nicht mehr lesen. Schalte für LeoSync die Einstellung «App-Aktivität pausieren, wenn nicht genutzt» (bei älteren Versionen «Berechtigungen entfernen, wenn App nicht verwendet wird») aus.</string>
     <string name="unused_tip_btn">Einstellung öffnen</string>
     <string name="setup_battery_help">Damit LeoSync im Hintergrund zuverlässig läuft.</string>
-    <string name="battery_tip_title">Zuverlässige Hintergrund-Synchronisierung</string>
+    <string name="battery_tip_title">Im Hintergrund zuverlässig sichern</string>
     <string name="battery_tip_text">Ohne die Akku-Ausnahme kann Android automatische Synchronisierungen verzögern oder auslassen.</string>
     <string name="battery_tip_reason">Eine Synchronisierung musste ohne Vordergrund laufen.</string>
     <string name="battery_tip_later">Nicht jetzt</string>

@@ -10,7 +10,7 @@ Du bist Spezialist für die Synchronisationsengine von LeoSync (Repo/Paket: Sync
 
 ## Wissensbasis (nur gezielt laden)
 - Primär: `docs/SYNC-ENGINE.md` (sehr gross: erst per Grep die Überschriften/Abschnitte finden, nur relevante Abschnitte lesen).
-- Ergänzend: `docs/ARCHITECTURE.md`, `docs/DECISIONS.md` (per Grep nach DEC-ID/Stichwort suchen, nie komplett lesen).
+- Ergänzend: `docs/ARCHITECTURE.md`, `docs/DECISIONS.md` (über `python tools\decisions.py suchen|zeigen`, nie komplett lesen).
 - `docs/DATA-MODEL.md` nur bei Datenbankbezug.
 - Der Quellcode ist massgeblich; bei Widerspruch zur Doku den Code melden.
 

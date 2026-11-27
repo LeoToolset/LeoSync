@@ -96,6 +96,16 @@ import com.sync2pc.app.mirror.MirrorGuard
 import com.sync2pc.app.mirror.PurgeStore
 import com.sync2pc.app.mirror.RestoreFailures
 import com.sync2pc.app.mirror.RestoreManager
+import com.sync2pc.app.sync.LastSync
+import com.sync2pc.app.sync.SyncScope
+import com.sync2pc.app.sync.missingNames
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
+import com.sync2pc.app.sync.fitMissingNames
 import com.sync2pc.app.sync.Notifications
 import com.sync2pc.app.sync.ProblemKind
 import com.sync2pc.app.sync.SyncProgress
@@ -216,8 +226,8 @@ internal fun StatusCard(
     nextPlanned: Long?,
     progress: SyncProgress?,
     lastRun: SyncRun?,
-    /** Letzter fehlerfreier Lauf eines Profils (SYNC-20261111-234); null = noch nie erfolgreich */
-    lastSuccess: SyncRun?,
+    /** Letzter Lauf mit mindestens einem gesicherten Profil (SYNC-20261126-618); null = noch nie */
+    lastSync: LastSync?,
     shareWait: String?,
     skipInfo: String?,
     /** Der Grund stammt von einem manuellen Start (SYNC-20261111-188 B1) */
@@ -304,14 +314,14 @@ internal fun StatusCard(
                 // Pause mit Ende bleibt sichtbar (SYNC-20261112-248): die Überschrift «Pausiert» nennt kein Ende
                 // SYNC-20261115-398: auch die Pause «für immer» (nur manuell) benennen
                 if (userPaused) Hint(if (userPausedUntil == Long.MAX_VALUE) str(R.string.home_manual_only) else str(R.string.home_paused_until, pauseEndText(userPausedUntil)))
-                lastSuccess?.let { Hint(str(R.string.home_last_sync, formatTime(it.finishedAt ?: it.startedAt), it.profileName.trim())) }
+                lastSync?.let { Hint(lastSyncText(it)); LastSyncMissing(it) }
             }
             headline == HomeHeadline.NO_ACTIVE_PROFILE -> Text(str(R.string.home_no_active_detail))
             // R6: Die Überschrift «⏸ Pausiert» steht in der Überschriftszeile, hier nur die Detailzeile
             userPaused && userPausedUntil == Long.MAX_VALUE -> {
                 Text(str(R.string.home_manual_only))
                 Hint(str(R.string.home_manual_only_hint))
-                lastSuccess?.let { Hint(str(R.string.home_last_sync, formatTime(it.finishedAt ?: it.startedAt), it.profileName.trim())) }
+                lastSync?.let { Hint(lastSyncText(it)); LastSyncMissing(it) }
             }
             userPaused -> {
                 Text(str(R.string.home_paused_until, pauseEndText(userPausedUntil)))
@@ -332,22 +342,28 @@ internal fun StatusCard(
                 Hint(str(R.string.home_no_connection_hint))
             }
             isQueued -> Text(waitText)
-            lastRun != null -> {
-                // -234: Zeit der letzten fehlerfreien Synchronisierung, nicht des letzten Versuchs
-                Text(if (lastSuccess != null) str(R.string.home_last_sync, formatTime(lastSuccess.finishedAt ?: lastSuccess.startedAt), lastSuccess.profileName.trim())
-                    else str(R.string.home_no_success_yet))
-                val nothing = lastRun.status == RunStatus.OK && lastRun.uploaded == 0 && lastRun.failed == 0
-                // «Nichts zu tun – alles aktuell» nur, wenn die Überschrift ebenfalls «aktuell» sagt
-                if (headline == HomeHeadline.ERRORS) Hint(str(R.string.home_status_errors_hint))
-                // -177: Ist ein Folgelauf geplant, nennt ihn die Zeile «Nächste Prüfung um …» (keine Zeit im Hinweis);
-                // sonst «… folgen mit der nächsten Prüfung» (kein Zeitversprechen)
-                else if (headline == HomeHeadline.PENDING) Hint(plural(
-                    if (nextPlanned != null) R.plurals.home_pending_hint else R.plurals.home_pending_hint_check,
-                    pendingFiles, pendingFiles))
-                else if (nothing && headline == HomeHeadline.UP_TO_DATE) Hint(str(R.string.home_nothing_to_do))
-                else if (!nothing && !com.sync2pc.app.sync.MediaAccess.runMessageObsolete(
-                        com.sync2pc.app.l10n.Msg.keys(lastRun.messageCode),
-                        if (mediaFull) com.sync2pc.app.sync.MediaAccessLevel.FULL else com.sync2pc.app.sync.MediaAccessLevel.NONE)) Hint(lastRun.messageText())
+            // SYNC-20261126-618: Zeile und Hinweis bleiben auch ohne Läufe im Verlauf («Verlauf leeren»)
+            lastRun != null || lastSync != null -> {
+                // -234: Zeit der letzten erfolgreichen Sicherung, nicht des letzten Versuchs
+                Text(if (lastSync != null) lastSyncText(lastSync) else str(R.string.home_no_success_yet))
+                if (lastSync != null) LastSyncMissing(lastSync)
+                if (lastRun != null) {
+                    val nothing = lastRun.status == RunStatus.OK && lastRun.uploaded == 0 && lastRun.failed == 0
+                    if (headline == HomeHeadline.ERRORS) Hint(str(R.string.home_status_errors_hint))
+                    // -177: Ist ein Folgelauf geplant, nennt ihn die Zeile «Nächste Prüfung um …» (keine Zeit im Hinweis);
+                    // sonst «… folgen mit der nächsten Prüfung» (kein Zeitversprechen)
+                    else if (headline == HomeHeadline.PENDING) Hint(plural(
+                        if (nextPlanned != null) R.plurals.home_pending_hint else R.plurals.home_pending_hint_check,
+                        pendingFiles, pendingFiles))
+                    // «Nichts zu tun – alles aktuell» nur, wenn die Überschrift ebenfalls «aktuell» sagt und beim letzten Lauf
+                    // nichts fehlt (SYNC-20261126-618)
+                    else if (nothing && headline == HomeHeadline.UP_TO_DATE) {
+                        if (lastSync?.missing.isNullOrEmpty()) Hint(str(R.string.home_nothing_to_do))
+                    }
+                    else if (!nothing && !com.sync2pc.app.sync.MediaAccess.runMessageObsolete(
+                            com.sync2pc.app.l10n.Msg.keys(lastRun.messageCode),
+                            if (mediaFull) com.sync2pc.app.sync.MediaAccessLevel.FULL else com.sync2pc.app.sync.MediaAccessLevel.NONE)) Hint(lastRun.messageText())
+                }
             }
             else -> Text(str(R.string.home_no_sync_yet))
         }
@@ -380,6 +396,46 @@ internal fun StatusCard(
             ) { Text(str(R.string.home_sync), maxLines = 1) }
             // "Simulieren" ist seit 0.3.6 pro Profil im Profil-Bildschirm
         }
+    }
+}
+
+/** «Letzte Synchronisierung: Zeit (Umfang)»; ohne bekannten Umfang ohne Klammer (SYNC-20261126-618) */
+private fun lastSyncText(s: LastSync): String {
+    val scope = when (val sc = s.scope) {
+        SyncScope.Unknown -> null
+        SyncScope.All -> str(R.string.home_last_sync_all)
+        is SyncScope.One -> sc.name
+        is SyncScope.Part -> str(R.string.home_last_sync_of, sc.done, sc.total)
+    }
+    return if (scope == null) str(R.string.home_last_sync_plain, formatTime(s.time))
+    else str(R.string.home_last_sync, formatTime(s.time), scope)
+}
+
+/**
+ * Nur wenn nicht alles gesichert wurde: neutraler Hinweis ohne Warnfarbe in höchstens 3 Zeilen. Gekürzt werden die Namen einzeln
+ * nach gemessener Breite (SYNC-20261126-630), nie der Zusatz; der Screenreader liest den ungekürzten Hinweis.
+ */
+@Composable
+private fun LastSyncMissing(s: LastSync) {
+    if (s.missing.isEmpty()) return
+    val shown = s.missing.take(2)
+    val more = missingNames(s.missing).second
+    val compose = { names: List<String> ->
+        val list = names.joinToString(", ")
+        str(R.string.home_last_sync_missing, if (more == 0) list else plural(R.plurals.home_last_sync_missing_more, more, list, more))
+    }
+    val full = compose(shown)
+    val style = MaterialTheme.typography.bodySmall
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val width = constraints.maxWidth
+        val text = remember(full, width, style, measurer) {
+            compose(fitMissingNames(shown) { measurer.measure(compose(it), style, constraints = Constraints(maxWidth = width)).lineCount <= 3 })
+        }
+        Text(
+            text, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.clearAndSetSemantics { this.text = AnnotatedString(full) },
+        )
     }
 }
 
@@ -466,20 +522,27 @@ internal fun ToolCard(t: ToolTile, modifier: Modifier) {
 
 /** Schutzbremse (0.4.1): Ordner-Profil ruht, bis du entscheidest */
 @Composable
-internal fun GuardCard(g: Guard, profileName: String, onChooseFolder: () -> Unit, onChoice: (MirrorGuard.Choice) -> Unit) {
+internal fun GuardCard(
+    g: Guard, profileName: String, photos: Boolean, onChooseFolder: () -> Unit, onChoice: (MirrorGuard.Choice) -> Unit,
+) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            GuardBody(g, profileName, onChooseFolder, onChoice)
+            GuardBody(g, profileName, photos, onChooseFolder, onChoice)
         }
     }
 }
 
 /** Inhalt der Schutzbremse ohne eigene Kartenfläche (in der Sammelkachel, SYNC-20261115-416 C): Titel, Text, Aktionen */
 @Composable
-internal fun GuardBody(g: Guard, profileName: String, onChooseFolder: () -> Unit, onChoice: (MirrorGuard.Choice) -> Unit) {
+internal fun GuardBody(
+    g: Guard, profileName: String,
+    /** Fotoprofil: bei «Anderes Laufwerk» gibt es keine Stichprobe gegen den Sync-Stand, deshalb eigene Texte (SYNC-20261126-639) */
+    photos: Boolean,
+    onChooseFolder: () -> Unit, onChoice: (MirrorGuard.Choice) -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         run {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -494,10 +557,18 @@ internal fun GuardBody(g: Guard, profileName: String, onChooseFolder: () -> Unit
                     OutlinedButton(onClick = { onChoice(MirrorGuard.Choice.ACCEPT_FOLDER) }, modifier = full) {
                         Text(str(R.string.guard_recheck))
                     }
-                    OutlinedButton(onClick = { onChoice(MirrorGuard.Choice.RESET_AS_NEW) }, modifier = full) {
-                        Text(str(R.string.guard_reset))
+                    if (photos) {
+                        // SYNC-20261126-644: kein «Neu anlegen und abgleichen» (kein Abgleich bei Fotoprofilen), der Sync-Stand bleibt
+                        OutlinedButton(onClick = { onChoice(MirrorGuard.Choice.FOLDER_IS_RIGHT) }, modifier = full) {
+                            Text(str(R.string.guard_folder_is_right))
+                        }
+                        Hint(str(R.string.guard_folder_is_right_hint))
+                    } else {
+                        OutlinedButton(onClick = { onChoice(MirrorGuard.Choice.RESET_AS_NEW) }, modifier = full) {
+                            Text(str(R.string.guard_reset))
+                        }
+                        Hint(str(R.string.guard_reset_hint))
                     }
-                    Hint(str(R.string.guard_reset_hint))
                 }
                 GuardKind.MASS_DELETE -> {
                     Button(onClick = { onChoice(MirrorGuard.Choice.KEEP_FILES) }, modifier = full) { Text(str(R.string.guard_keep)) }
@@ -541,11 +612,11 @@ internal fun GuardBody(g: Guard, profileName: String, onChooseFolder: () -> Unit
                     Button(onClick = { stay = true }, modifier = full) { Text(str(R.string.prot_vol_no)) }
                     OutlinedButton(onClick = { confirmVolume = true }, modifier = full) { Text(str(R.string.guard_volume_continue)) }
                     if (stay) Hint(str(R.string.prot_vol_stay))
-                    Hint(str(R.string.guard_volume_hint))
+                    Hint(str(if (photos) R.string.prot_vol_hint_photos else R.string.guard_volume_hint))
                     if (confirmVolume) androidx.compose.material3.AlertDialog(
                         modifier = Modifier.navRoot(), onDismissRequest = { confirmVolume = false },
                         title = { DialogTitleText(str(R.string.prot_vol_confirm_title), Modifier.testTag("nav_laufwerk_bestaetigen_titel")) },
-                        text = { Text(str(R.string.prot_vol_confirm_text)) },
+                        text = { Text(str(if (photos) R.string.prot_vol_confirm_text_photos else R.string.prot_vol_confirm_text)) },
                         confirmButton = {
                             // SYNC-20261115-414: «Abbrechen» gefüllt und zuerst, die riskante Aktion als Textknopf darunter
                             SafeFirstButtons(nav = "laufwerk_bestaetigen", str(R.string.prot_cancel), str(R.string.prot_vol_confirm_ok), { confirmVolume = false }) {
@@ -590,7 +661,7 @@ internal fun ActionCard(title: String, text: String, button: String, onClick: ()
 }
 
 @Composable
-internal fun ProfileCard(p: Profile, awaitingFirstStart: Boolean, problem: ProblemKind? = null, onClick: () -> Unit) {
+internal fun ProfileCard(p: Profile, awaitingFirstStart: Boolean, problem: ProblemKind? = null, lastSecured: Long? = null, onClick: () -> Unit) {
     // 0.11.1 (DEC-072): bei Fotos-Profilen Anzahl gesicherter und noch offener Dateien (rein lokal, ohne Netzwerk).
     // Ordner-Profile (0.11.2): "offen" wäre nur mit PC-Listing bekannt -> stattdessen "synchronisiert" (Stand letzter
     // Abgleich, `mirror_state`) und die lokal bekannten offenen Konflikte.
@@ -637,9 +708,9 @@ internal fun ProfileCard(p: Profile, awaitingFirstStart: Boolean, problem: Probl
                 if (!p.enabled) Text(str(R.string.home_profile_disabled), color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.labelLarge)
                 // SYNC-20261111-225 / SYNC-20261112-285: Statussymbole WLAN, PC, Verschlüsselt (je 22 dp fest, optisch 12 dp vom Rand)
-                // als letzte Elemente der Kopfzeile, nur die zutreffenden, ohne Lücke, unabhängig von «Deaktiviert». Der Name endet
-                // davor (weight(1f)), so ragt er nie über die Symbole und sie bleiben oben rechts.
-                ProfileStatusIcons.visible(pcKnownIcon, encrypted || encRejected).forEachIndexed { i, icon ->
+                // als letzte Elemente der Kopfzeile, nur die zutreffenden, ohne Lücke; bei deaktiviertem Profil keine (SYNC-20261126-617).
+                // Der Name endet davor (weight(1f)), so ragt er nie über die Symbole und sie bleiben oben rechts.
+                ProfileStatusIcons.visible(pcKnownIcon, encrypted || encRejected, p.enabled).forEachIndexed { i, icon ->
                     Spacer(Modifier.width(if (i == 0) 8.dp else 6.dp))
                     androidx.compose.foundation.Image(
                         painter = androidx.compose.ui.res.painterResource(icon.drawable),
@@ -690,6 +761,8 @@ internal fun ProfileCard(p: Profile, awaitingFirstStart: Boolean, problem: Probl
                     (if (oc != null && oc > 0) " · " + str(R.string.home_profile_open_files, oc) else "") +
                     if (openConflicts > 0) " · " + plural(R.plurals.home_profile_open_conflicts, openConflicts) else ""
             )
+            // SYNC-20261126-618: auch bei deaktivierten Profilen; ohne bekannten Zeitpunkt entfällt die Zeile
+            if (lastSecured != null) Hint(str(R.string.home_profile_last_synced, formatTime(lastSecured)))
             // P9: aktiver Filter ist sonst nicht erkennbar (0 Dateien synchronisiert ohne Erklärung)
             if (p.includePatterns.isNotBlank() || p.excludePatterns.isNotBlank()) Hint(str(R.string.home_profile_filter_active))
             if (awaitingFirstStart && p.enabled) Text(

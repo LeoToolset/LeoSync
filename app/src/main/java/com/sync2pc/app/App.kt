@@ -21,12 +21,24 @@ class App : Application() {
         com.sync2pc.app.smb.SigningStatus.init(this)
         // PC-Kennung: SmbSession liest/lernt den aktuellen DB-Stand (SYNC-20261109-047); Room öffnet die DB erst beim ersten Zugriff
         com.sync2pc.app.smb.SmbSession.pcStore =
-            com.sync2pc.app.smb.RoomPcStore(com.sync2pc.app.data.AppDatabase.get(this).dao())
+            com.sync2pc.app.smb.RoomPcStore(com.sync2pc.app.data.AppDatabase.get(this).dao()) { n -> com.sync2pc.app.smb.PcRenewNote.record(this, n) }
         // Pause nach einer Fehlanmeldung (SYNC-20261120-517): zentral vor dem Senden der Zugangsdaten
         com.sync2pc.app.smb.SmbSession.loginPause = com.sync2pc.app.sync.LoginPause(com.sync2pc.app.sync.PrefsLoginPauseKv(this))
         Notifications.createChannels(this)
         clearLegacyWifiNames()
+        seedLastSync()
         SyncScheduler.setupAll(this)
+    }
+
+    /** «Letzte Synchronisierung» einmalig aus vorhandenen Läufen übernehmen (SYNC-20261126-618), vor «Verlauf leeren» und Bereinigung */
+    private fun seedLastSync() {
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            try {
+                com.sync2pc.app.sync.LastSyncStore.seedFromRuns(this@App, com.sync2pc.app.data.AppDatabase.get(this@App).dao())
+            } catch (e: Exception) {
+                android.util.Log.w("App", "Letzte Synchronisierung nicht übernommen, nächster Start versucht es erneut", e)
+            }
+        }
     }
 
     /** Altfeld WLAN-Namen (seit 0.19.0 ohne Funktion) einmalig leeren (SYNC-20261120-503); der Merker wird erst nach Erfolg gesetzt */

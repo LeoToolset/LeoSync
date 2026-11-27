@@ -88,7 +88,7 @@
     <!-- Statistik (StatsScreen) -->
     <string name="stats_unknown">Unknown</string>
     <string name="stats_no_location">Without location data</string>
-    <string name="stats_no_profile">No profile yet.</string>
+    <string name="stats_no_profile">No photo profile yet. Statistics only count photos and videos from photo profiles.</string>
     <string name="stats_no_files">No files backed up yet.</string>
     <string name="stats_total">Total</string>
     <string name="stats_photos_videos">%1$s photos · %2$s videos</string>

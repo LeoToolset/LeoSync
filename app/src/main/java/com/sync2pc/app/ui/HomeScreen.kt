@@ -177,7 +177,10 @@ fun HomeScreen(
     val conflicts = allConflicts.filter { it.profileId != pendingDelete?.id && it.profileId !in deferredDelete }
     val deleteCount by remember { dao.queuedDeleteCount() }.collectAsState(initial = 0)
     val lastRun by remember { dao.lastRunFlow() }.collectAsState(initial = null)
-    val lastSuccess by remember { dao.lastCleanRunFlow() }.collectAsState(initial = null)
+    // SYNC-20261126-618: Zeit und Umfang aus dem eigenen Speicher (überdauert «Verlauf leeren»)
+    val lastSyncStore = remember { com.sync2pc.app.sync.LastSyncStore(ctx) }
+    val lastSyncVersion by com.sync2pc.app.sync.LastSyncStore.changes.collectAsState()
+    val lastSync = remember(lastSyncVersion) { lastSyncStore.last() }
     // -173/-177: Dateien, die beim nächsten Sync folgen (jeweils letzter echter Lauf je aktivem Profil)
     val pendingFiles by remember { dao.pendingDeferredFlow() }.collectAsState(initial = 0)
     val pendingRestores by remember { dao.pendingRestoreCount() }.collectAsState(initial = 0)
@@ -220,8 +223,10 @@ fun HomeScreen(
                 ?.let { formatEta(it) } ?: str(R.string.home_eta_calculating)
         }
     }
+    // Schutzbremse (0.4.1) und «PC neu suchen»: guardVersion = nach einer Antwort neu lesen
+    var guardVersion by remember { mutableIntStateOf(0) }
     // Grund, falls der letzte automatische Start nicht synchronisiert hat (max. 24 h alt)
-    val skipInfo = remember(tick, workKey) {
+    val skipInfo = remember(tick, workKey, guardVersion) {
         val s = settings
         if (s.lastSkipInfo.isNotBlank() && System.currentTimeMillis() - s.lastSkipAt < 24 * 3600_000L)
             "${formatClock(s.lastSkipAt)}: ${s.lastSkipInfo}"
@@ -229,6 +234,8 @@ fun HomeScreen(
     }
     // B1: stammt der Grund von einem manuellen Start, heisst die Zeile nicht «Automatischer Start übersprungen»
     val skipManual = remember(tick, workKey) { settings.lastSkipManual }
+    // SYNC-20261126-620: nach «PC neu suchen» bis zum nächsten Lauf nicht «Alles gesichert»
+    val clearedByPcMove = remember(tick, workKey, guardVersion) { settings.clearedByPcMove }
     // Durch WLAN-Unterbruch pausiert?
     val paused = remember(tick, workKey) { settings.resumeOnWifi }
     // Vom Benutzer pausiert (Symbol oben rechts)? pauseVersion erzwingt das Neulesen nach Aktionen
@@ -247,9 +254,10 @@ fun HomeScreen(
     var settingsMenu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val awaitingStart = remember(tick, workKey) { settings.awaitingFirstStart() }
-    // Schutzbremse (0.4.1): offene Entscheidungen der Ordner-Profile; guardVersion = nach einer Antwort neu lesen
-    var guardVersion by remember { mutableIntStateOf(0) }
-    val guards = remember(tick, workKey, guardVersion, profiles) {
+    // Schutzbremse (0.4.1): offene Entscheidungen der Ordner-Profile
+    // SYNC-20261127-651: auch ohne Lauf gesetzte Bremsen (z. B. beim Prüfen vor der Löschbestätigung) sofort zeigen
+    val guardChanges by com.sync2pc.app.mirror.GuardChanges.count.collectAsState()
+    val guards = remember(tick, workKey, guardVersion, guardChanges, profiles) {
         val ids = profiles.map { it.id }.toSet()
         GuardStore(ctx).all().filter { it.profileId in ids }
     }
@@ -310,7 +318,7 @@ fun HomeScreen(
         else -> str(R.string.home_guard_note_some)
     }
     // PC im Ziel-WLAN nicht erreichbar -> Hinweis mit Zeitpunkt der nächsten Prüfung
-    val shareWait = remember(tick, workKey) {
+    val shareWait = remember(tick, workKey, guardVersion) {
         val s = settings
         if (s.shareRetryAt > System.currentTimeMillis()) {
             // R7: Nennt die Zeile «Nächste Prüfung um …» (nextPlanned) den Zeitpunkt schon, steht er nicht doppelt im Fehlertext
@@ -407,7 +415,7 @@ fun HomeScreen(
         wifiPaused = paused,
         lastRunHadErrors = false, // Fehler je Profil kommen über die Meldungen (ProblemStore), nicht mehr über den global letzten Lauf
         // "Alles aktuell": letzter Lauf ohne Probleme und nichts mehr offen
-        allUpToDate = lastRun?.status == RunStatus.OK && !queued && skipInfo == null &&
+        allUpToDate = lastRun?.status == RunStatus.OK && !queued && skipInfo == null && !clearedByPcMove &&
             groups.isEmpty() && pendingFiles == 0,
         pendingFiles = pendingFiles,
         // R4: ohne Standort-Berechtigung ist der WLAN-Name nicht lesbar (automatische Synchronisierung still gestört)
@@ -484,6 +492,7 @@ fun HomeScreen(
     )
     val messageEnv = MessageEnv(
         guardFor = { id -> guards.firstOrNull { it.profileId == id } },
+        isPhotos = { id -> profiles.any { it.id == id && it.type() == com.sync2pc.app.data.ProfileType.PHOTOS } },
         collectedText = { collectedTexts[it] },
         retrying = retryingIds,
         restoreText = restoreText,
@@ -567,7 +576,7 @@ fun HomeScreen(
                     nextPlanned = nextPlanned,
                     progress = progress,
                     lastRun = lastRun,
-                    lastSuccess = lastSuccess,
+                    lastSync = lastSync,
                     shareWait = shareWait,
                     skipInfo = skipInfo,
                     skipManual = skipManual,
@@ -619,7 +628,8 @@ fun HomeScreen(
                 MoveFromOldCard(onStart = { navigate(Screen.Settings(SettingsSection.DIAGNOSE)) }, onFresh = { navigate(Screen.ProfileEdit(0)) })
             }
             items(profiles, key = { it.id }) { p ->
-                ProfileCard(p, awaitingFirstStart = p.id in awaitingStart && running == null, problem = profileProblem[p.id]) { navigate(Screen.ProfileEdit(p.id)) }
+                ProfileCard(p, awaitingFirstStart = p.id in awaitingStart && running == null, problem = profileProblem[p.id],
+                    lastSecured = remember(p.id, lastSyncVersion) { lastSyncStore.profileTime(p.id) }) { navigate(Screen.ProfileEdit(p.id)) }
             }
             // Tools (0.6.3): immer sichtbar; ohne passendes Profil ausgegraut, Tippen zeigt einen Hinweis
             val canFree = freeProfiles(profiles).isNotEmpty()
@@ -698,8 +708,9 @@ fun HomeScreen(
                         val enc = com.sync2pc.app.data.CredentialCrypto.encrypt(password)
                         val first = chosen.firstOrNull()?.copy(smbPasswordEnc = enc) ?: return@withContext false
                         try {
-                            com.sync2pc.app.smb.SmbSession.testDetailed(first, learnNetOk = false, onChangedGuid = { _, _, _ -> false })
-                            for (p in chosen) dao.updateProfile(p.copy(smbPasswordEnc = enc))
+                            com.sync2pc.app.smb.SmbSession.testDetailed(first, learnNetOk = false, onChangedGuid = { _, _, _, _ -> false })
+                            // SYNC-20261126-627: frisch lesen, der Test kann Kennung und Rechnernamen erneuert haben (ganze Zeile wird geschrieben)
+                            for (p in chosen) dao.profile(p.id)?.let { dao.updateProfile(it.copy(smbPasswordEnc = enc)) }
                             // SYNC-20261120-517: neu gespeicherte Zugangsdaten heben die Pause nach einer Fehlanmeldung auf
                             for (p in chosen) com.sync2pc.app.smb.SmbSession.loginPause?.clear(com.sync2pc.app.sync.LoginPauseRule.keyOf(p))
                             true
@@ -722,12 +733,13 @@ fun HomeScreen(
         PcSearchDialog(
             savedGuid = com.sync2pc.app.sync.PcMove.searchGuid(prof),
             savedHost = com.sync2pc.app.smb.SmbTarget.hostOf(prof.smbPath).orEmpty(),
+            savedNames = com.sync2pc.app.sync.PcNames.of(prof.pcName, prof.pcDnsName),
             onPick = {},
             onMove = { old, new ->
                 val guid = com.sync2pc.app.sync.PcMove.searchGuid(prof).orEmpty()
                 pcSearchFor = null
                 scope.launch {
-                    if (applyPcMove(dao, old, guid, new).isNotEmpty()) {
+                    if (applyPcMove(ctx, dao, old, guid, new).isNotEmpty()) {
                         guardVersion++
                         android.widget.Toast.makeText(ctx, str(R.string.pcsearch_again_done, new), android.widget.Toast.LENGTH_LONG).show()
                     }

@@ -1,7 +1,7 @@
 # Privacy Policy – LeoSync
 
-**Last updated:** November 15, 2026  
-**Version:** 1.2
+**Last updated:** November 26, 2026  
+**Version:** 1.3
 
 This privacy policy explains what data is processed by the LeoSync Android application and how this data is handled.
 
@@ -61,7 +61,7 @@ When original photos are transferred, their original EXIF metadata may remain pa
 
 ### 4.1 No Location Permission, Recognition of the PC
 
-LeoSync does not query the device's location and does not require a location permission for this. The name of the Wi-Fi network (SSID) is not read. LeoSync recognizes the PC by its identifier (SMB server identifier), which is checked before the user name and password are sent.
+LeoSync does not query the device's location and does not require a location permission for this. The name of the Wi-Fi network (SSID) is not read. LeoSync recognizes the PC by its identifier (SMB server identifier) and also by its computer name (NetBIOS and DNS name, which the PC states during sign-in). Both are checked before the sign-in with the password is sent. LeoSync stores the identifier and computer name locally on the device; they are also contained in a backup file that the user exports.
 
 To save battery on unknown networks, the app stores locally on the device a technical fingerprint of the networks in which the PC was reliably recognized (formed from network details such as the router address, address range and search domain). This fingerprint does not leave the device, contains neither location nor Wi-Fi names, and can be deleted in the profile settings with "Forget".
 
