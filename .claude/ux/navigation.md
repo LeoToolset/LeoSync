@@ -474,6 +474,7 @@ Weg: tippe #nav_assistent_speichern | warte 3
 ## Profil testweise anlegen und löschen
 Ablauf, kein Fenster; Fenster dazu: «Neues Profil (Assistent)», «Assistent: Schritt …», «Dialog «Profil gespeichert»», «Profil bearbeiten: Wartung aufgeklappt», «Profil löschen (Dialog)»
 Stand: 0.16.35 · Gerät: LeoSync_API29 (1080x2280)
+0. Nach «Profil löschen» mindestens 20 s warten, bevor App oder Emulator beendet werden, und die Löschung nach einem App-Neustart prüfen (in SYNC-718 blieb ein als gelöscht gemeldetes Testprofil bestehen; vermutlich verzögerte Löschung mit Rückgängig-Frist, nicht nachgewiesen)
 1. Anlegen: siehe «Neues Profil (Assistent)» und «Assistent: Schritt Filter und Schutzbremse»; vorher Sicherung exportieren (Pflicht). Schritt 3: unerreichbarer Host z. B. \\<IP>\Fotos für «PC nicht erreichbar»; Schritt 5 oder 6 «Speichern» -> Dialog «Profil gespeichert» (Koordinaten: ?, nicht ausgelöst, um keine Testprofile zu erzeugen)
 2. Löschen: Profilkarte -> ganz nach oben scrollen und Namen prüfen -> ganz nach unten, «Wartung» -> «Profil löschen» -> «Löschen»: Koordinaten siehe «Profil löschen (Dialog)»
 
@@ -490,6 +491,7 @@ Stand: 0.29.7 · Gerät: Medium_Phone_API_37.0 (1080x2400)
 Erkennung: #nav_sicherung_import_titel
 1. Start: «Einstellungen: Diagnose & Sicherung» -> #nav_einstellungen_diagnose_importieren öffnet sofort die Dateiwahl des Systems (Prüftext «Show roots»; weiter nicht beschrieben). Kein «Weg:», weil der App-Dialog erst nach der Dateiwahl erscheint
 2. Bei einer Datei mit Export-Passwort kommt zuerst «Dialog «Export-Passwort» (Import)»
+2a. Datei im Systemdialog (0.29.15, LeoSync_API36; kann in einem anderen Ordner starten): «Show roots» -> «Downloads» -> Dateiname, per uiautomator-Text suchen
 3. #nav_sicherung_import_hinzufuegen (überspringt vorhandene Profile mit gleichem Ziel), #nav_sicherung_import_ersetzen (löscht alle Profile), #nav_sicherung_import_abbrechen; danach «Dialog «Import abgeschlossen»»
 
 ## Dialog «Export-Passwort» (Import)
@@ -687,6 +689,8 @@ Stand: 0.25.0 · Gerät: LeoSync_API35 (1080x2400, für Aufnahmen `wm size 1080x
 5. Papierkorb mit Einträgen: Ordnerprofil «Both ways» + «Apply deletions» (Editor, Karte «Direction and changes», Schalter x=928 y≈2135 -> «Confirm change» «Save»), Dateien auf PC und Handy löschen, «Sync»; «Trash» -> Profil -> Auswahl nur per Checkbox links der Zeile (x=136 y≈1859), nicht per Zeilentipp
 6. Sprache/Hell-Dunkel wechseln verwirft Papierkorb-Ansicht und Testergebnisse: je Variante neu öffnen bzw. «Test connection»/«Verbindung testen» erneut tippen
 7. Start-Bild: `am force-stop`, dann `am start` und in einer Shell-Schleife 6× `screencap`; die Bilder 3 bis 5 zeigen das reine Start-Bild (App-Symbol auf einfarbigem Grund)
+8. LeoSync_API36 `-read-only -no-snapshot` (Stand 0.29.11): das Emulator-WLAN verbindet nicht. Ganz ohne echtes Netz: `adb root`, `ip addr add <IP>/32 dev lo` zusätzlich zur DNAT-Regel aus Punkt 1, nach aussen sperren mit `iptables -A OUTPUT ! -d 127.0.0.1 -p tcp --dport 445 -j REJECT`; `svc data enable` und in «Übertragung» «Also sync over mobile data or VPN» einschalten (sonst «No Wi-Fi»). Lauf für `syncing` bremsen: `tc qdisc add dev lo root netem delay 250ms` (danach `tc qdisc del dev lo root`); `--throttle-kbps` ist dafür nicht nötig
+9. Dialoge, Simulation, Auswahl in «Speicher freigeben» und Papierkorb-Markierung gehen beim Umschalten von Sprache oder hell/dunkel verloren: je Variante neu öffnen bzw. antippen. Demo-Netz: `network --es wifi show --es level 4 --es fully true` und `network --es mobile hide` (sonst «!» am WLAN-Symbol)
 
 ## Tablet- und Desktop-Aufnahmen im Emulator (Play-Store, 0.24.8)
 Ablauf (shell-Schritte), kein Fenster
@@ -711,6 +715,7 @@ Stand: 0.25.0 · Gerät: Medium_Phone_API_37.0 (1080x2400, `wm size 1080x2412`)
 Ablauf, kein Fenster; Fenster dazu: «Dialog «PC suchen» / «PC neu suchen»», «Fenster «Simulation» (aus dem Profil-Editor)», «Assistent: Schritt …». Die Trenn-Schalter sind Elemente des Fotoprofil-Assistenten bzw. -Editors, kein Fenster
 Stand: 0.26.0 · Gerät: LeoSync_API35 (1080x2400)
 1. PC suchen: Assistent Fotoprofil Schritt 3 (Weg siehe «Einstellungen ab 0.22.0», Punkt 5) -> «Find PC on home network»/«PC im Heimnetz suchen» (per uiautomator-Text; Schrift 1,0: x=356 y=1297) -> Dialog (Prüftext «PC on your home network»), Ergebnis nach ca. 10 s
+1a. Treffer ohne Testserver (0.30.0, LeoSync_API36): der Windows-Host erscheint als 10.0.2.2 mit «Windows» und echtem Rechnernamen (in Prüfbildern verdecken); Ergebnis nach ca. 20 s. Schritt 3 verlangt in Schritt 2 einen Ordner; ohne Speichern verlassen («Discard»/«Verwerfen»), dann entsteht kein Profil. Ist das Ergebnisfenster nur oben gezeichnet, Aufnahme nach einigen Sekunden wiederholen und beide Bilder vergleichen
 2. Trenn-Schalter: ein Wischer `input swipe 30 2100 30 500 600`; 1,0: «Separate by source» x=929 y=1380, «Separate photos and videos» x=929 y=1655
 3. «PC neu suchen»: Fotoprofil mit IP und erkanntem PC öffnen, 2 bis 3x `swipe 30 1900 30 900 700`, Knopf per Text
 3a. API 29 (`LeoSync_API29`, 0.29.7): «PC neu suchen» sucht nur mit WLAN (`adb shell svc wifi enable`, wlan0 10.0.2.x), sonst Dialog «Not connected to Wi-Fi»; Ergebnis nach ca. 30 s (Prüftext «PC found» bzw. «Your PC was not found»). Auf frischer Installation verlangt Fotoassistent Schritt 3 ein Heimatland: Schalter «Sort by country» ausschalten (x=919, 64 px unter dem Titel) oder Heimatland wählen. Im Emulator-Netz ist `10.0.2.2` der Host-PC: für Suchtests Port 445 dorthin sperren (`iptables -I OUTPUT -d 10.0.2.2 -p tcp --dport 445 -j REJECT`, Root nötig)
@@ -733,3 +738,12 @@ Stand: 0.29.5 · Gerät: LeoSync_API35 (1080x2400)
 3. Nach Schrift-, Sprach- oder Themenwechsel im Assistenten ist das Passwort leer: neu eingeben, dann testen
 4. Manuelle Läufe warten ohne Netz als Job; «Pause» verwirft sie (vor dem Einschalten des Netzes)
 5. Warnung ohne Schreibrecht ohne Profil (ab 0.29.7): Assistent Fotoprofil bis Schritt 3, nur lesbare Testfreigabe `\\127.0.0.1\QARO`, «Test connection»; nicht speichern, am Ende «Verwerfen». Vor dem Tippen auf «Test connection» die Tastatur mit Zurück schliessen (Taste 111 schliesst sie nicht, der Tipp landet sonst im Passwortfeld); nach jedem Umschalten Passwort neu eingeben und erneut testen
+
+## Fehlerlagen für Website-Aufnahmen auf API 35 (mit Root, eigener Server 4446, Ersatz-IP)
+Ablauf, kein Fenster; Fenster dazu: «Sammelkachel «Messages»», «Startseite: Meldung «PC nicht erreichbar» …», «Vertrauensdialog und Warnung ohne Schreibrecht»
+Stand: 0.29.11 · Gerät: LeoSync_API35 (1080x2400, `wm size 1080x2412`, EN, Schrift 1,0)
+1. Uhr **vor dem ersten Lauf** stellen (`auto_time 0`, `cmd alarm set-time`) und danach nur vorwärts: ein Lauf mit späterer Zeit verhindert «PC nicht erreichbar» (24-h-Schwelle ab letztem Erfolg). Testfotos erst danach auf dem Handy anlegen (`cat quelle > ziel` + Media-Scan), sonst «Nächste Prüfung am <künftiges Datum>» aus `date_added`
+2. Gespeicherte Statustexte (Überspring-Grund) bleiben in der Sprache des Laufs: für DE-Bilder den Zustand in DE neu erzeugen (Pause «Für immer (nur manuell)» -> `#nav_pause_bestaetigen` -> `#nav_startseite_fortsetzen`, bzw. «Synchronisieren»)
+3. Fotoprofil verbindet nur mit offenem Foto (neues Foto, Uhr +7 min). «PC-Ordner nicht gefunden»: PC-Ordner des Fotoprofils verschieben, dann neues Foto
+4. Ordnerzugriff verloren ohne App-Reset: `adb shell pm clear com.android.externalstorage` (nur Emulator ohne Speichern des Schnappschusses)
+5. «Medienzugriff fehlt»: `pm revoke … READ_MEDIA_IMAGES/VIDEO` zeigt die Einrichtungskarte oben; die Meldungskarte ist dann ausgeblendet

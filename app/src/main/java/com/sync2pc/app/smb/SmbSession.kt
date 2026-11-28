@@ -450,16 +450,17 @@ class SmbSession private constructor(
         class PcProbe(val guid: String?, val names: com.sync2pc.app.sync.PcNames? = null, val windows: Boolean = false)
 
         /**
-         * PC-Suche (SYNC-20261125-580): aushandeln, PC-Kennung lesen und, mit [withNames], die Rechnernamen über den ersten
-         * Anmeldeschritt erfragen (SYNC-20261126-627). Ohne Profil; es werden nie Zugangsdaten gesendet. null = kein SMB2/3-Gerät
-         * oder Fehler. Kurze Zeitlimits.
+         * PC-Suche (SYNC-20261125-580): aushandeln, PC-Kennung lesen und die Rechnernamen samt Windows-Merkmal über den ersten
+         * Anmeldeschritt erfragen (SYNC-20261126-627; bei jeder Suche seit SYNC-20261128-725). Ohne Profil; es werden nie
+         * Zugangsdaten gesendet. null = kein SMB2/3-Gerät oder Fehler; scheitert nur der Anmeldeschritt, bleibt der Treffer ohne
+         * Namen und Merkmal. Kurze Zeitlimits.
          */
-        fun probePc(host: String, withNames: Boolean = false): PcProbe? = try {
+        fun probePc(host: String): PcProbe? = try {
             val link = SmbTransport({ gate -> smbConfigFor(SmbEncryption.OFF, 4, 4, gate = gate) }, Profile()).connect(host)
             try {
                 val guid = com.sync2pc.app.sync.PcIdentity.normalize(try { link.serverGuid() } catch (e: Exception) { null })
                 val gate = PcNameGate { false }
-                if (withNames) try { link.queryNames(gate) } catch (ignored: Exception) { /* der Prüfpunkt bricht immer ab */ }
+                try { link.queryNames(gate) } catch (ignored: Exception) { /* der Prüfpunkt bricht immer ab */ }
                 PcProbe(guid, gate.seen, gate.windows)
             } finally { link.close() }
         } catch (e: Exception) { null }

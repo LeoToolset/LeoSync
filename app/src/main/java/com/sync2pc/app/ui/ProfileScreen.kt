@@ -472,7 +472,7 @@ fun ProfileScreen(profileId: Long, onBack: () -> Unit, onSimulate: (Long) -> Uni
                 }
                 // Neues Profil: erst nach dem ersten manuellen Start automatisch (VOR setupAll, sonst startet
                 // der WLAN-Auslöser sofort einen Sync)
-                if (isNew) com.sync2pc.app.data.GlobalSettings(ctx).setAwaitingFirstStart(id, true)
+                if (isNew) com.sync2pc.app.data.GlobalSettings(ctx).setAwaitingFirstStart(id, true, createdHere = true)
                 SyncScheduler.updateRemotePoll(ctx, dao.profiles())
                 id
             }

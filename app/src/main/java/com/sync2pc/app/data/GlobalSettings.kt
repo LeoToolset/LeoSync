@@ -5,6 +5,18 @@ import android.content.SharedPreferences
 import com.sync2pc.app.sync.FolderCheck
 
 /** Profilübergreifende Einstellungen. */
+/**
+ * Grund eines ausgelassenen Laufs: gespeichert als fertiger Text und als Kennung (SYNC-20261128-710), damit die Statuskarte
+ * einem Sprachwechsel folgt. Ohne lesbare Kennung (Eintrag einer früheren Version) gilt der gespeicherte Text.
+ */
+object SkipText {
+    fun show(code: String?, stored: String): String =
+        if (stored.isBlank()) "" else com.sync2pc.app.l10n.Msg.render(code, stored)
+
+    fun read(code: String?, stored: String): com.sync2pc.app.l10n.Msg? =
+        if (stored.isBlank()) null else com.sync2pc.app.l10n.Msg.fromJson(code) ?: com.sync2pc.app.l10n.Msg.lit(stored)
+}
+
 class GlobalSettings(context: Context) {
     private val appContext: Context = context.applicationContext
     private val prefs: SharedPreferences =
@@ -148,7 +160,10 @@ class GlobalSettings(context: Context) {
         set(v) = prefs.edit().putBoolean("folderProfilesActive", v).apply()
 
     /** Warum der letzte automatische Start nicht synchronisiert hat (leer = alles ok) */
-    val lastSkipInfo: String get() = prefs.getString("lastSkipInfo", "") ?: ""
+    val lastSkipInfo: String get() = SkipText.show(prefs.getString("lastSkipCode", null), prefs.getString("lastSkipInfo", "") ?: "")
+
+    /** Derselbe Grund als Meldung, um ihn zu ergänzen; null = kein Grund */
+    val lastSkipMsg: com.sync2pc.app.l10n.Msg? get() = SkipText.read(prefs.getString("lastSkipCode", null), prefs.getString("lastSkipInfo", "") ?: "")
     val lastSkipAt: Long get() = prefs.getLong("lastSkipAt", 0)
 
     /** Der letzte Grund stammt von einem manuellen Start (SYNC-20261111-188 B1: «Automatischer Start übersprungen» wäre falsch) */
@@ -158,8 +173,9 @@ class GlobalSettings(context: Context) {
      * [pcIds] = Profile, die der Grund betrifft, aber nur wenn er ausschliesslich «PC nicht erreichbar» bzw. «PC nicht erkannt» nennt
      * (SYNC-20261126-620); leer = anderer oder gemischter Grund, «PC neu suchen» lässt ihn stehen.
      */
-    fun noteSkip(info: String, manual: Boolean = false, pcIds: Set<Long> = emptySet()) {
-        prefs.edit().putString("lastSkipInfo", info).putLong("lastSkipAt", System.currentTimeMillis())
+    fun noteSkip(info: com.sync2pc.app.l10n.Msg?, manual: Boolean = false, pcIds: Set<Long> = emptySet()) {
+        prefs.edit().putString("lastSkipInfo", info?.text().orEmpty()).putString("lastSkipCode", info?.toCode())
+            .putLong("lastSkipAt", System.currentTimeMillis())
             .putBoolean("lastSkipManual", manual).putString("lastSkipPcIds", pcIds.joinToString(","))
             .remove("clearedByPcMove").apply()
     }
@@ -188,7 +204,7 @@ class GlobalSettings(context: Context) {
         }
         if (lastSkipInfo.isNotBlank()) com.sync2pc.app.sync.PcMove.stillAffected(idSet("lastSkipPcIds"), changed)?.let { rest ->
             if (rest.isEmpty()) {
-                prefs.edit().remove("lastSkipInfo").remove("lastSkipPcIds").apply()
+                prefs.edit().remove("lastSkipInfo").remove("lastSkipCode").remove("lastSkipPcIds").apply()
                 cleared = true
             } else prefs.edit().putString("lastSkipPcIds", rest.joinToString(",")).apply()
         }
@@ -233,11 +249,22 @@ class GlobalSettings(context: Context) {
     fun awaitingFirstStart(): Set<Long> =
         (prefs.getStringSet("awaitingFirstStart", emptySet()) ?: emptySet()).mapNotNull { it.toLongOrNull() }.toSet()
 
-    fun setAwaitingFirstStart(profileId: Long, waiting: Boolean) {
+    /**
+     * [createdHere] = im Assistenten neu angelegt, nicht importiert (SYNC-20261128-720). Ändert nur, ob das Profil in der
+     * Checkliste «Nach dem Import» steht; das Warten auf den ersten Start gilt für beide gleich.
+     */
+    fun setAwaitingFirstStart(profileId: Long, waiting: Boolean, createdHere: Boolean = false) {
         val cur = awaitingFirstStart().toMutableSet()
         if (waiting) cur += profileId else cur -= profileId
-        prefs.edit().putStringSet("awaitingFirstStart", cur.map { it.toString() }.toSet()).apply()
+        val own = createdHereAwaiting().toMutableSet()
+        if (waiting && createdHere) own += profileId else own -= profileId
+        prefs.edit().putStringSet("awaitingFirstStart", cur.map { it.toString() }.toSet())
+            .putStringSet("awaitingFirstStartCreated", own.map { it.toString() }.toSet()).apply()
     }
+
+    /** Wartende Profile, die auf diesem Handy neu angelegt wurden (Einträge aus früheren Versionen fehlen hier) */
+    fun createdHereAwaiting(): Set<Long> =
+        prefs.getStringSet("awaitingFirstStartCreated", emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
 
     /** Simulation: Standard-Anzahl Dateien (0 = alle) */
     var previewLimit: Int

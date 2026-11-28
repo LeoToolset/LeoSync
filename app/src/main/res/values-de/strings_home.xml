@@ -117,8 +117,8 @@
     <string name="home_status_paused">⏸ Pausiert</string>
     <string name="home_status_pending">↻ Noch nicht alles gesichert</string>
     <plurals name="home_pending_hint">
-        <item quantity="one">%1$s Datei wurde während des Laufs geändert und folgt beim nächsten Sync.</item>
-        <item quantity="other">%1$s Dateien wurden während des Laufs geändert und folgen beim nächsten Sync.</item>
+        <item quantity="one">%1$s Datei wurde während des Laufs geändert und folgt bei der nächsten Synchronisierung.</item>
+        <item quantity="other">%1$s Dateien wurden während des Laufs geändert und folgen bei der nächsten Synchronisierung.</item>
     </plurals>
     <plurals name="home_pending_hint_check">
         <item quantity="one">%1$s Datei wurde während des Laufs geändert und folgt mit der nächsten Prüfung.</item>
@@ -180,7 +180,7 @@
     <string name="guard_title_volume">Anderes Laufwerk erkannt</string>
     <string name="guard_text_volume">Hinter der Freigabe von „%1$s“ liegt ein anderes Laufwerk als bisher. Mögliche Ursachen: Festplatte oder NAS getauscht, Laufwerk neu formatiert oder ein anderes Gerät antwortet unter derselben Adresse. LeoSync hat angehalten. Bis du entscheidest, wird nichts übertragen oder gelöscht.</string>
     <string name="guard_volume_continue">Ist das richtige Laufwerk – weiter</string>
-    <string name="guard_volume_hint">Der nächste Lauf prüft zuerst den PC-Ordner gegen den letzten Sync-Stand, bevor etwas kopiert oder gelöscht wird.</string>
+    <string name="guard_volume_hint">Der nächste Lauf prüft zuerst den PC-Ordner gegen den Stand der letzten Synchronisierung, bevor etwas kopiert oder gelöscht wird.</string>
     <string name="guard_keep_hint">„Nicht löschen“ behält die Dateien bzw. stellt sie auf der anderen Seite wieder her.</string>
     <string name="guard_not_now">Jetzt nicht</string>
     <string name="guard_not_now_stay">Es wurde nichts übertragen. Das Profil ruht, bis du entscheidest.</string>

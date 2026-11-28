@@ -52,6 +52,7 @@
     <string name="pcsearch_none">No PC found. Check that the PC is switched on and file sharing is enabled, or enter the address by hand.</string>
     <string name="pcsearch_pick_hint">Tap your PC. Other devices with file sharing (for example a NAS) are listed too: pick the right one.</string>
     <string name="pcsearch_no_name">Name unknown</string>
+    <string name="pcsearch_windows">Windows</string>
     <string name="pcsearch_again_title">Find PC again</string>
     <string name="pcsearch_again_found_title">PC found</string>
     <string name="pcsearch_again_none">Your PC was not found on this network. Nothing was changed. Check that the PC is on and the phone is on the same Wi-Fi.</string>

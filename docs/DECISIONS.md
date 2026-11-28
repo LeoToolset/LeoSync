@@ -33,10 +33,10 @@
 |---|---|
 | Proposed | 1 |
 | Accepted | 28 |
-| Implemented | 264 |
+| Implemented | 270 |
 | Rejected | 18 |
 | Superseded | 21 |
-| **Total** | **332** |
+| **Total** | **338** |
 
 ---
 
@@ -49,18 +49,18 @@ Die Entscheidungen sind nach Themen gruppiert (innerhalb eines Themas nach DEC-I
 1. [Architektur und Projektstruktur](#1-architektur-und-projektstruktur) (7) – Plattform, Profilmodell, Namen, Lizenz und Codeaufbau.
 2. [Synchronisationsengine und 3-Wege-Abgleich](#2-synchronisationsengine-und-3-wege-abgleich) (10) – Richtung, Abgleichsregeln, Filter, Start neuer Profile, Sperre und Eingriffe beim laufenden Sync.
 3. [Konflikterkennung und Konfliktbehandlung](#3-konflikterkennung-und-konfliktbehandlung) (5) – Rückfragen bei Konflikten, Änderungen während des Laufs, Konflikt-Zusatz.
-4. [Dateiübertragung und SMB](#4-dateiübertragung-und-smb) (9) – SMB-Zugriff, Upload/Download, Fortsetzen, Zeitstempel, Verbindungsabbrüche, Zielauswahl auf dem PC.
+4. [Dateiübertragung und SMB](#4-dateiübertragung-und-smb) (10) – SMB-Zugriff, Upload/Download, Fortsetzen, Zeitstempel, Verbindungsabbrüche, Zielauswahl auf dem PC.
 5. [Foto-Sortierung (Bildordner)](#5-foto-sortierung-bildordner) (9) – Zielstruktur Jahr/Monat/Land, Datums- und Ländererkennung, Live-Fotos, Mindestalter, PC-Import-Skript.
 6. [Datenbank und Datenmodell](#6-datenbank-und-datenmodell) (7) – Room, Migrationen, DB-Versionen, gespeicherte Namen und Texte.
 7. [Datenintegrität und Duplikaterkennung](#7-datenintegrität-und-duplikaterkennung) (11) – Prüfsummen, Prüfstufen, Duplikatsuche, Namenskonflikte, sichere Vergleiche, doppelte Profile.
 8. [Lösch- und Wiederherstellungslogik](#8-lösch--und-wiederherstellungslogik) (17) – Löschen nach dem Sync, Papierkorb, Versionsschutz, Wiederherstellen, Schutzbremse, Speicher freigeben.
 9. [Android und Hintergrundprozesse](#9-android-und-hintergrundprozesse) (27) – WorkManager, Auslöser, WLAN-Erkennung, PC-Kennung, Pause, Vordergrunddienst, Akku, Berechtigungen, Zielversion.
-10. [Benutzeroberfläche und UX](#10-benutzeroberfläche-und-ux) (50) – Startseite, Profil-Editor, Statusanzeigen, Verlauf, Einstellungen, Hinweise, Barrierefreiheit.
+10. [Benutzeroberfläche und UX](#10-benutzeroberfläche-und-ux) (51) – Startseite, Profil-Editor, Statusanzeigen, Verlauf, Einstellungen, Hinweise, Barrierefreiheit.
 11. [Lokalisierung und Sprache](#11-lokalisierung-und-sprache) (6) – Zweisprachigkeit, Textzugriff, Sprachwahl, Übersetzungsregeln.
 12. [Performance und Optimierungen](#12-performance-und-optimierungen) (6) – R8, Parallelität, Protokollierung, Symbole, Neuzeichnen.
 13. [Sicherheit, Datenschutz und Diagnose](#13-sicherheit-datenschutz-und-diagnose) (6) – Passwortschutz, Diagnosedaten, Absturzbericht, Sicherung/Export, Sicherheitsprüfung.
 14. [Verteilung: Updates, Play Store und Support](#14-verteilung-updates-play-store-und-support) (10) – Selbst-Update, Play-Store-Ziel, Paket-ID, Play Protect, Feedback, Kontakt, Produktseite.
-15. [Build, Tests, Versionierung und Arbeitsregeln](#15-build-tests-versionierung-und-arbeitsregeln) (22) – Builder, Versionsplan, Arbeitsregeln für Agents, Testumgebung.
+15. [Build, Tests, Versionierung und Arbeitsregeln](#15-build-tests-versionierung-und-arbeitsregeln) (26) – Builder, Versionsplan, Arbeitsregeln für Agents, Testumgebung.
 16. [Verworfene und überholte Lösungsansätze](#16-verworfene-und-überholte-lösungsansätze) (33) – Alle Entscheidungen mit Status Rejected oder Superseded, mit Verweis auf die ersetzende Entscheidung.
 
 Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungsbedarf](#b-änderungsbedarf-an-bestehenden-entscheidungen) · [C. Dokumentationsbedarf](#c-dokumentationsbedarf) · [D. Technische Risiken](#d-technische-risiken)
@@ -112,6 +112,7 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
 - DEC-307: smbj 0.14.0 und BouncyCastle 1.87, smbj 0.15.0 zurückgestellt, Laufwerkskennung mit Seriennummer
 - DEC-309: PC-Suche im Heimnetz und «PC neu suchen» nur mit Bestätigung
 - DEC-314: Hilfsdateien `.leotmp`/`.leoold`, Sicherung als `.leo`
+- DEC-338: PC-Suche kennzeichnet Windows-Geräte und zeigt sie zuoberst (ergänzt DEC-309)
 
 **5. Foto-Sortierung (Bildordner)**
 
@@ -330,6 +331,7 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
 - DEC-313: Windows-Einrichtungsassistent verworfen, QR-Code zurückgestellt *(Rejected)*
 - DEC-330: PC-Ordnerauswahl folgt der Sync-Regel für Systemordner (ergänzt DEC-327)
 - DEC-331: PC-Ordnerauswahl: «⬆ ..» auch bei Fehler, «Diesen Ordner verwenden» erst nach dem Laden
+- DEC-335: Verlorener Zugriff auf den Handy-Ordner: nur eine, aus der Berechtigung abgeleitete Meldung (ergänzt DEC-296)
 
 **11. Lokalisierung und Sprache**
 
@@ -410,6 +412,10 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
 - DEC-328: SMB-Testserver ist gemeinsames Leo-Werkzeug, gemeinsames venv LeoTestShare (ergänzt DEC-325)
 - DEC-329: Testordner: je Leo-Produkt ein eigener Unterordner (ergänzt DEC-185, DEC-212)
 - DEC-332: Kette K-20261127-1: Umfang, kleiner UX-Vorschlag und Folgeaufträge
+- DEC-333: Sprachressourcen der Bibliotheken werden nicht auf DE/EN beschränkt
+- DEC-334: R8-Keep-Regeln bleiben unverändert; DEX-Codeoptimierung «Medium» akzeptiert (ergänzt DEC-014)
+- DEC-336: Kette K-20261128-1: Umfang, Debug-Builds durch QA und Website-Bilder
+- DEC-337: Testprofile: QA und UX dürfen damit alles Nötige tun, am Schluss Backup wiederherstellen (ergänzt DEC-212)
 
 **16. Verworfene und überholte Lösungsansätze**
 
@@ -783,6 +789,12 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
 | DEC-330 | Implemented | 10. Benutzeroberfläche und UX |
 | DEC-331 | Implemented | 10. Benutzeroberfläche und UX |
 | DEC-332 | Implemented | 15. Build, Tests, Versionierung und Arbeitsregeln |
+| DEC-333 | Implemented | 15. Build, Tests, Versionierung und Arbeitsregeln |
+| DEC-334 | Implemented | 15. Build, Tests, Versionierung und Arbeitsregeln |
+| DEC-335 | Implemented | 10. Benutzeroberfläche und UX |
+| DEC-336 | Implemented | 15. Build, Tests, Versionierung und Arbeitsregeln |
+| DEC-337 | Implemented | 15. Build, Tests, Versionierung und Arbeitsregeln |
+| DEC-338 | Implemented | 4. Dateiübertragung und SMB |
 
 ---
 
@@ -925,7 +937,7 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
 - **Entscheidung:** Nach dem Anlegen fragt die App „Simulieren / Synchronisieren / Später“. Bis zum ersten manuellen Lauf (Status ≠ FAILED) lässt der Worker das Profil bei automatischen Läufen aus; die Profilkarte zeigt „Wartet auf den ersten Start“. Die Markierung wird vor `setupAll` gesetzt. Importierte Profile sind ausgenommen.
 - **Begründung:** Hinweis des Inhabers: Nach dem Einrichten startete sofort die Übertragung, Testen war nicht möglich (Ursache: der WLAN-Callback meldet ein bereits verbundenes Netz sofort).
 - **Alternativen:** Gilt auch für Importe (vom Inhaber abgelehnt).
-- **Konsequenzen:** Speicherung ohne DB-Migration in `GlobalSettings` (StringSet).
+- **Konsequenzen:** Speicherung ohne DB-Migration in `GlobalSettings` (StringSet). Stand Code (2026-11-28, backup/BackupManager.kt von Documentation gelesen): Importierte Ordner-Profile warten abweichend vom Satz «Importierte Profile sind ausgenommen» ebenfalls auf den ersten Start von Hand, weil der importierte Sync-Stand nicht zum Ordner auf diesem Handy passen muss (siehe DEC-290). Seit 0.29.15 unterscheidet ein Merker selbst angelegte wartende Profile (SYNC-20261128-720); das Warten ist unverändert.
 - **Betroffene Komponenten:** `GlobalSettings.awaitingFirstStart`, `ui/ProfileScreen.kt`, `SyncWorker`, `HomeScreen.ProfileCard`
 - **Abhängigkeiten:** DEC-084, DEC-104, DEC-105
 
@@ -1200,6 +1212,19 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
 - **Konsequenzen:** Offenes Risiko R-SMB7 (Einmalwert der Verschlüsselung aus `System.nanoTime()`, siehe SYNC-ENGINE.md §17). Grundsatz: Eine `SmbSession` wird nie gleichzeitig aus mehreren Threads benutzt (ARCHITECTURE.md). Release-Build mit R8 braucht die Release-Prüfung (Minify, Freigabenliste/dcerpc, Verschlüsselung/BouncyCastle; TESTING.md). Quelle: Architecture (SYNC-20261120-521, -522), Development (-524); von Documentation nicht im Code nachgeprüft.
 - **Betroffene Komponenten:** `app/build.gradle.kts`, `smb/SmbSession.kt` (`volumeId()`), `mirror/MirrorGuard.kt` (`VolumeStamp.volumeId`, `VolumeCheck.decide`, `GuardStore`), `mirror/MirrorEngine.kt`, `SmbConfigTest`, `VolumeCheckTest`
 - **Abhängigkeiten:** DEC-192, DEC-222, DEC-284, DEC-292
+
+### DEC-338: PC-Suche kennzeichnet Windows-Geräte und zeigt sie zuoberst (ergänzt DEC-309)
+- **Status:** Implemented
+- **Datum:** 2026-11-28
+- **Kategorie:** SMB
+- **Ticket:** SYNC-20261128-726 (Umsetzung SYNC-20261128-725; Prüfung SYNC-20261128-728, -729; Nachtrag SYNC-20261128-731)
+- **Entscheidung:** Die PC-Suche kennzeichnet Windows-Geräte mit «Windows» (nie «kein Windows»), zeigt den Rechnernamen aus der NTLM-Challenge, wenn sonst kein Name vorliegt, und sortiert Windows-Geräte zuoberst, innerhalb beider Gruppen nach IP-Adresse. Dafür geht an jedes gefundene Gerät zusätzlich zum Aushandeln die erste Anmeldenachricht ohne Benutzer, Domäne und Gerätenamen (DEC-317). Die Kennzeichnung ist nur ein Hinweis, kein Sicherheitsmerkmal, und fliesst in keine zusätzliche Sicherheits- oder Wiedererkennungsentscheidung ein. Benutzerentscheid 2026-11-28 im Chat Project Manager: beide Vorschläge angenommen.
+- **Begründung:** In der Trefferliste soll der gesuchte Windows-PC rasch erkennbar sein, auch wenn für ihn sonst nur die IP-Adresse vorliegt. (Zweck von Documentation aus den angenommenen Vorschlägen abgeleitet; der Benutzer hat keine eigene Begründung genannt.)
+- **Alternativen:** –
+- **Konsequenzen:** DEC-309 sah für die PC-Suche nur das Aushandeln ohne Anmeldung vor; Zugangsdaten werden weiterhin keine gesendet. Das Windows-Merkmal ist fälschbar. Laut DEC-317 melden Samba und viele NAS Version 6.1 Build 0; Windows vor Version 10 wird nicht als Windows erkannt. «PC neu suchen» stellt dieselbe Abfrage, zeigt aber keine Trefferliste; seine Entscheidung ist unverändert. Vom Protokoll her werden ohne dritte Anmeldenachricht weder Benutzer noch Passwort geprüft (Befund SYNC-20261128-725). Prüfstand 0.30.0 (2026-11-28): QA SYNC-20261128-729 ohne App-Fehler (1283 Unit-Tests; Kennzeichnung, Sortierung, Rechnername, echtes NAS ohne Kennzeichnung und «PC neu suchen» mit gespeichertem Namen im Emulator bestanden; Suchdauer unverändert rund 5,8 s; ohne gespeicherten Namen nicht eigens geprüft; lintDebug nicht ausgeführt). UX SYNC-20261128-728 bestanden (ein Windows-Treffer; Grenzen in TESTING.md). Am geprüften Windows-PC kein Ereignis 4625 und keine Einträge in SMBServer/Security und SMBServer/Operational (ein Rechner, ohne Gegenprobe; Ausgaben vom Benutzer); NAS offen. Ungeklärt: vereinzelt abgeschnitten gezeichnetes Ergebnisfenster im Emulator, kein App-Fehler nachgewiesen. Sortierung, Anzeigename und Kennzeichnung von Documentation im Code gelesen.
+- **Betroffene Komponenten:** sync/PcFinder.kt, smb/SmbSession.kt, smb/PcNameGate.kt, ui/PcSearchDialog.kt, res/values*/strings_profile.xml
+- **Abhängigkeiten:** DEC-309, DEC-317
+
 ---
 
 ### DEC-309: PC-Suche im Heimnetz und «PC neu suchen» nach IP-Wechsel nur mit Bestätigung (ergänzt DEC-204, DEC-205, DEC-192)
@@ -1213,7 +1238,7 @@ Anhänge: [A. Offene Entscheidungen](#a-offene-entscheidungen) · [B. Änderungs
   4. *Umsetzungsdetail (0.27.2/0.27.3, SYNC-20261126-620, -622, laut Development; `PcMove.stillAffected` und `GlobalSettings.clearAfterPcMove` von Documentation im Code gelesen, in der QA-Nachprüfung 2026-11-26 bestanden):* Nach **Übernehmen** entfallen die Meldungen «PC nicht erreichbar» und «PC nicht erkannt» der geänderten Profile. Wartezustand und Überspring-Grund entfallen erst, wenn kein betroffenes Profil übrig ist; betreffen sie andere Profile oder gemischte Gründe, oder sind die Profile unbekannt (vor dem Update gespeichert), bleiben sie. Es startet keine Synchronisierung, die Planung der automatischen Läufe bleibt gleich, und die Statuskarte meldet bis zum nächsten Lauf nicht «Alles gesichert».
 - **Begründung:** Die Ersteinrichtung war im Beta-Test die grösste Hürde. Die PC-Kennung ist nicht geheim (DEC-204), deshalb übernimmt LeoSync nie von selbst eine Adresse.
 - **Alternativen:** Vollautomatische Übernahme (verworfen, siehe Begründung). Windows-Assistent und QR-Code: DEC-313.
-- **Konsequenzen:** Die Startseiten-Meldung «PC nicht erreichbar» entsteht erst nach 24 Stunden ohne erfolgreichen Lauf (DEC-296); davor steht die Suche nur im Profil-Editor. Eine feste Adresse im Router bleibt empfohlen. Ab targetSdk 37 ist die Heimnetz-Berechtigung nötig (DEC-308).
+- **Konsequenzen:** Die Startseiten-Meldung «PC nicht erreichbar» entsteht erst nach 24 Stunden ohne erfolgreichen Lauf (DEC-296); davor steht die Suche nur im Profil-Editor. Eine feste Adresse im Router bleibt empfohlen. Ab targetSdk 37 ist die Heimnetz-Berechtigung nötig (DEC-308). Ergänzung 2026-11-28 (DEC-338, umgesetzt in 0.30.0): Die PC-Suche kennzeichnet Windows-Geräte und zeigt sie zuoberst; dafür geht an jedes gefundene Gerät zusätzlich die erste Anmeldenachricht ohne Benutzerdaten. Punkt 1 «nur Aushandeln» ist damit erweitert.
 - **Betroffene Komponenten:** `sync/PcFinder.kt`, `sync/PcMove.kt`, `ui/PcSearchDialog.kt`, `ui/ProfileScreen.kt`, `ui/HomeScreen.kt`, `ui/MessagesCard.kt`, `data/SyncDao.kt`, `smb/SmbSession.kt`, `smb/SessionGuard.kt`
 - **Aktualisierung (2026-11-26):** Ändert Windows die Kennung bei einem Neustart (Befund bei DEC-204), findet «PC neu suchen» den PC bis 0.28.1 nicht über die gespeicherte Kennung. Seit 0.29.0 gilt auch ein Treffer mit gleichem Rechnernamen (DEC-317).
 - **Abhängigkeiten:** DEC-192, DEC-204, DEC-205, DEC-296, DEC-308
@@ -3668,7 +3693,7 @@ guard (ohne DB-Migration).
   3. **Checkliste «Nach dem Import»** oben auf der Startseite: eine Zeile je Profil mit dem nächsten nötigen Schritt und einer Schaltfläche («Ordner wählen» bei verlorener Freigabe, «Verbindung testen» bei noch unbekannter PC-Kennung, «Jetzt starten» für den ersten Abgleich); Zeilen entfallen einzeln, die Karte verschwindet, sobald jedes Profil einmal gelaufen ist (nicht wegwischbar, nur einklappbar); Abschluss einmalig als Snackbar «Alle Profile bereit».
 - **Begründung:** Die beiden Apps haben verschiedene Kennungen und teilen keine Daten (DEC-286); der Import lässt Profile absichtlich auf den ersten Start warten («Schläfer-Falle», DEC-103, DEC-135), und das war bisher nirgends sichtbar.
 - **Alternativen:** Variante B (nur Zeile in den Einstellungen) zu versteckt; Variante C (Hinweis in der alten App) braucht ein Update der alten App. Checkliste: Hinweis-Zähler (zu unauffällig) oder blockierender Assistent (mühsam).
-- **Konsequenzen:** Der Umzug braucht keine Datenübernahme anderer Art. Texte DE/EN stehen in SYNC-20261114-343 und -326. Quelle: UX-Specialist (SYNC-20261115-355); Code nicht nachgeprüft.
+- **Konsequenzen:** Der Umzug braucht keine Datenübernahme anderer Art. Texte DE/EN stehen in SYNC-20261114-343 und -326. Quelle: UX-Specialist (SYNC-20261115-355); Code nicht nachgeprüft. Fehlerkorrektur 0.29.15 (SYNC-20261128-720, keine neue Entscheidung): Die Checkliste führt nur importierte Profile; neu angelegte Ordner-Profile erschienen vorher ebenfalls darin.
 - **Betroffene Komponenten:** `ui/HomeScreen.kt`, `backup/BackupManager`
 - **Aktualisierung (2026-11-20, DEC-296, 0.20.0, Entfernung 0.24.3):** Die eigenständige Karte «Nach dem Import» (`ImportChecklistCard`, `ImportChecklistTest`) war seit 0.20.0 verwaist: Die Sammelkachel «Meldungen» (DEC-296) hat die Checkliste als Seite mit dem Etikett «Tip» (Stufe 6) übernommen (UX-Aufträge -416/-417, Review -417 E bestanden), zusammengefasst als «2 Profile warten auf die erste Synchronisierung» mit «Jetzt starten»; nach dem Start verschwindet sie. Der tote Code wurde mit SYNC-20261120-503 entfernt. Die Snackbar «Alle Profile bereit» blieb offen. Quelle: Pflichtangabe des Benutzers im Chat Documentation; nicht im Code nachgeprüft.
 - **Abhängigkeiten:** DEC-089, DEC-103, DEC-110, DEC-135, DEC-286; ergänzt durch DEC-296
@@ -3731,7 +3756,7 @@ guard (ohne DB-Migration).
   6. **Benachrichtigung:** eine Sammelmeldung je Lauf mit einer Zeile je Ursache, alle fehlgeschlagenen Profile. `SyncWorker` schreibt je Profil Einträge (Vorprüfung, Laufergebnis FAILED/PARTIAL) und löscht sie bei Erfolg, beim Löschen des Profils und bei bestandener Vorprüfung; ein Fehler von Profil A bleibt, wenn B läuft.
 - **Begründung:** Mehrere Profile desselben PCs meldeten dieselbe Ursache mehrfach; die Gruppierung zeigt die Ursache einmal, ohne dass ein Fehler verloren geht.
 - **Alternativen:** Room-Tabelle (verworfen: Schemaänderung für flüchtige Zustände); Ableitung aus dem Bestand (nicht möglich); Vorprüfungen als Verlaufseintrag (verworfen).
-- **Konsequenzen:** Ersetzt die Kartenreihenfolge aus 0.19.12 (DEC-295, DEC-288); ergänzt DEC-270. Hilfe angepasst (Startseite, «Meldungen»). Quelle: Architecture (SYNC-20261115-402, -410), UX-Specialist (-401, -408), Development (-409, -414, -416, -418); von Documentation nicht im Code nachgeprüft.
+- **Konsequenzen:** Ersetzt die Kartenreihenfolge aus 0.19.12 (DEC-295, DEC-288); ergänzt DEC-270. Hilfe angepasst (Startseite, «Meldungen»). Quelle: Architecture (SYNC-20261115-402, -410), UX-Specialist (-401, -408), Development (-409, -414, -416, -418); von Documentation nicht im Code nachgeprüft. Ergänzt durch DEC-335 (0.29.14): eine Meldung bei verlorenem Zugriff auf den Handy-Ordner.
 - **Betroffene Komponenten:** `sync/Problems.kt` (`ProblemKind`, `ProblemStore`, `ProblemGrouping`), `ui/MessagePager.kt`, `ui/MessagesCard.kt`, `ui/HomeScreen.kt` (`HomeStatus`), `sync/SyncWorker.kt`, `sync/SyncScheduler.kt`, `sync/Notifications.kt`
 - **Abhängigkeiten:** DEC-270, DEC-288, DEC-290, DEC-295
 
@@ -3773,6 +3798,18 @@ guard (ohne DB-Migration).
 - **Konsequenzen:** Umgesetzt in 0.29.10; QA im Emulator am Testserver bestanden (SYNC-20261127-697), nicht an echtem PC oder NAS.
 - **Betroffene Komponenten:** ui/ProfileParts.kt
 - **Abhängigkeiten:** DEC-330
+
+### DEC-335: Verlorener Zugriff auf den Handy-Ordner: nur eine, aus der Berechtigung abgeleitete Meldung (ergänzt DEC-296)
+- **Status:** Implemented
+- **Datum:** 2026-11-28
+- **Kategorie:** UI
+- **Ticket:** SYNC-20261128-717
+- **Entscheidung:** Variante A: Bei verlorenem Zugriff auf den Handy-Ordner zeigt die Meldungskachel je Profil nur die aus der Berechtigung abgeleitete Meldung; sie verschwindet sofort nach der Neuwahl des Ordners. Der gespeicherte Eintrag eines Laufs wird dafür nicht angezeigt. Titel ohne PC-Adresse, eigener Text DE «LeoSync darf nicht mehr auf den Handy-Ordner zugreifen. Öffne das Profil und wähle den Ordner neu.» / EN «LeoSync can no longer access the phone folder. Open the profile and choose the folder again.» Verlauf, Benachrichtigung und die Zeile auf der Profilkarte (DEC-243) bleiben unverändert.
+- **Begründung:** Benutzerfreigabe 2026-11-28 (Chat UX, SYNC-20261128-713): Derselbe Sachverhalt erschien mehrfach.
+- **Alternativen:** B: nur Titel und Text ändern (Doppelung bliebe); reine Zuordnung der Fehlerkennung (Profil doppelt, veraltete Meldung).
+- **Konsequenzen:** Umgesetzt in 0.29.14 (SYNC-20261128-716); QA SYNC-20261128-719 und UX SYNC-20261128-718 im Emulator bestanden. Einträge aus Läufen vor 0.29.12 können bis zum nächsten gelungenen Lauf eine zweite Seite zeigen.
+- **Betroffene Komponenten:** sync/Problems.kt, ui/HomeScreen.kt
+- **Abhängigkeiten:** DEC-296, DEC-243
 
 ---
 
@@ -4498,7 +4535,7 @@ guard (ohne DB-Migration).
 - **Entscheidung:** UX und QA starten den Emulator selbstständig und bedienen ihn für ihre Prüfaufträge ohne Einzelerlaubnis. Sie dürfen in der App alle nötigen Einstellungen vornehmen und entfernen. Werden Profile bearbeitet oder entfernt, legen sie zuerst einen Export an und stellen den ursprünglichen Zustand nach den Tests per Import wieder her. Die Shares der Testprofile liegen unter `D:\testsync` und `X:\testsync`; dort dürfen beide Rollen alle nötigen Dateioperationen ausführen (erstellen, ändern, verschieben, löschen usw.). Andere Rollen brauchen weiterhin die Erlaubnis pro Lauf; Builds bleiben unverändert nur mit Erlaubnis pro Lauf. Profile mit Zugangsdaten richtet weiterhin der Inhaber ein.
 - **Begründung:** Freigabe des Inhabers am 2026-11-10 (erste Fassung) und Erweiterung am selben Tag; UX- und QA-Prüfaufträge sind ohne selbstständigen Emulator und ohne Einstellungs- und Dateizugriff nicht ausführbar. Export vor jeder Profiländerung und Import danach schützen die vorhandenen Profile des Inhabers.
 - **Alternativen:** Erlaubnis pro Lauf auch für UX und QA (verworfen).
-- **Konsequenzen:** DEC-184 gilt für den Emulator nur noch für die übrigen Rollen (teilweise ersetzt); die Regel zu Builds bleibt. Die Testordner in DEC-185 (Download/Testsync ⇄ `\\<IP>\Fotos\testsync`) sind für UX und QA durch `D:\testsync` und `X:\testsync` ersetzt. Seit 2026-11-27 gilt für die hier genannten Testordner: LeoSync arbeitet nur im Unterordner LeoSync (DEC-329). Zu Schnappschüssen (Benutzerfreigabe über Leo LEO-20261127-021, 2026-11-27, SYNC-20261127-695; qa/emulator.md): Dass -no-snapshot-save Änderungen verwirft, ist nur für LeoSync_API35 geprüft; auf Medium_Phone_API_37.0 und jedem ungeprüften AVD wird immer vorher exportiert. Alte Schnappschüsse mit Profilen auf ganze Testordner werden nicht ungeprüft geladen.
+- **Konsequenzen:** DEC-184 gilt für den Emulator nur noch für die übrigen Rollen (teilweise ersetzt); die Regel zu Builds bleibt. Die Testordner in DEC-185 (Download/Testsync ⇄ `\\<IP>\Fotos\testsync`) sind für UX und QA durch `D:\testsync` und `X:\testsync` ersetzt. Seit 2026-11-27 gilt für die hier genannten Testordner: LeoSync arbeitet nur im Unterordner LeoSync (DEC-329). Zu Schnappschüssen (Benutzerfreigabe über Leo LEO-20261127-021, 2026-11-27, SYNC-20261127-695; qa/emulator.md): Dass -no-snapshot-save Änderungen verwirft, ist nur für LeoSync_API35 geprüft; auf Medium_Phone_API_37.0 und jedem ungeprüften AVD wird immer vorher exportiert. Alte Schnappschüsse mit Profilen auf ganze Testordner werden nicht ungeprüft geladen. Zu den Testprofilen gilt seit dem 2026-11-28 ergänzend DEC-337.
 - **Betroffene Komponenten:** `CLAUDE.md` §1 (Emulator, Schreibrechte), `.claude/roles/UX-Specialist.md`, `.claude/roles/QA-Specialist.md`
 - **Abhängigkeiten:** DEC-184 (ergänzt), DEC-185 (ergänzt), DEC-210
 
@@ -4649,6 +4686,54 @@ guard (ohne DB-Migration).
 - **Konsequenzen:** –
 - **Betroffene Komponenten:** –
 - **Abhängigkeiten:** DEC-321
+
+### DEC-333: Sprachressourcen der Bibliotheken werden nicht auf DE/EN beschränkt
+- **Status:** Implemented
+- **Datum:** 2026-11-28 (Entscheidung 2026-11-27)
+- **Kategorie:** Verteilung
+- **Ticket:** SYNC-20261127-706
+- **Entscheidung:** Die Sprachressourcen der eingebundenen Bibliotheken werden nicht auf Deutsch und Englisch beschränkt. Die Play Console zeigt deshalb 85 Lokalisierungen, die App-Texte gibt es nur in DE und EN.
+- **Begründung:** Benutzerentscheid 2026-11-27, gemeldet in SYNC-20261127-706.
+- **Alternativen:** –
+- **Konsequenzen:** In anderen Sprachen kann eine Mischsprache entstehen (Bibliotheksteile übersetzt, App-Texte nicht); das wird in Kauf genommen.
+- **Betroffene Komponenten:** –
+- **Abhängigkeiten:** –
+
+### DEC-334: R8-Keep-Regeln bleiben unverändert; DEX-Codeoptimierung «Medium» akzeptiert (ergänzt DEC-014)
+- **Status:** Implemented
+- **Datum:** 2026-11-28 (Entscheidung 2026-11-27)
+- **Kategorie:** Verteilung
+- **Ticket:** SYNC-20261127-706
+- **Entscheidung:** Die R8-Keep-Regeln in app/proguard-rules.pro (SMBJ, BouncyCastle und DCE/RPC vollständig) bleiben, wie sie sind. Die in der Play Console gezeigte DEX-Codeoptimierung «Medium» (ca. 35 %) wird akzeptiert.
+- **Begründung:** Benutzerentscheid 2026-11-27, gemeldet in SYNC-20261127-706: Engere Regeln riskieren Verbindungsfehler, die nur im Release-Build auftreten.
+- **Alternativen:** –
+- **Konsequenzen:** –
+- **Betroffene Komponenten:** app/proguard-rules.pro
+- **Abhängigkeiten:** DEC-014
+
+### DEC-336: Kette K-20261128-1: Umfang, Debug-Builds durch QA und Website-Bilder
+- **Status:** Implemented
+- **Datum:** 2026-11-28
+- **Kategorie:** Arbeitsweise
+- **Ticket:** SYNC-20261128-712
+- **Entscheidung:** Benutzerentscheide im PM-Chat: (1) Folgeaufträge aus den UX- und QA-Tests werden in der Kette abgearbeitet. (2) SYNC-20261126-646 bleibt ausserhalb. (3) Der Nebenbefund zum Import-Tipp geht an Development (SYNC-20261128-720). (4) Ausdrückliche Freigabe für diesen Lauf: QA baut die APKs, damit UX mit den aktuellen Builds arbeitet; der Project Manager versteht darunter nur Debug-APKs (dem Benutzer so mitgeteilt): kein build.bat, keine Release-APK, kein Bundle. (5) SYNC-20261128-721 gehört zur Kette: QA nimmt die Bilder mit verschlüsselten Testprofilen auf, die auf ein NAS zeigen, und ersetzt IP-Adresse und Benutzername nachträglich auf den Bildern. (6) Zu den Testprofilen in diesem Lauf: QA darf mit den Profilen und den Dateien darin tun, was nötig ist, am Schluss wird das Backup der Profile wiederhergestellt (inzwischen als Dauerregel erfasst).
+- **Begründung:** Benutzerentscheide 2026-11-28, gemeldet in SYNC-20261128-712. (1) bis (6) gelten für diese Kette; (6) ersetzte eine engere Vorgabe des Project Managers.
+- **Alternativen:** –
+- **Konsequenzen:** Die Bilder aus SYNC-20261128-721 sind laut QA zusammengesetzt und anonymisiert, keine reinen Echtaufnahmen.
+- **Betroffene Komponenten:** –
+- **Abhängigkeiten:** –
+
+### DEC-337: Testprofile: QA und UX dürfen damit alles Nötige tun, am Schluss Backup wiederherstellen (ergänzt DEC-212)
+- **Status:** Implemented
+- **Datum:** 2026-11-28
+- **Kategorie:** Arbeitsweise
+- **Ticket:** SYNC-20261128-712, SYNC-20261128-724 (LEO-20261128-027, -028)
+- **Entscheidung:** Dauerhafte Regel für QA und UX (Leo DEC-035). Wortlaut des Benutzers: «die profile und dateien darin sind zum testen da». QA und UX dürfen mit den Testprofilen der Test-Emulatoren und den Dateien darin alles tun, was die Tests erfordern (Profile anlegen, ändern, entfernen; Dateien erstellen, ändern, verschieben, löschen; App-Daten zurücksetzen). Pflicht: vorher exportieren und den Export nachprüfen (Datei vorhanden, nicht leer), erst danach ändern, entfernen oder zurücksetzen; schlägt der Export fehl, nichts ändern oder zurücksetzen. Am Schluss das Backup per Import wiederherstellen, selbst angelegte Profile löschen und im Bericht vermerken. Löschen und Wiederherstellen werden erst nach Nachprüfung in der Profilliste als erledigt gemeldet. Andere Daten, echte Geräte und fremde Unterordner fallen nicht darunter.
+- **Begründung:** Benutzerentscheid 2026-11-28 (Chat PM), gemeldet in SYNC-20261128-712. Er gilt dauerhaft, nicht nur für die Kette K-20261128-1.
+- **Alternativen:** –
+- **Konsequenzen:** Die Regelwerk-Dateien sind angepasst (Leo:PK, LEO-20261128-027; Zusatz LEO-20261128-028): CLAUDE.md §1 (Emulator), UX-Specialist.md §4, QA-Specialist.md §3, qa/emulator.md (Anpassung laut Auftrag SYNC-20261128-724; Nachprüf-Zusatz von Documentation per Suche in CLAUDE.md und qa/emulator.md bestätigt). Anlass für Exportpflicht und Nachprüfung: Vorfälle SYNC-20261128-715 (App-Reset trotz fehlgeschlagenem Export) und -718; Benutzer zum Zusatz: «das sollte nicht passieren».
+- **Betroffene Komponenten:** –
+- **Abhängigkeiten:** DEC-212
 
 ---
 

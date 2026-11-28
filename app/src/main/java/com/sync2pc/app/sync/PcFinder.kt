@@ -18,8 +18,10 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * PC-Suche im Heimnetz (SYNC-20261125-580). Nur auf Antippen, nur im WLAN, nie im Hintergrund, Ergebnis wird nicht gespeichert.
  * Gesucht wird über Port 445 (Windows ist ohne Zusatzsoftware nicht per mDNS als SMB-Dienst sichtbar) in höchstens 254 Adressen des
- * eigenen Netzes; je Treffer wird nur ausgehandelt (PC-Kennung, keine Anmeldung): vor der Auswahl des Benutzers werden keine
- * Zugangsdaten gesendet. Die Kandidatenbildung und der Ablauf ([candidates], [scan]) sind rein und mit austauschbarem Prüfer testbar.
+ * eigenen Netzes; je Treffer wird ausgehandelt (PC-Kennung) und die erste Anmeldenachricht ohne Benutzer-, Domänen- und Gerätenamen
+ * gesendet (Rechnernamen und Windows-Merkmal aus der Challenge, SYNC-20261128-725), nie eine Anmeldung: vor der Auswahl des Benutzers
+ * werden keine Zugangsdaten gesendet. Die Kandidatenbildung und der Ablauf ([candidates], [scan]) sind rein und mit austauschbarem
+ * Prüfer testbar.
  */
 object PcFinder {
     /** Obergrenze der geprüften Adressen */
@@ -106,6 +108,12 @@ object PcFinder {
     /** Sortierschlüssel einer IPv4-Adresse (numerisch); Nicht-Adressen kommen zuletzt */
     private fun order(host: String): Long = parseV4(host) ?: Long.MAX_VALUE
 
+    /**
+     * Anzeigename eines Treffers: der rückwärts aufgelöste Name, sonst der Rechnername aus der Challenge (SYNC-20261128-725),
+     * sonst null. Nur für die Anzeige: fälschbar und ohne Einfluss auf die Wiedererkennung.
+     */
+    fun displayName(found: Found): String? = found.name ?: found.names?.netBios
+
     // ---- Ablauf (rein, mit austauschbarem Prüfer) --------------------------------------------------------------------
 
     /** Zeigt der Fehler, dass das System den Zugriff aufs lokale Netz verweigert? (Berechtigung fehlt: EPERM bzw. SecurityException) */
@@ -117,7 +125,8 @@ object PcFinder {
     /**
      * Prüft alle [candidates] mit [probe] (null = kein SMB-Gerät), begrenzt gleichzeitig ([concurrency]), abbrechbar (Abbruch der
      * Coroutine bricht die Suche ab, es bleibt nichts zurück). [onProgress] erhält (geprüft, gesamt). Eine verweigernde Prüfung
-     * ([isPermissionDenied]) setzt [Scan.denied] und zählt als kein Treffer. Treffer nach Adresse sortiert.
+     * ([isPermissionDenied]) setzt [Scan.denied] und zählt als kein Treffer. Treffer mit Windows-Merkmal zuerst, innerhalb beider
+     * Gruppen nach Adresse sortiert (SYNC-20261128-725).
      */
     suspend fun scan(
         candidates: List<String>,
@@ -144,7 +153,7 @@ object PcFinder {
                 r
             }
         }
-        val found = jobs.mapNotNull { it.await() }.sortedBy { order(it.host) }
+        val found = jobs.mapNotNull { it.await() }.sortedWith(compareBy<Found> { !it.windows }.thenBy { order(it.host) })
         Scan(found, denied.get(), done.get())
     }
 
@@ -162,11 +171,11 @@ object PcFinder {
     }
 
     /**
-     * Prüft eine Adresse: Port 445 mit kurzem Zeitlimit, dann nur aushandeln (keine Anmeldung, keine Zugangsdaten). Ein Name wird,
-     * soweit ermittelbar, rückwärts aufgelöst (mit Zeitlimit), sonst null. Verweigert das System den Zugriff, wird der Fehler weitergegeben.
-     * [withNames] («PC neu suchen» mit gespeichertem Rechnernamen): zusätzlich die erste Anmeldenachricht ohne Benutzerdaten.
+     * Prüft eine Adresse: Port 445 mit kurzem Zeitlimit, dann aushandeln und die erste Anmeldenachricht ohne Benutzerdaten
+     * (keine Anmeldung, keine Zugangsdaten). Ein Name wird, soweit ermittelbar, rückwärts aufgelöst (mit Zeitlimit), sonst null.
+     * Verweigert das System den Zugriff, wird der Fehler weitergegeben.
      */
-    suspend fun probe(host: String, withNames: Boolean = false): Found? = withContext(Dispatchers.IO) {
+    suspend fun probe(host: String): Found? = withContext(Dispatchers.IO) {
         val reachable = try {
             java.net.Socket().use { it.connect(java.net.InetSocketAddress(host, 445), CONNECT_TIMEOUT_MS) }
             true
@@ -175,7 +184,7 @@ object PcFinder {
             false
         }
         if (!reachable) return@withContext null
-        val neg = SmbSession.probePc(host, withNames) ?: return@withContext null
+        val neg = SmbSession.probePc(host) ?: return@withContext null
         val name = withTimeoutOrNull(NAME_TIMEOUT_MS) {
             try { java.net.InetAddress.getByName(host).canonicalHostName.takeIf { it.isNotBlank() && it != host } } catch (e: Exception) { null }
         }
@@ -183,10 +192,10 @@ object PcFinder {
     }
 
     /** Sucht im WLAN des Handys. Nur auf Antippen aufrufen. */
-    suspend fun search(context: Context, withNames: Boolean = false, onProgress: (Int, Int) -> Unit = { _, _ -> }): Outcome {
+    suspend fun search(context: Context, onProgress: (Int, Int) -> Unit = { _, _ -> }): Outcome {
         val net = localNet(context) ?: return Outcome.NoWifi
         // SYNC-20261126-589 B5: nicht nur die WLAN-Adresse, alle Adressen des Handys auslassen (weitere Schnittstellen antworten sonst als «PC»)
-        val result = scan(without(candidates(net.address, net.prefix), deviceAddresses()), onProgress = onProgress) { probe(it, withNames) }
+        val result = scan(without(candidates(net.address, net.prefix), deviceAddresses()), onProgress = onProgress) { probe(it) }
         return if (result.denied && result.found.isEmpty()) Outcome.NoPermission else Outcome.Done(result.found)
     }
 

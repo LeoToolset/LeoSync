@@ -21,6 +21,7 @@
     <string name="prob_title_negotiation">Connection setup failed</string>
     <string name="prob_title_pc_folder_missing">Folder on the PC missing</string>
     <string name="prob_title_phone_folder_lost">Access to the phone folder lost</string>
+    <string name="prob_text_phone_folder_lost">LeoSync can no longer access the phone folder. Open the profile and choose the folder again.</string>
     <string name="prob_title_restore_failed">Restore failed</string>
     <string name="prob_title_unknown">Sync failed</string>
     <string name="prob_title_conflicts">Conflicts are waiting</string>

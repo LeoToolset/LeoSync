@@ -13,7 +13,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.IOException
 
 /**
  * "Speicher freigeben" für Ordner-Profile (0.7.0): Dateien, die nachweislich unverändert auf dem PC liegen, auf dem
@@ -162,7 +161,7 @@ object FolderFreer {
     private fun tree(context: Context, profile: Profile): LocalTree {
         val uri = Uri.parse(profile.localTreeUri)
         if (!LocalTree.hasPermission(context, uri))
-            throw IOException(com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.err_local_access_lost))
+            throw com.sync2pc.app.sync.LocalFolderException(com.sync2pc.app.R.string.err_local_access_lost)
         return LocalTree(context, uri)
     }
 }

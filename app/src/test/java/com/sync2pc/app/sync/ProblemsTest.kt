@@ -24,6 +24,50 @@ class ProblemsTest {
     private fun group(list: List<Problem>, now: Long = 10 * 24 * H, lastOk: Map<Long, Long?> = emptyMap(), c: CollectedItems = CollectedItems()) =
         ProblemGrouping.group(list, names, lastOk, c, now)
 
+    // ---- Verlorener Zugriff auf den Handy-Ordner (SYNC-20261128-716) ----
+    private fun code(id: Int) = com.sync2pc.app.l10n.Msg.of(id).toCode()!!
+
+    @Test fun lostPhoneFolderRunIsItsOwnKind() {
+        val c = code(com.sync2pc.app.R.string.err_local_access_lost)
+        assertEquals(ProblemKind.PHONE_FOLDER_LOST to c, ProblemFactory.fromFailedRun(c, "Text"))
+        // andere Ordnerfehler bleiben, wie sie sind
+        val missing = code(com.sync2pc.app.R.string.eng_local_missing)
+        assertEquals(ProblemKind.UNKNOWN to missing, ProblemFactory.fromFailedRun(missing, "Text"))
+    }
+
+    @Test fun lostPhoneFolderIsShownOnlyFromThePermission() {
+        val c = code(com.sync2pc.app.R.string.err_local_access_lost)
+        val storedNew = pr(1, ProblemKind.PHONE_FOLDER_LOST, detail = c)
+        val storedOld = pr(1, ProblemKind.UNKNOWN, detail = c) // aus 0.29.12
+        for (p in listOf(storedNew, storedOld)) assertTrue(ProblemKinds.shownFromPermissionOnly(p))
+        for (p in listOf(
+            pr(1, ProblemKind.UNKNOWN, detail = code(com.sync2pc.app.R.string.eng_local_missing)),
+            pr(1, ProblemKind.UNKNOWN, detail = "IOException: irgendetwas"),
+            pr(1, ProblemKind.GUARD, detail = "LOCAL_MISSING"),
+            pr(1, ProblemKind.PC_UNREACHABLE),
+        )) assertFalse(p.toString(), ProblemKinds.shownFromPermissionOnly(p))
+
+        // Wie auf der Startseite: gespeicherte ausblenden, abgeleitete dazu -> eine Seite, ein Profil, nur «Profil öffnen»
+        val derived = pr(1, ProblemKind.PHONE_FOLDER_LOST)
+        for (stored in listOf(storedNew, storedOld)) {
+            val g = group(listOf(stored).filter { !ProblemKinds.shownFromPermissionOnly(it) } + derived).single()
+            assertEquals(ProblemKind.PHONE_FOLDER_LOST, g.kind)
+            assertEquals(listOf(ProblemProfile(1, "Alpha")), g.profiles)
+            assertEquals(setOf(ProblemAction.OPEN_PROFILE), g.actions)
+            // Ordner neu gewählt, noch kein Lauf: nichts abgeleitet, also keine Meldung
+            assertTrue(group(listOf(stored).filter { !ProblemKinds.shownFromPermissionOnly(it) }).isEmpty())
+        }
+    }
+
+    @Test fun lostPhoneFolderTitleHasNoPc() {
+        val groups = ProblemGrouping.group(
+            listOf(pr(1, ProblemKind.PHONE_FOLDER_LOST), pr(2, ProblemKind.PC_FOLDER_MISSING)), names, emptyMap(), CollectedItems(),
+            10 * 24 * H, mapOf("host:nas" to "NAS"),
+        ).associateBy { it.kind }
+        assertEquals("", groups.getValue(ProblemKind.PHONE_FOLDER_LOST).pcLabel)
+        assertEquals("NAS", groups.getValue(ProblemKind.PC_FOLDER_MISSING).pcLabel)
+    }
+
     // ---- Speicher ----
     @Test fun storeRoundTripAndPerProfile() {
         val s = ProblemStore(MapKv())

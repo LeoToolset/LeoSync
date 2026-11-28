@@ -111,6 +111,13 @@ internal enum class ChecklistStep { FOLDER, TEST, SYNC }
 
 internal data class ChecklistRow(val profileId: Long, val name: String, val step: ChecklistStep)
 
+/**
+ * Gehört das Profil in die Checkliste «Nach dem Import» (DEC-290)? Nur wartende Profile, die nicht auf diesem Handy neu
+ * angelegt wurden (SYNC-20261128-720): neue warten ebenfalls auf den ersten Start (DEC-103), sind aber kein Import.
+ */
+internal fun inImportChecklist(profileId: Long, awaitingFirstStart: Set<Long>, createdHere: Set<Long>): Boolean =
+    profileId in awaitingFirstStart && profileId !in createdHere
+
 /** Reine Regel: welcher Schritt steht als Nächstes an? Ordnerzugriff fehlt → Ordner; PC noch nicht erkannt → Test; sonst Start */
 internal fun nextChecklistStep(folderAccessLost: Boolean, pcKnown: Boolean): ChecklistStep = when {
     folderAccessLost -> ChecklistStep.FOLDER

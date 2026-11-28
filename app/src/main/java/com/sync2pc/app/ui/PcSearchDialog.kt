@@ -17,6 +17,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -86,7 +87,7 @@ internal fun PcSearchDialog(
     LaunchedEffect(attempt) {
         outcome = null
         progress = 0 to 1
-        outcome = PcFinder.search(ctx, withNames = savedGuid != null && savedNames != null) { done, total -> progress = done to total }
+        outcome = PcFinder.search(ctx) { done, total -> progress = done to total }
     }
     val result = outcome
     val decision = (result as? PcFinder.Outcome.Done)?.takeIf { savedGuid != null }
@@ -148,16 +149,27 @@ internal fun PcSearchDialog(
     )
 }
 
-/** Trefferzeile, sichtbar antippbar: Name als Überschrift (darunter die Adresse), ohne Namen die Adresse (darunter «Name unbekannt») */
+/**
+ * Trefferzeile, sichtbar antippbar: Name als Überschrift (darunter die Adresse), ohne Namen die Adresse (darunter «Name unbekannt»);
+ * bei Windows-Merkmal darunter die Kennzeichnung «Windows» (SYNC-20261128-725), nie eine Gegenaussage.
+ */
 @Composable
 private fun PcHitRow(found: PcFinder.Found, onClick: () -> Unit) {
+    val name = PcFinder.displayName(found)
     OutlinedCard(onClick = onClick, modifier = Modifier.fillMaxWidth().semantics { role = Role.Button }) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(AppIcons.Computer, contentDescription = null)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(found.name ?: found.host, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                Text(if (found.name != null) found.host else str(R.string.pcsearch_no_name),
+                Text(name ?: found.host, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                Text(if (name != null) found.host else str(R.string.pcsearch_no_name),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (found.windows) {
+                    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.padding(top = 4.dp)) {
+                        Text(str(R.string.pcsearch_windows), modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    }
+                }
             }
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
         }

@@ -25,6 +25,15 @@ fun isNetworkError(e: Throwable): Boolean {
     return false
 }
 
+/**
+ * Der Handy-Ordner eines Profils ist nicht mehr zugänglich bzw. nicht vorhanden (SYNC-20261128-710). Eigener Typ, damit
+ * Anzeige und Verlauf den Text ohne Klassennamen zeigen und seine Kennung speichern (zieht nach einem Sprachwechsel mit).
+ */
+class LocalFolderException(val textId: Int) : java.io.IOException() {
+    override val message: String get() = com.sync2pc.app.l10n.str(textId)
+    fun toMsg(): com.sync2pc.app.l10n.Msg = com.sync2pc.app.l10n.Msg.of(textId)
+}
+
 /** Eintrag war beim Scan regulär, ist aber inzwischen pending/trashed (z. B. Umbenennung durch System-UI). */
 class LocalItemNotReadyException(message: String, cause: Throwable) : java.io.IOException(message, cause)
 
@@ -40,7 +49,8 @@ fun isPendingOrTrashed(e: Throwable): Boolean =
  * Der technische Text ([shortError]) bleibt im Verlauf (aufklappen) und in der Diagnose.
  */
 fun friendlyError(e: Throwable): String? =
-    pcIdentityOf(e)?.message ?: encryptionOf(e)?.message ?: pausedOf(e)?.message ?: folderDeniedOf(e)?.message ?: friendlyErrorId(e)?.let { com.sync2pc.app.l10n.str(it) }
+    pcIdentityOf(e)?.message ?: encryptionOf(e)?.message ?: pausedOf(e)?.message ?: folderDeniedOf(e)?.message ?: localFolderOf(e)?.message
+        ?: friendlyErrorId(e)?.let { com.sync2pc.app.l10n.str(it) }
 
 /** Als Kennung (Verlauf, 0.12.0): verständlicher Text in der aktiven Sprache, sonst der technische Text wörtlich */
 fun userErrorMsg(e: Throwable): com.sync2pc.app.l10n.Msg =
@@ -48,6 +58,7 @@ fun userErrorMsg(e: Throwable): com.sync2pc.app.l10n.Msg =
         ?: encryptionOf(e)?.toMsg()
         ?: pausedOf(e)?.toMsg()
         ?: folderDeniedOf(e)?.toMsg()
+        ?: localFolderOf(e)?.toMsg()
         ?: friendlyErrorId(e)?.let { com.sync2pc.app.l10n.Msg.of(it) } ?: com.sync2pc.app.l10n.Msg.lit(shortError(e))
 
 /** "PC nicht sicher erkannt" (Text mit Host als Argument, deshalb ausserhalb von [friendlyErrorId]) */
@@ -63,6 +74,10 @@ private fun pausedOf(e: Throwable): com.sync2pc.app.smb.SmbLoginPausedException?
 private fun folderDeniedOf(e: Throwable): com.sync2pc.app.smb.SmbFolderDeniedException? =
     generateSequence(e) { t -> t.cause?.takeIf { it !== t } }.take(9)
         .firstOrNull { it is com.sync2pc.app.smb.SmbFolderDeniedException } as? com.sync2pc.app.smb.SmbFolderDeniedException
+
+private fun localFolderOf(e: Throwable): LocalFolderException? =
+    generateSequence(e) { t -> t.cause?.takeIf { it !== t } }.take(9)
+        .firstOrNull { it is LocalFolderException } as? LocalFolderException
 
 /** Ist die Ursache «Verschlüsselung erforderlich, aber nicht verfügbar»? (SYNC-20261111-172) */
 fun isEncryptionUnavailable(e: Throwable): Boolean =
@@ -142,13 +157,15 @@ fun shortErrorMsg(e: Throwable): com.sync2pc.app.l10n.Msg {
     encryptionOf(e)?.let { return it.toMsg() }
     if (e is com.sync2pc.app.mirror.ShareHaltException) return com.sync2pc.app.l10n.Msg.of(e.textId, e.profileName)
     if (e is PcWriteDeniedException) return e.toMsg()
-    return pcIdentityOf(e)?.toMsg() ?: pausedOf(e)?.toMsg() ?: folderDeniedOf(e)?.toMsg() ?: com.sync2pc.app.l10n.Msg.lit(shortError(e))
+    return pcIdentityOf(e)?.toMsg() ?: pausedOf(e)?.toMsg() ?: folderDeniedOf(e)?.toMsg() ?: localFolderOf(e)?.toMsg()
+        ?: com.sync2pc.app.l10n.Msg.lit(shortError(e))
 }
 
 /** Kurze, lesbare Fehlermeldung: innerste Ursache statt der ganzen Kette */
 fun shortError(e: Throwable): String {
     // Nie als rohe Ausnahme anzeigen (SYNC-20261111-144): auch die technische Kurzform ist der verständliche Text
     encryptionOf(e)?.let { return it.message }
+    localFolderOf(e)?.let { return it.message }
     if (e is com.sync2pc.app.mirror.ShareHaltException || e is PcWriteDeniedException) return e.message.orEmpty()
     var root: Throwable = e
     var depth = 0

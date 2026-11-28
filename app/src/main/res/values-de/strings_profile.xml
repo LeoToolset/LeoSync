@@ -52,6 +52,7 @@
     <string name="pcsearch_none">Kein PC gefunden. Prüfe, ob der PC eingeschaltet und die Dateifreigabe aktiv ist, oder gib die Adresse von Hand ein.</string>
     <string name="pcsearch_pick_hint">Tippe auf deinen PC. Auch andere Geräte mit Dateifreigabe (zum Beispiel ein NAS) erscheinen: wähle das richtige.</string>
     <string name="pcsearch_no_name">Name unbekannt</string>
+    <string name="pcsearch_windows">Windows</string>
     <string name="pcsearch_again_title">PC neu suchen</string>
     <string name="pcsearch_again_found_title">PC gefunden</string>
     <string name="pcsearch_again_none">Dein PC wurde in diesem Netz nicht gefunden. Es wurde nichts geändert. Prüfe, ob der PC eingeschaltet und das Handy im selben WLAN ist.</string>

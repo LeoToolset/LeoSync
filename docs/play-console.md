@@ -2,6 +2,12 @@
 
 **Stand:** 2026-11-21, gegen das Manifest 0.25.2 geprüft (Auftrag SYNC-20261121-542; Berechtigungsliste und Dienste aus dem Auftrag, von Documentation nicht selbst im Manifest gelesen) · **Quelle:** Auftrag SYNC-20261114-348 (Architecture), Konzept SYNC-20261114-342, DEC-286, DEC-287 · Der Inhaber reicht die Texte in der Play-Konsole ein. Das Manifest enthält: `INTERNET`, `ACCESS_NETWORK_STATE`, `READ_EXTERNAL_STORAGE` (nur bis Android 12, `maxSdk 32`), `WRITE_EXTERNAL_STORAGE` (nur bis Android 10), `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_MEDIA_VISUAL_USER_SELECTED`, `ACCESS_MEDIA_LOCATION`, `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `RECEIVE_BOOT_COMPLETED`, `WAKE_LOCK`; kein `REQUEST_INSTALL_PACKAGES`, kein `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, keine Standortberechtigung.
 
+**Release-Stand (2026-11-28, laut Release SYNC-20261127-706, Angaben des Inhabers; von Documentation nicht geprüft):**
+- 0.29.11 (Versionscode 29011) ist seit dem 2026-11-28, 11:53 Uhr, im **internen Test** veröffentlicht (Liste «Intern»).
+- Im **geschlossenen Test** ist 0.29.11 **noch nicht**: Die Einreichung scheitert seit dem 2026-11-27 serverseitig in der Play Console («Precondition check failed», HTTP 400), auch nach neu angelegtem Release; ein Support-Ticket bei Google ist offen. Release 29011 und die geänderte Testerliste liegen im Track Alpha zur Einreichung bereit.
+- Letzter Release davor war 0.25.8 (0.27.0 wurde nicht hochgeladen).
+- Eckdaten laut Play Console: 14 637 unterstützte Geräte, ab API 29, Ziel-SDK 36, 16-KB-Seitengrösse unterstützt, R8 im vollständigen Modus, DEX 9,94 MB. Die Versionshinweise DE/EN fassen 0.25.9 bis 0.29.11 zusammen.
+
 Die Konsole verlangt die Texte meist auf Englisch; die deutsche Fassung dient dem Inhaber zur Kontrolle.
 
 ## 1. Vordergrunddienst `dataSync` (Foreground service permission)

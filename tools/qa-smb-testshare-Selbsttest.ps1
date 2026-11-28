@@ -68,8 +68,8 @@ $py = Join-Path $env:LOCALAPPDATA 'LeoTestShare\venv\Scripts\python.exe'
 $altPy = Join-Path $env:LOCALAPPDATA ($produkt + 'TestShare\venv\Scripts\python.exe')
 if (-not (Test-Path $py) -and (Test-Path $altPy)) { $py = $altPy }
 if (-not (Test-Path $py)) {
-    $script:ueber = 16
-    Write-Output ("UEBERSPRUNGEN  16 Serverfaelle: kein venv ($py); einmal tools\qa-smb-testshare.ps1 starten (laedt impacket)")
+    $script:ueber = 17
+    Write-Output ("UEBERSPRUNGEN  17 Serverfaelle: kein venv ($py); einmal tools\qa-smb-testshare.ps1 starten (laedt impacket)")
 } else {
     $alt = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     $pyHilfe = (@(& $py $quellePy --help 2>&1 | ForEach-Object { [string]$_ }) -join "`n"); $pyRc = $LASTEXITCODE
@@ -120,9 +120,26 @@ if (-not (Test-Path $py)) {
         [IO.File]::WriteAllText($probe, (@(
                     'import sys',
                     'from impacket.smbconnection import SMBConnection',
-                    'c = SMBConnection("127.0.0.1", "127.0.0.1", sess_port=int(sys.argv[1]), timeout=10)',
-                    'c.login("qa", "qa-test-1")',
+                    'def neu():',
+                    '    x = SMBConnection("127.0.0.1", "127.0.0.1", sess_port=int(sys.argv[1]), timeout=10)',
+                    '    x.login("qa", "qa-test-1")',
+                    '    return x',
+                    '# listShares schliesst die Pipe nicht; jede Abfrage eigene Verbindung, danach schliessen (der Server',
+                    '# schliesst die Pipe beim Verbindungsende, sonst blockiert srvsvc, LEO-20261127-024)',
+                    'c = neu()',
                     'print("SHARES " + ",".join(s["shi1_netname"][:-1].upper() for s in c.listShares()))',
+                    'c.close()',
+                    '# wie smbj-rpc (Client der App): Pipe mit MAXIMUM_ALLOWED und FILE_OPEN_IF oeffnen (LEO-20261127-024)',
+                    'c = neu()',
+                    'orig = c.openFile',
+                    'c.openFile = lambda tid, path, *a, **k: orig(tid, path, desiredAccess=0x2000000, shareMode=3, creationDisposition=3)',
+                    'try:',
+                    '    print("SHARES_OPENIF " + ",".join(s["shi1_netname"][:-1].upper() for s in c.listShares()))',
+                    'except Exception as e:',
+                    '    print("SHARES_OPENIF Fehler " + str(e)[:120])',
+                    'c.openFile = orig',
+                    'c.close()',
+                    'c = neu()',
                     'try:',
                     '    tid = c.connectTree(sys.argv[2]); c.closeFile(tid, c.createFile(tid, "probe-neu.txt")); print("RO_WRITE erlaubt")',
                     'except Exception as e:',
@@ -134,6 +151,9 @@ if (-not (Test-Path $py)) {
         $liste = ''; if ($pr -match '(?m)^SHARES (.*)$') { $liste = ',' + $Matches[1].Trim() + ',' }
         $alle = $r.Exit -eq 0 -and $liste -ne ''; foreach ($k in $fn.Keys) { if ($liste -notlike ('*,' + $fn[$k] + ',*')) { $alle = $false } }
         & $pruefe 'Freigabenliste laedt mit -ReadOnlyShare und -SecondShare (IPC$ nicht nur lesen)' $alle ($r.Out + "`n" + $pr)
+        $liste2 = ''; if ($pr -match '(?m)^SHARES_OPENIF (.*)$') { $liste2 = ',' + $Matches[1].Trim() + ',' }
+        $alle2 = $liste2 -ne '' -and $liste2 -notmatch 'Fehler'; foreach ($k in $fn.Keys) { if ($liste2 -notlike ('*,' + $fn[$k] + ',*')) { $alle2 = $false } }
+        & $pruefe 'Freigabenliste auch mit FILE_OPEN_IF und MAXIMUM_ALLOWED auf srvsvc (wie die App)' $alle2 $pr
         & $pruefe 'Nur-lesen-Freigabe weist das Anlegen weiter ab' ($pr -match 'RO_WRITE abgewiesen') $pr
         $r = & $run $skript @('-Stop', '-OhneAdb')
         $anders = Join-Path $w 'anders'

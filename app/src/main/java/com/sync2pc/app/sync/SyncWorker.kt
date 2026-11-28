@@ -215,8 +215,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         // Vom Benutzer pausiert: keine automatischen Läufe (ein manueller Start hebt die Pause vorher auf)
         if (!manual && settings.isPaused()) {
             settings.noteSkip(
-                if (settings.manualOnly) str(R.string.skip_manual_only)
-                else str(R.string.skip_paused_until, com.sync2pc.app.l10n.TimeFormat.dayMonth(settings.pausedUntil) + " " + com.sync2pc.app.l10n.TimeFormat.clock(settings.pausedUntil))
+                if (settings.manualOnly) Msg.of(R.string.skip_manual_only)
+                else Msg.of(R.string.skip_paused_until, com.sync2pc.app.l10n.TimeFormat.dayMonth(settings.pausedUntil) + " " + com.sync2pc.app.l10n.TimeFormat.clock(settings.pausedUntil))
             )
             return Result.success()
         }
@@ -277,7 +277,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         // «Bekannte Netze»: Fingerabdruck des aktuellen WLANs (nur Aufwandssteuerung, kein Vertrauen); null = nicht anwendbar
         val netFp = if (!offWifi) WifiHelper.currentNetFingerprint(ctx) else null
         if (eligible.isEmpty()) {
-            if (!manual && WifiHelper.skippedForRoaming(ctx)) settings.noteSkip(str(R.string.skip_roaming))
+            if (!manual && WifiHelper.skippedForRoaming(ctx)) settings.noteSkip(Msg.of(R.string.skip_roaming))
             // Fortsetzen-Auftrag, aber falsches WLAN: in 15 Minuten erneut schauen (max. 24 Stunden lang)
             if (isResumeRun && settings.resumeOnWifi) {
                 if (System.currentTimeMillis() - settings.resumeSince < 24 * 3600_000L)
@@ -378,7 +378,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         // SYNC-20261121-544: Netz inzwischen weg (automatischer Lauf): kein Überspring-Grund «PC nicht erreichbar», der Lauf wartet auf das WLAN
         if (unreachable.isNotEmpty()) {
             if (SyncDecisions.reportPcUnreachable(manual, WifiHelper.onAllowedNetwork(ctx))) settings.noteSkip(
-                listOfNotNull(str(R.string.skip_pc_unreachable, unreachable.joinToString(", ") { it.name }), pausedNote).joinToString(" · "), manual,
+                Msg.join(" · ", listOfNotNull(Msg.of(R.string.skip_pc_unreachable, unreachable.joinToString(", ") { it.name }), pausedNote)), manual,
                 pcIds = if (pausedNote == null) unreachable.map { it.id }.toSet() else emptySet())
         }
         else if (pausedNote != null && rejected.isEmpty()) settings.noteSkip(pausedNote, manual)
@@ -386,11 +386,11 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             // -157: Aushandlungsfehler (z. B. Verschlüsselung erforderlich, aber nicht verfügbar) sind keine «nicht erkannten» PCs
             val failedNeg = rejected.filter { it.decision == null }
             val notRecognised = rejected.filter { it.decision != null }
-            settings.noteSkip(listOfNotNull(
-                notRecognised.takeIf { it.isNotEmpty() }?.let { str(R.string.skip_pc_not_recognised, it.joinToString(", ") { r -> r.profile.name }) },
-                failedNeg.takeIf { it.isNotEmpty() }?.let { str(R.string.skip_pc_failed, it.joinToString(", ") { r -> r.profile.name }) },
+            settings.noteSkip(Msg.join(" · ", listOfNotNull(
+                notRecognised.takeIf { it.isNotEmpty() }?.let { Msg.of(R.string.skip_pc_not_recognised, it.joinToString(", ") { r -> r.profile.name }) },
+                failedNeg.takeIf { it.isNotEmpty() }?.let { Msg.of(R.string.skip_pc_failed, it.joinToString(", ") { r -> r.profile.name }) },
                 pausedNote,
-            ).joinToString(" · "), manual,
+            )), manual,
                 pcIds = if (failedNeg.isEmpty() && pausedNote == null) notRecognised.map { it.profile.id }.toSet() else emptySet())
             if (manual) {
                 Notifications.summary(ctx, rejected.joinToString("\n") { "${it.profile.name}: ${it.message()}" }, error = true)
@@ -413,7 +413,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         }
         PauseService.stop(ctx) // "Pausiert" weg, ab jetzt normale Fortschrittsanzeige
         Notifications.cancelInterrupted(ctx)
-        if (unreachable.isEmpty() && rejected.isEmpty() && pausedNote == null) settings.noteSkip("")
+        if (unreachable.isEmpty() && rejected.isEmpty() && pausedNote == null) settings.noteSkip(null)
 
         val cancel = WorkManager.getInstance(ctx).createCancelPendingIntent(id)
         try {
@@ -622,7 +622,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         // SYNC-20261120-517: in diesem Lauf übersprungene Profile (Konto im Lauf abgelehnt): Überspring-Grund anzeigen
         if (pausedSkipped.size > earlyPaused) {
             val note = pausedNoteOf(pausedSkipped)
-            settings.noteSkip(listOfNotNull(settings.lastSkipInfo.takeIf { it.isNotBlank() && earlyPaused == 0 }, note).joinToString(" · "), manual)
+            val parts = listOfNotNull(settings.lastSkipMsg.takeIf { earlyPaused == 0 }, note)
+            settings.noteSkip(if (parts.isEmpty()) null else Msg.join(" · ", parts), manual)
         }
         return Result.success()
     }
@@ -639,8 +640,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     }
 
     /** Überspring-Grund «Anmeldung pausiert nach einem Fehlversuch: Profile …», null ohne übersprungene Profile */
-    private fun pausedNoteOf(skipped: List<Profile>): String? =
-        skipped.takeIf { it.isNotEmpty() }?.let { str(R.string.skip_login_paused, it.joinToString(", ") { p -> p.name }) }
+    private fun pausedNoteOf(skipped: List<Profile>): Msg? =
+        skipped.takeIf { it.isNotEmpty() }?.let { Msg.of(R.string.skip_login_paused, it.joinToString(", ") { p -> p.name }) }
 
     /**
      * Nachhol-Auftrag ohne übertragungsbereite Fotos (SYNC-20261113-306): verbleiben junge Dateien, wird die Frist nach der neusten

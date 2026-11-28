@@ -63,6 +63,20 @@ class PcFinderTest {
         assertEquals(3, progress.get()); assertFalse(r.denied)
     }
 
+    // SYNC-20261128-725: Windows zuoberst, innerhalb beider Gruppen nach Adresse (numerisch)
+    @Test fun scanPutsWindowsDevicesFirstAndSortsEachGroupByAddress() = runBlocking {
+        val windows = setOf("10.0.0.20", "10.0.0.100")
+        val r = PcFinder.scan(listOf("10.0.0.100", "10.0.0.30", "10.0.0.20", "10.0.0.4")) { h -> Found(h, null, null, windows = h in windows) }
+        assertEquals(listOf("10.0.0.20", "10.0.0.100", "10.0.0.4", "10.0.0.30"), r.found.map { it.host })
+    }
+
+    @Test fun displayNamePrefersResolvedNameThenComputerNameFromChallenge() {
+        val names = com.sync2pc.app.sync.PcNames("DESKTOP-1", "desktop-1.local")
+        assertEquals("pc.fritz.box", PcFinder.displayName(Found("10.0.0.2", null, "pc.fritz.box", names)))
+        assertEquals("DESKTOP-1", PcFinder.displayName(Found("10.0.0.2", null, null, names)))
+        assertNull(PcFinder.displayName(Found("10.0.0.2", null, null)))
+    }
+
     @Test fun scanLimitsConcurrency() = runBlocking {
         val now = AtomicInteger(); val peak = AtomicInteger()
         PcFinder.scan((1..40).map { "10.0.0.$it" }, concurrency = 5) {

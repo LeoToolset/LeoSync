@@ -170,8 +170,19 @@ object ProblemKinds {
         "err_friendly_phone_full" in keys -> ProblemKind.PHONE_FULL
         MediaAccess.KEY_NONE in keys || MediaAccess.KEY_PARTIAL in keys -> ProblemKind.MEDIA_ACCESS
         "err_friendly_unknown_host" in keys || "err_friendly_unreachable" in keys -> ProblemKind.PC_UNREACHABLE
+        KEY_PHONE_FOLDER_LOST in keys -> ProblemKind.PHONE_FOLDER_LOST
         else -> null
     }
+
+    private const val KEY_PHONE_FOLDER_LOST = "err_local_access_lost"
+
+    /**
+     * Gespeicherter Eintrag, den die Startseite nicht zeigt (SYNC-20261128-716): Den verlorenen Zugriff auf den Handy-Ordner zeigt
+     * allein die aus der Berechtigung abgeleitete Meldung; sie verschwindet, sobald der Ordner neu gewählt ist. Gilt auch für
+     * Einträge aus 0.29.12, die noch als [ProblemKind.UNKNOWN] gespeichert sind.
+     */
+    fun shownFromPermissionOnly(p: Problem): Boolean = p.kind == ProblemKind.PHONE_FOLDER_LOST ||
+        p.kind == ProblemKind.UNKNOWN && com.sync2pc.app.l10n.Msg.keys(p.detail)?.contains(KEY_PHONE_FOLDER_LOST) == true
 
     /** Kennung PC nicht (sicher) erkannt: alle Entscheidungen ausser ALLOW */
     @Suppress("UNUSED_PARAMETER")
@@ -264,7 +275,8 @@ object ProblemGrouping {
             }
             ProblemGroup(
                 key = key, kind = first.kind, level = first.kind.level,
-                pcLabel = pcLabels[first.pcKey].orEmpty(), target = target,
+                // Der Handy-Ordner hat mit dem PC nichts zu tun: Titel ohne PC-Zusatz (SYNC-20261128-716)
+                pcLabel = if (first.kind == ProblemKind.PHONE_FOLDER_LOST) "" else pcLabels[first.pcKey].orEmpty(), target = target,
                 profiles = list.map { ProblemProfile(it.profileId, names[it.profileId].orEmpty()) }
                     .sortedBy { it.name.lowercase() },
                 since = list.minOf { it.since }, detail = first.detail,

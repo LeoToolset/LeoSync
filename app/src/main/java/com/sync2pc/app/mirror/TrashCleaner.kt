@@ -55,7 +55,7 @@ object TrashCleaner {
     }
 
     private fun localAccessLost() =
-        java.io.IOException(com.sync2pc.app.l10n.str(com.sync2pc.app.R.string.err_local_access_lost))
+        com.sync2pc.app.sync.LocalFolderException(com.sync2pc.app.R.string.err_local_access_lost)
 
     private fun localTree(context: Context, profile: Profile): LocalTree? = try {
         val uri = Uri.parse(profile.localTreeUri)

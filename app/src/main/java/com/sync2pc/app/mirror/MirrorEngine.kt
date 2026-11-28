@@ -223,14 +223,14 @@ class MirrorEngine(
             // --- 1. Beide Seiten einlesen ---------------------------------------
             val treeUri = Uri.parse(profile.localTreeUri)
             if (!LocalTree.hasPermission(context, treeUri))
-                throw IOException(str(R.string.err_local_access_lost))
+                throw com.sync2pc.app.sync.LocalFolderException(R.string.err_local_access_lost)
             tree = LocalTree(context, treeUri)
             var states = dao.mirrorStates(profile.id).associateBy { it.relPath }
             // Handy-Ordner gelöscht oder verschoben? (Schutzbremse statt "alles gelöscht")
             val localRootOk = try { tree.stat(tree.rootDocId) != null } catch (e: Exception) { false }
             if (!localRootOk) {
                 if (states.isNotEmpty()) return block(Guard(profile.id, GuardKind.LOCAL_MISSING))
-                throw IOException(str(R.string.eng_local_missing))
+                throw com.sync2pc.app.sync.LocalFolderException(R.string.eng_local_missing)
             }
             val filter = FileFilter(profile.includePatterns, profile.excludePatterns)
             val skipTrash: (String) -> Boolean = { isSkippedDir(it) }

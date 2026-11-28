@@ -4,7 +4,7 @@ Zentrales Register **aktiver** Aufträge (OPEN, IN_PROGRESS, BLOCKED). Nur Metad
 
 <!-- Erzeugt von tools/Auftrag.ps1, nicht von Hand bearbeiten -->
 
-**Letzte vergebene Nummer: 705** (Stand 2026-11-27). Nächste ID: `SYNC-YYYYMMDD-706`.
+**Letzte vergebene Nummer: 731** (Stand 2026-11-28). Nächste ID: `SYNC-YYYYMMDD-732`.
 
 | ID | Kurzbeschreibung | Von | An | Prio | Status | Datei |
 |---|---|---|---|---|---|---|

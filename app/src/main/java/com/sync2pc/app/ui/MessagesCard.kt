@@ -269,7 +269,7 @@ private fun ProblemPage(g: ProblemGroup, env: MessageEnv) {
         ProblemKind.CONFLICTS, ProblemKind.MONTH_FOLDERS, ProblemKind.DELETE_CONFIRM -> env.collectedText(g.kind)?.first
         ProblemKind.ENC_REFUSED -> str(R.string.prot_enc_text, names)
         ProblemKind.SIGN_REFUSED -> str(R.string.sign_text, names)
-        ProblemKind.PHONE_FOLDER_LOST -> str(R.string.home_profile_access_lost)
+        ProblemKind.PHONE_FOLDER_LOST -> str(R.string.prob_text_phone_folder_lost)
         ProblemKind.RESTORE_FAILED -> env.restoreText
         ProblemKind.PC_UNREACHABLE -> str(R.string.msg_unreachable_text)
         else -> g.detail.takeIf { it.isNotBlank() }?.let { Msg.render(it, it) }

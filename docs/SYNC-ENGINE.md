@@ -284,8 +284,8 @@ Fotos liegen immer direkt in der letzten Ebene. Bei V2/V3 gibt es keine Länderl
 |---|---|---|
 | 1 | Lauf anlegen, alte Logs/Läufe löschen | wie Foto-Lauf |
 | 2 | **Offene Schutzbremse?** | `guards.get(profileId) != null` → `block()` ohne weitere Arbeit |
-| 3 | Berechtigung prüfen | `LocalTree.hasPermission` sonst `IOException` (`err_local_access_lost`) |
-| 4 | Handy-Wurzel prüfen | `tree.stat(rootDocId) != null`; fehlt sie: mit vorhandenem Sync-Stand → `Guard(LOCAL_MISSING)`, ohne Stand → Fehler |
+| 3 | Berechtigung prüfen | `LocalTree.hasPermission` sonst `LocalFolderException` (`err_local_access_lost`; seit 0.29.12, eigene Unterklasse von `IOException`, damit Meldung und Verlauf die Textkennung statt des Klassennamens zeigen) |
+| 4 | Handy-Wurzel prüfen | `tree.stat(rootDocId) != null`; fehlt sie: mit vorhandenem Sync-Stand → `Guard(LOCAL_MISSING)`, ohne Stand → Fehler (`LocalFolderException`, `eng_local_missing`) |
 | 5 | SMB öffnen, PC-Basisordner prüfen | fehlt der Ordner: mit Sync-Stand → `Guard(REMOTE_MISSING)`; ohne Stand (Erstabgleich, nicht `dryRun`) → Ordner anlegen |
 | 6 | Vorgemerkte Wiederherstellungen ausführen | `runRestores` (nur wenn keine Stichprobe ansteht); danach `runPendingPurges` (Abschnitt 7) |
 | 7 | **Lokalen Bestand lesen** | `tree.listRecursive(skipTrash, recover = !dryRun)` – ausserdem Wiederanlauf der alten Version `.leoold`/`.s2pold` (Abschnitt 6.3), dann `FileFilter`, Schlüssel = relativer Pfad **in Kleinbuchstaben** |
@@ -609,7 +609,7 @@ stateDiagram-v2
 
 Die Kennung (SMB-Server-GUID) wird nach dem Aushandeln gelesen, **vor** `authenticate`; Zugangsdaten gehen nur bei einer zulässigen Entscheidung an den Server.
 
-**PC-Suche und «PC neu suchen» (seit 0.26.0, DEC-309):** `sync/PcFinder` prüft nur auf Antippen und nur im WLAN höchstens 254 Adressen (bei grösseren Netzen /24; alle eigenen IPv4-Adressen des Handys ausgenommen, 0.27.0; 32 gleichzeitig): Port 445 mit 700 ms, dann nur Aushandeln (`SmbSession.probePc`, keine Anmeldung), Name per Rückwärtsauflösung mit 1,5 s Zeitlimit; nichts wird gespeichert. Zustände «kein WLAN» (auch bei VPN) und «Berechtigung fehlt». `PcFinder.decideRediscover` bietet nur einen Treffer mit exakt der gespeicherten Kennung an (keiner, mehrere oder unveränderte Adresse: keine Änderung); angeboten wird die Funktion nur bei einer IPv4-Adresse als Host mit gelernter Kennung (`PcMove.searchGuid`). Nach «Übernehmen» setzt `SyncDao.moveHost` in einer Transaktion `smbPath` (nur den Host) und `pcGuidHost` aller Profile mit gleichem altem Host und gleicher Kennung (`PcMove.plan`); `SigningStatus.carryOver` übernimmt die Signierpflicht auf den neuen Pfad, `EncryptionStatus` den Status (laut Development). Sync-Stand, Laufwerkskennung und Papierkorb hängen nicht an der Adresse; die Anmeldung an der neuen Adresse durchläuft die unten beschriebene Prüfung.
+**PC-Suche und «PC neu suchen» (seit 0.26.0, DEC-309):** `sync/PcFinder` prüft nur auf Antippen und nur im WLAN höchstens 254 Adressen (bei grösseren Netzen /24; alle eigenen IPv4-Adressen des Handys ausgenommen, 0.27.0; 32 gleichzeitig): Port 445 mit 700 ms, dann Aushandeln (`SmbSession.probePc`, keine Anmeldung), Name per Rückwärtsauflösung mit 1,5 s Zeitlimit; nichts wird gespeichert. Seit 0.30.0 (DEC-338) fragt jede Suche zusätzlich über die erste Anmeldenachricht ohne Benutzer, Domäne und Gerätenamen die Rechnernamen und das Windows-Merkmal ab (`PcNameGate` bricht immer vor der Anmeldeantwort ab; Zeitlimit 4 s; scheitert der Schritt, bleibt der Treffer ohne Namen und Merkmal). `PcFinder.scan` sortiert Windows-Treffer zuoberst, in beiden Gruppen nach Adresse; `PcFinder.displayName` nimmt den aufgelösten Namen, sonst den NetBIOS-Namen. Nur Anzeige: `decideRediscover` ist unverändert. Zustände «kein WLAN» (auch bei VPN) und «Berechtigung fehlt». `PcFinder.decideRediscover` bietet nur einen Treffer mit exakt der gespeicherten Kennung an (keiner, mehrere oder unveränderte Adresse: keine Änderung); angeboten wird die Funktion nur bei einer IPv4-Adresse als Host mit gelernter Kennung (`PcMove.searchGuid`). Nach «Übernehmen» setzt `SyncDao.moveHost` in einer Transaktion `smbPath` (nur den Host) und `pcGuidHost` aller Profile mit gleichem altem Host und gleicher Kennung (`PcMove.plan`); `SigningStatus.carryOver` übernimmt die Signierpflicht auf den neuen Pfad, `EncryptionStatus` den Status (laut Development). Sync-Stand, Laufwerkskennung und Papierkorb hängen nicht an der Adresse; die Anmeldung an der neuen Adresse durchläuft die unten beschriebene Prüfung.
 
 **Ablauf (`SyncWorker`, `SmbSession`):**
 1. TCP-Port 445 (`SmbSession.isReachable`, wie bisher, Abschnitt 2 Schritt 6).
@@ -1016,7 +1016,7 @@ bauen Pfade über `SmbSession.path(...)` (Basisordner des Profils + Teile). Ordn
 | `listShares` | Freigaben über `srvsvc` auflisten | Profilauswahl (nicht Teil des Sync-Laufs) |
 | `close()` | Share, Session, Verbindung, Client schliessen (je mit eigenem try/catch) | `finally` in Engines/Workern |
 
-`SmbSession.probePc(host)` (seit 0.26.0) handelt für die PC-Suche nur aus und liest die PC-Kennung, ohne Anmeldung (Abschnitt 6.0, DEC-309).
+`SmbSession.probePc(host)` (seit 0.26.0) handelt für die PC-Suche aus und liest die PC-Kennung, seit 0.30.0 in jeder Suche auch Rechnernamen und Windows-Merkmal; ohne Anmeldung und ohne Zugangsdaten (Abschnitt 6.0, DEC-309, DEC-338).
 
 ### 10.2 Verbindungsaufbau und Authentifizierung
 
@@ -1110,7 +1110,7 @@ Alle Handy-Zugriffe laufen über `DocumentsContract`/`ContentResolver` mit einer
 | **Prüffehler Foto** | Grösse/Hash verschieden | Zieldatei löschen, `failed`, kein DB-Eintrag | erneuter Versuch |
 | **Geändert während des Laufs** | Zieldatei verändert | `skipChanged`, Log `W` (kein `failed`) | automatisch im nächsten Lauf |
 | **Schutzbremse** | fehlender Ordner, Massenlöschung, **Massenersetzung (seit 0.24.0)**, falscher Ordner | Status `WAITING`, Profil ruht bis zur Entscheidung | **Benutzereingriff** |
-| **Fehlende Berechtigung SAF** | Baumrecht entzogen | `IOException`, `FAILED` | Benutzer (Ordner neu wählen) |
+| **Fehlende Berechtigung SAF** | Baumrecht entzogen | `LocalFolderException` (seit 0.29.12), `FAILED` | Benutzer (Ordner neu wählen) |
 | **Ordner-Entscheidung Fotos** | umbenannte Monatsordner | Datei wartet (`PendingDecision`), Benachrichtigung | Benutzer |
 | **App-Absturz / Prozess beendet** | Hersteller-Killer, Update | `closeDanglingRuns` markiert `INTERRUPTED`; Temp-Dateien bleiben; Wiederaufnahme durch nächsten Auslöser | automatisch |
 | **Datenbankfehler** | Room-Ausnahme | wird wie jede andere Ausnahme behandelt (`FAILED` mit `shortError`); keine Sonderbehandlung | Benutzer / Entwickler |

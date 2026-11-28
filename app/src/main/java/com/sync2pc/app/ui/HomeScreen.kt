@@ -268,7 +268,8 @@ fun HomeScreen(
     }
     // SYNC-20261115-353: Zeilen der Import-Checkliste (importierte Ordner-Profile, die noch nie erfolgreich liefen)
     val importRows = remember(tick, workKey, guardVersion, profiles, awaitingStart) {
-        profiles.filter { it.enabled && it.id in awaitingStart && it.type() == com.sync2pc.app.data.ProfileType.MIRROR }.map { p ->
+        val createdHere = settings.createdHereAwaiting()
+        profiles.filter { it.enabled && it.type() == com.sync2pc.app.data.ProfileType.MIRROR && inImportChecklist(it.id, awaitingStart, createdHere) }.map { p ->
             val lost = p.localTreeUri.isBlank() ||
                 !com.sync2pc.app.mirror.LocalTree.hasPermission(ctx, android.net.Uri.parse(p.localTreeUri))
             val known = com.sync2pc.app.sync.PcIdentity.storedFor(
@@ -337,6 +338,8 @@ fun HomeScreen(
     val storedProblems = remember(tick, workKey, guardVersion, profiles) { ProblemStore(ctx).all() }
         // SYNC-20261120-528: solange die Einrichtungskarte das Recht meldet (needs.media), nicht zusätzlich als Meldung zeigen
         .filter { !((perms.media || needs.media) && it.kind == ProblemKind.MEDIA_ACCESS) }
+        // SYNC-20261128-716: «Zugriff auf den Handy-Ordner verloren» nur aus der Berechtigung (phoneLost), nie doppelt
+        .filter { !com.sync2pc.app.sync.ProblemKinds.shownFromPermissionOnly(it) }
     val phoneLost = remember(tick, workKey, guardVersion, profiles) {
         profiles.filter { it.enabled && it.type() == com.sync2pc.app.data.ProfileType.MIRROR && it.localTreeUri.isNotBlank() &&
             !com.sync2pc.app.mirror.LocalTree.hasPermission(ctx, android.net.Uri.parse(it.localTreeUri)) }

@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import struct
 import sys
 import threading
 import time
@@ -56,7 +57,8 @@ def patch_windows_behaviour() -> None:
        (smbj: BufferException Underflow, der Lauf haengt im Logoff bis zum Timeout).
     3. Rename (SetInfo FileRenameInformation): Handle vor dem Umbenennen schliessen, os.replace statt os.rename,
        danach neu oeffnen (unter Windows scheitert os.rename bei offenem Handle mit WinError 32).
-    4. Handles abgebrochener Verbindungen schliessen (sonst bleibt die Datei bis zum Serverneustart gesperrt).
+    4. Handles abgebrochener Verbindungen schliessen (sonst bleibt die Datei bis zum Serverneustart gesperrt),
+       auch offene Pipes (sonst blockiert der RPC-Dienst srvsvc jede weitere Freigabenliste).
     """
     cmds = smbserver.SMB2Commands
 
@@ -152,6 +154,13 @@ def patch_windows_behaviour() -> None:
                 if handle not in (None, smbserver.VOID_FILE_DESCRIPTOR, smbserver.PIPE_FILE_DESCRIPTOR):
                     try:
                         os.close(handle)
+                    except Exception:
+                        pass
+                # Offene Pipe (z. B. srvsvc) schliessen: der RPC-Dienst von impacket bedient nur eine Verbindung,
+                # eine liegengebliebene Pipe blockiert sonst jede weitere Freigabenliste (LEO-20261127-024)
+                if handle == smbserver.PIPE_FILE_DESCRIPTOR and opened.get("Socket") is not None:
+                    try:
+                        opened["Socket"].close()
                     except Exception:
                         pass
                 if opened.get("DeleteOnClose") is True:
@@ -392,10 +401,28 @@ def patch_read_only_shares() -> None:
     - Schon das OEFFNEN mit Schreibrecht oder mit einer anderen Absicht als FILE_OPEN ergibt STATUS_ACCESS_DENIED. impacket
       lehnt sonst erst das Schreiben ab, so ist die Schreibrechtspruefung der App nicht testbar.
     - impacket oeffnet Dateien dieser Freigaben unter Windows ohne O_BINARY; das Lesen endet dann am ersten Byte 0x1A.
-    - IPC$ (Pipes, z. B. srvsvc fuer die Liste der Freigaben) bleibt ausgenommen.
+    - IPC$ (Pipes, z. B. srvsvc fuer die Liste der Freigaben) bleibt ausgenommen; FILE_OPEN_IF auf eine vorhandene
+      Pipe gilt wie unter Windows als FILE_OPEN (Client der App, smbj-rpc).
     """
     cmds = smbserver.SMB2Commands
     orig_create = cmds.smb2Create
+
+    def pipe_open(smbServer, recvPacket):
+        # smbj-rpc (NamedPipe der App) oeffnet Pipes mit FILE_OPEN_IF und MAXIMUM_ALLOWED; impacket macht daraus
+        # O_CREAT und weist das auf IPC$ (read only) ohne Protokoll ab. Windows oeffnet die vorhandene Pipe:
+        # CreateDisposition fuer registrierte Pipes auf FILE_OPEN setzen (Offset 36 im SMB2-CREATE, LEO-20261127-024).
+        try:
+            data = recvPacket["Data"]
+            req = smb2.SMB2Create(data)
+            name = smbserver.normalize_path(req["Buffer"][:req["NameLength"]].decode("utf-16le"))
+            if int(req["CreateDisposition"]) != smb2.FILE_OPEN and name in smbServer.getRegisteredNamedPipes():
+                raw = bytearray(data)
+                struct.pack_into("<I", raw, 36, smb2.FILE_OPEN)
+                recvPacket["Data"] = bytes(raw)
+                print(f"[test] Pipe '{name}': CreateDisposition {int(req['CreateDisposition'])} -> FILE_OPEN", flush=True)
+        except Exception as e:
+            print(f"[test] Pipe-Oeffnen nicht angepasst: {e}", flush=True)
+        return recvPacket
 
     def create(connId, smbServer, recvPacket):
         share = None
@@ -405,8 +432,9 @@ def patch_read_only_shares() -> None:
             print(f"[test] Freigabe nicht bestimmbar: {e}", flush=True)
         # IPC$ (share type 3) ist bei impacket auch "read only", dort laufen aber die Pipes (srvsvc fuer die
         # Freigabenliste, LEO-20261127-023): nie abweisen.
-        if (share is None or str(share.get("read only", "no")).lower() != "yes"
-                or str(share.get("share type", "0")).strip() == "3"):
+        if share is not None and str(share.get("share type", "0")).strip() == "3":
+            return orig_create(connId, smbServer, pipe_open(smbServer, recvPacket))
+        if share is None or str(share.get("read only", "no")).lower() != "yes":
             return orig_create(connId, smbServer, recvPacket)
         req = smb2.SMB2Create(recvPacket["Data"])
         if int(req["DesiredAccess"]) & READ_ONLY_DENIED_ACCESS or int(req["CreateDisposition"]) != smb2.FILE_OPEN:

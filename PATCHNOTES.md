@@ -2,6 +2,33 @@
 
 Versionierung: Beta `0.1.x` (nur Fehlerbehebungen). Neue Funktionen eröffnen `0.2.x`, `0.3.x` usw. bis zur Freigabe von `1.0.0`. Bis 0.0.13: `0.0.x`. Neueste Version oben.
 
+## 0.30.0 (2026-11-28)
+
+### Neu
+- Die PC-Suche kennzeichnet Windows-Geräte mit «Windows» und zeigt sie zuoberst; innerhalb beider Gruppen ist nach IP-Adresse sortiert. Hat ein Gerät sonst keinen Namen, erscheint sein Rechnername. Dafür fragt LeoSync jedes gefundene Gerät ohne Benutzernamen und Passwort nach seinem Namen. Die Kennzeichnung ist nur ein Hinweis; ältere Windows-Versionen vor Windows 10, Samba und viele NAS erhalten keine.
+
+## 0.29.15 (2026-11-28)
+
+### Behoben
+- Der Tipp nach dem Import erscheint nicht mehr für neu angelegte Ordner-Profile. Sie warten wie bisher auf den ersten Start von Hand. Vor dem Update angelegte, noch nie gestartete Profile zeigt der Tipp bis zum ersten Start weiter.
+
+## 0.29.14 (2026-11-28)
+
+### Geändert
+- Darf LeoSync nicht mehr auf den Handy-Ordner zugreifen, gibt es auf der Startseite je Profil nur noch eine Meldung (Titel ohne PC, eigener Text, Knopf zum Öffnen des Profils). Sie verschwindet sofort, wenn der Ordner neu gewählt ist. Verlauf und Benachrichtigung sind unverändert.
+
+## 0.29.13 (2026-11-28)
+
+### Intern
+- Der veraltete Parameter `android:statusBarColor` ist aus dem Theme entfernt; die randlose Anzeige kommt aus `enableEdgeToEdge`.
+
+## 0.29.12 (2026-11-28)
+
+### Behoben
+- Der Grund in der Statuszeile «Start nicht möglich» bzw. «Automatischer Start übersprungen» erscheint nach einem Sprachwechsel in der aktuellen Sprache (gilt für neu gespeicherte Gründe).
+- Die Meldung zum verlorenen Zugriff auf den Handy-Ordner bzw. zum fehlenden Handy-Ordner zeigt keinen technischen Klassennamen mehr und folgt dem Sprachwechsel.
+- Deutsche Texte nennen die «Synchronisierung» statt «Sync» allein (Hinweis bei anderem Laufwerk und zu Dateien, die sich während des Laufs geändert haben).
+
 ## 0.29.11 (2026-11-27)
 
 ### Behoben

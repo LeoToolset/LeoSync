@@ -21,6 +21,7 @@
     <string name="prob_title_negotiation">Verbindungsaufbau fehlgeschlagen</string>
     <string name="prob_title_pc_folder_missing">Ordner auf dem PC fehlt</string>
     <string name="prob_title_phone_folder_lost">Zugriff auf den Handy-Ordner verloren</string>
+    <string name="prob_text_phone_folder_lost">LeoSync darf nicht mehr auf den Handy-Ordner zugreifen. Öffne das Profil und wähle den Ordner neu.</string>
     <string name="prob_title_restore_failed">Wiederherstellung fehlgeschlagen</string>
     <string name="prob_title_unknown">Synchronisierung fehlgeschlagen</string>
     <string name="prob_title_conflicts">Konflikte warten</string>
